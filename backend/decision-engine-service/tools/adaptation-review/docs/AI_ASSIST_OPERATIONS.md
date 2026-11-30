@@ -1,8 +1,10 @@
-﻿# AI Assist operations and delivery
+# AI Assist operations and delivery
 
 AI Assist is implemented in the existing decision service and frontend. The hourly
 Python worker generates findings and proposals; the Go service exposes saved data
 and authenticated human review; the frontend sidebar opens `/ai-assist`.
+
+For manual tenant runs and cron, use the [tenant job launcher](RUN_TENANT_JOB.md).
 
 ## Screens
 

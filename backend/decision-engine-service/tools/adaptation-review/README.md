@@ -91,6 +91,21 @@ observations of successful ingestion payloads, grouped by object type, mode,
 field and available allowlisted currency. Repeated updates are not settled
 transaction volume.
 
+## Tenant job launcher
+
+Once the runtime is configured, run a tenant review from this directory:
+
+```sh
+python run_review.py TENANT_UUID
+python run_review.py TENANT_UUID --check
+python run_review.py TENANT_UUID --collect-only
+```
+
+The launcher loads adjacent `config.local.json` and optional `env.local.json`,
+selects the adjacent `.venv` when available, and runs the existing worker. An
+absolute launcher path works from any directory. See [Run a tenant job](docs/RUN_TENANT_JOB.md)
+for setup, explicit settings, cron, logs and exit codes.
+
 ## First run
 
 Export evidence without invoking Codex:
