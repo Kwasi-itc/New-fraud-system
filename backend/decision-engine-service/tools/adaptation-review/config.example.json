@@ -1,0 +1,31 @@
+{
+  "contract_command": ["/opt/fraud/adaptation-contract"],
+  "codex_command": ["/opt/codex/bin/codex"],
+  "codex_home": "/var/lib/fraud-codex",
+  "artifact_directory": "/var/lib/fraud-adaptation",
+  "interval_minutes": 60,
+  "ingestion_delay_minutes": 5,
+  "overlap_hours": 2,
+  "analysis_days": 7,
+  "baseline_days": 28,
+  "sample_limit": 120,
+  "history_limit": 50,
+  "metadata_limit": 2000,
+  "max_bundle_bytes": 524288,
+  "max_response_bytes": 262144,
+  "max_published_bytes": 1048576,
+  "max_log_bytes": 4194304,
+  "max_attempts": 3,
+  "codex_timeout_seconds": 300,
+  "sql_timeout_seconds": 30,
+  "max_catchup_windows": 3,
+  "scoring_policy": {
+    "policy_id": "reviewer-guardrails-v1",
+    "minimum_positive_rule_score": 10,
+    "minimum_review_threshold": 10,
+    "preserve_unchanged_legacy_values": true
+  },
+  "evidence_fields": {
+    "transactions": ["amount", "currency"]
+  }
+}

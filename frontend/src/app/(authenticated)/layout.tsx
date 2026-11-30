@@ -13,5 +13,5 @@ export default async function AuthenticatedLayout({
   const identity = await platformSession();
   if (!identity) redirect("/login");
   const session = identity.session;
-  return <WorkspaceSession key={`${session.id}:${session.tenant_id}:${session.version}`} tenant={session.tenant_id}><AuthenticatedShell>{children}</AuthenticatedShell></WorkspaceSession>;
+  return <WorkspaceSession key={`${session.id}:${session.tenant_id}:${session.version}`} tenant={session.tenant_id}><AuthenticatedShell capabilities={session.capabilities}>{children}</AuthenticatedShell></WorkspaceSession>;
 }

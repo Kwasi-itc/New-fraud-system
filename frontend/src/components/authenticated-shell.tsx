@@ -12,6 +12,7 @@ import {
   List,
   Route,
   Scale,
+  Sparkles,
   // ScanSearch,
   UserCircle2,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils";
 
 type AuthenticatedShellProps = {
   children: ReactNode;
+  capabilities?: string[];
 };
 
 const primaryLinks = [
@@ -166,7 +168,7 @@ function DetectionNavigation({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
+export function AuthenticatedShell({ children, capabilities = [] }: AuthenticatedShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const pathname = usePathname();
   useEffect(() => {
@@ -231,6 +233,7 @@ export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
                 <Suspense fallback={null}>
                   <DetectionNavigation collapsed={collapsed} />
                 </Suspense>
+                {capabilities.includes("adaptation:read") ? <NavLink href="/ai-assist" label="AI Assist" icon={Sparkles} collapsed={collapsed} /> : null}
                 {/* {workspaceLinks.map((link) => (
                   <NavLink key={link.href} collapsed={collapsed} {...link} />
                 ))} */}

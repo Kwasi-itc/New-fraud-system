@@ -30,6 +30,140 @@ tags:
   - name: Internal
     description: Internal service-to-service callbacks used by other backend services.
 paths:
+  /v1/tenants/{tenantId}/adaptation/summary:
+    parameters:
+      - &assistTenant {name: tenantId, in: path, required: true, schema: {type: string, format: uuid}}
+      - &assistFrom {name: from, in: query, schema: {type: string, format: date-time}}
+      - &assistTo {name: to, in: query, schema: {type: string, format: date-time}}
+    get: &assistRead
+      tags: [AI Assist]
+      summary: Read AI Assist overview and coverage
+      security: [{adaptationJWT: []}]
+      description: Requires human adaptation:read. Tenant-scoped private data; no prompts, raw CLI errors or filesystem paths. Lists are keyset paginated. Evidence records are frozen allowlisted exports.
+      responses:
+        '200': {description: Saved resource or paginated list}
+        '400': {description: Invalid filter or cursor}
+        '401': {description: Human sign-in required}
+        '403': {description: Capability denied}
+        '404': {description: Resource unavailable}
+        '503': {description: AI Assist storage or service unavailable}
+  /v1/tenants/{tenantId}/adaptation/runs:
+    parameters:
+      - *assistTenant
+      - &assistLimit {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+      - &assistCursor {name: cursor, in: query, description: Opaque cursor bound to tenant and filters, schema: {type: string}}
+      - *assistFrom
+      - *assistTo
+      - {name: status, in: query, schema: {type: string, enum: [running, collected, completed, failed, validation_failed]}}
+    get: {<<: *assistRead, summary: List hourly review runs}
+  /v1/tenants/{tenantId}/adaptation/runs/{runId}:
+    parameters:
+      - *assistTenant
+      - &assistRun {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
+    get: {<<: *assistRead, summary: Read run window coverage counts and safe status}
+  /v1/tenants/{tenantId}/adaptation/runs/{runId}/events:
+    parameters:
+      - *assistTenant
+      - *assistRun
+      - *assistLimit
+      - {name: after_sequence, in: query, schema: {type: integer, minimum: 0}}
+    get: {<<: *assistRead, summary: Read incremental safe progress events ordered by sequence}
+  /v1/tenants/{tenantId}/adaptation/runs/{runId}/attempts:
+    parameters: [*assistTenant, *assistRun]
+    get: {<<: *assistRead, summary: Read bounded attempt validation and reported token usage}
+  /v1/tenants/{tenantId}/adaptation/runs/{runId}/proposals:
+    parameters: [*assistTenant, *assistRun]
+    get: {<<: *assistRead, summary: Read run-local proposal occurrences and canonical duplicate links}
+  /v1/tenants/{tenantId}/adaptation/observations:
+    parameters:
+      - *assistTenant
+      - *assistLimit
+      - *assistCursor
+      - *assistFrom
+      - *assistTo
+      - {name: category, in: query, schema: {type: string}}
+      - {name: confidence, in: query, schema: {type: string, enum: [low, medium, high]}}
+      - {name: run_id, in: query, schema: {type: string, format: uuid}}
+      - {name: object_type, in: query, schema: {type: string}}
+      - {name: entity_type, in: query, description: Required with entity_id, schema: {type: string}}
+      - {name: entity_id, in: query, description: Exact verified entity ID; requires entity_type, schema: {type: string}}
+    get: {<<: *assistRead, summary: List compact observations without transaction bodies}
+  /v1/tenants/{tenantId}/adaptation/runs/{runId}/observations/{observationId}:
+    parameters:
+      - *assistTenant
+      - *assistRun
+      - &assistObservation {name: observationId, in: path, required: true, schema: {type: string}}
+    get: {<<: *assistRead, summary: Read analyst finding alternatives limitations and linked proposals}
+  /v1/tenants/{tenantId}/adaptation/runs/{runId}/observations/{observationId}/evidence:
+    parameters: [*assistTenant, *assistRun, *assistObservation]
+    get: {<<: *assistRead, summary: Read evidence summaries bounded to 100 per observation}
+  /v1/tenants/{tenantId}/adaptation/runs/{runId}/observations/{observationId}/evidence/{evidenceId}:
+    parameters:
+      - *assistTenant
+      - *assistRun
+      - *assistObservation
+      - {name: evidenceId, in: path, required: true, schema: {type: string}}
+    get: {<<: *assistRead, summary: Read one frozen request and evaluation record}
+  /v1/tenants/{tenantId}/adaptation/proposals:
+    parameters:
+      - *assistTenant
+      - *assistLimit
+      - *assistCursor
+      - *assistFrom
+      - *assistTo
+      - {name: status, in: query, schema: {type: string, enum: [pending, approved, rejected, revision_requested]}}
+      - {name: kind, in: query, schema: {type: string, enum: [new_scenario, revise_scenario]}}
+      - {name: object_type, in: query, schema: {type: string}}
+      - {name: run_id, in: query, schema: {type: string, format: uuid}}
+      - {name: scenario_id, in: query, schema: {type: string, format: uuid}}
+    get: {<<: *assistRead, summary: List proposal review queue}
+  /v1/tenants/{tenantId}/adaptation/proposals/{proposalId}:
+    parameters:
+      - *assistTenant
+      - &assistProposal {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}
+    get: {<<: *assistRead, summary: Read definition captured baseline scoring validation and draft link}
+  /v1/tenants/{tenantId}/adaptation/proposals/{proposalId}/feedback:
+    parameters: [*assistTenant, *assistProposal]
+    get:
+      <<: *assistRead
+      summary: Read immutable review history and revision outcomes
+      parameters: [*assistLimit, *assistCursor]
+    post:
+      tags: [AI Assist]
+      summary: Reject proposal or request a scheduled revision
+      security: [{adaptationJWT: []}]
+      description: Requires adaptation:read and current adaptation:review. Actor comes from the verified principal. Saving a revision request does not immediately invoke Codex.
+      parameters:
+        - &assistKey {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdaptationFeedbackCommand'}
+      responses:
+        '200': {description: Action committed or identical command replay}
+        '400': {description: Missing or invalid fields}
+        '403': {description: Current authority denied}
+        '409': {description: Concurrent review or idempotency conflict}
+  /v1/tenants/{tenantId}/adaptation/proposals/{proposalId}/approve-draft:
+    parameters: [*assistTenant, *assistProposal]
+    post:
+      tags: [AI Assist]
+      summary: Atomically approve into one editable unpublished draft
+      security: [{adaptationJWT: []}]
+      description: Requires adaptation:read, adaptation:approve and scenarios:write. Revalidates current model before locking. Saves draft, approval and receipt together; never publishes or changes live pointer.
+      parameters: [*assistKey]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdaptationApprovalCommand'}
+      responses:
+        '201': {description: Draft created; response includes draft.editor_path}
+        '200': {description: Identical committed command replay}
+        '409': {description: Stale review/baseline or unsupported side configuration}
+        '422': {description: Candidate no longer validates}
+        '503': {description: Current model unavailable}
   /internal/screening-authoring/tenants/{tenantId}/scenarios/{scenarioId}:
     parameters:
       - {name: tenantId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2830,6 +2964,11 @@ paths:
           $ref: '#/components/responses/BadRequest'
 components:
   securitySchemes:
+    adaptationJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Signed human platform session with tenant-scoped adaptation capabilities.
     screeningAuthoringBearer:
       type: http
       scheme: bearer
@@ -2920,6 +3059,23 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
   schemas:
+    AdaptationApprovalCommand:
+      type: object
+      additionalProperties: false
+      required: [revision, expected_review_version]
+      properties:
+        revision: {type: integer, minimum: 1}
+        expected_review_version: {type: integer, minimum: 0}
+    AdaptationFeedbackCommand:
+      type: object
+      additionalProperties: false
+      required: [revision, expected_review_version, action, reason_code, explanation]
+      properties:
+        revision: {type: integer, minimum: 1}
+        expected_review_version: {type: integer, minimum: 0}
+        action: {type: string, enum: [reject, request_revision]}
+        reason_code: {type: string, minLength: 1, maxLength: 100}
+        explanation: {type: string, minLength: 1, maxLength: 10000}
     InvestigatorReviewState:
       type: object
       required: [status, version, eligible, actions]

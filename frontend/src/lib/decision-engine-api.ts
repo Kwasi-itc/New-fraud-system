@@ -682,7 +682,7 @@ function appendDecisionListFilterParams(
   }
 }
 
-async function decisionEngineFetch<T>(
+export async function decisionEngineFetch<T>(
   path: string,
   init?: RequestInit
 ): Promise<T> {

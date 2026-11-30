@@ -375,6 +375,18 @@ type validationDataModelStub struct {
 	model ports.TenantModel
 }
 
+func (d validationDataModelStub) CreateIndexJob(context.Context, string, string, string, []string, string) (ports.ManagedIndexJob, error) {
+	return ports.ManagedIndexJob{}, errors.New("unexpected index mutation during validation")
+}
+
+func (d validationDataModelStub) ListIndexJobs(context.Context, string) ([]ports.ManagedIndexJob, error) {
+	return nil, errors.New("unexpected index lookup during validation")
+}
+
+func (d validationDataModelStub) RetryIndexJob(context.Context, string, string) error {
+	return errors.New("unexpected index mutation during validation")
+}
+
 func (d validationDataModelStub) GetTenantModel(_ context.Context, _ string) (ports.TenantModel, error) {
 	return d.model, nil
 }
@@ -412,7 +424,7 @@ func TestValidationServiceValidateFormula(t *testing.T) {
 		res, err := svc.ValidateFormula(context.Background(), "tenant-1", "scn-1", json.RawMessage(`{
 			"function": ">",
 			"children": [
-				{"function": "PayloadAccess", "named_children": {"fieldName": {"constant": "amount"}}},
+				{"function": "field_ref", "named_children": {"field": {"constant": "amount"}}},
 				{"constant": 5000}
 			]
 		}`))
@@ -427,8 +439,8 @@ func TestValidationServiceValidateFormula(t *testing.T) {
 	t.Run("non-boolean formula fails", func(t *testing.T) {
 		t.Parallel()
 		res, err := svc.ValidateFormula(context.Background(), "tenant-1", "scn-1", json.RawMessage(`{
-			"function": "PayloadAccess",
-			"named_children": {"fieldName": {"constant": "amount"}}
+			"function": "field_ref",
+			"named_children": {"field": {"constant": "amount"}}
 		}`))
 		if err != nil {
 			t.Fatalf("ValidateFormula() unexpected error: %v", err)

@@ -14,7 +14,7 @@ const roleBundles=JSON.parse(readFileSync(new URL("../../../docs/authentication/
 const workflowRole="role_99999999-9999-4999-8999-999999999999";
 roleBundles[workflowRole]=[...new Set([...roleBundles.platform_admin,...roleBundles.case_manager_admin])];
 let profileNames=new Map(),profileVersions=new Map();
-function fixtureCapabilities(roles) { return [...new Set(roles.flatMap(role=>roleBundles[role]??[]))]; }
+function fixtureCapabilities(roles) { return [...new Set(roles.flatMap(role=>role==="tenant_admin"?humanCaps:roleBundles[role]??[]))]; }
 function validBootstrap(header) {
  try { const [h,p,s]=header.replace(/^Bearer /,"").split("."); const meta=JSON.parse(Buffer.from(h,"base64url")),claims=JSON.parse(Buffer.from(p,"base64url"));
  return meta.alg==="RS256" && meta.typ==="at+jwt" && meta.kid==="fixture-bff" && claims.principal_type==="service" && claims.service_id==="frontend-bff" && claims.aud==="urn:fraud:auth-service" && claims.capabilities?.includes("auth:bootstrap") && claims.exp>Date.now()/1000 && verify("RSA-SHA256",Buffer.from(`${h}.${p}`),process.env.TEST_BFF_PUBLIC_KEY,Buffer.from(s,"base64url"));
@@ -98,12 +98,13 @@ createServer(async (req, res) => {
     if (url.pathname === "/internal/invitations/start") return body.token === "a".repeat(43) ? send(200, { url: "http://127.0.0.1:3199/provider-login", binding: "fixture-login-binding" }) : send(403, {});
     if (url.pathname === "/internal/login/complete") return body.binding === "fixture-login-binding" && body.state === "fixture-state" && body.code === "fixture-code" ? send(200, { session: "fixture-analyst" }) : send(403, { error: "Invalid login" });
     if (url.pathname !== "/internal/session") return send(404, {});
+    if(body.session==="fixture-ai-live"&&process.env.AI_ASSIST_LIVE_URL){const response=await fetch(process.env.AI_ASSIST_LIVE_URL+"/fixture/session");res.writeHead(response.status,{"Content-Type":"application/json"});return res.end(await response.text());}
     if (!["fixture-analyst", "fixture-admin", "fixture-platform", "fixture-workflow", "fixture-private-importer", "fixture-private-reviewer"].includes(body.session) || revokedSessions.has(body.session)) return send(401, { error: "Session expired" });
     if (["fixture-private-importer","fixture-private-reviewer"].includes(body.session)) return send(200,{access_token:body.session,session:{id:body.session,user_id:body.session,tenant_id:tenant,name:"Fictional tenant administrator",roles:["tenant_admin"],version:1,expires_at:"2099-01-01T00:00:00Z"}});
     if (body.session === "fixture-workflow") return send(200, { access_token: "fixture-admin", session: { id: body.session, user_id: "analyst", tenant_id: tenant, name: "Workflow administrator", roles: [workflowRole], version: 1, expires_at: "2099-01-01T00:00:00Z" } });
-    return send(200, { access_token: body.session, session: { id: body.session, user_id: "analyst", tenant_id: tenant, name: "Test investigator", roles: body.session === "fixture-admin" ? ["tenant_admin"] : body.session === "fixture-platform" ? ["platform_viewer"] : ["case_investigator"], version: 1, expires_at: "2099-01-01T00:00:00Z" } });
+    return send(200, { access_token: body.session, session: { id: body.session, user_id: "analyst", tenant_id: tenant, name: "Test investigator", capabilities: body.session === "fixture-admin" ? humanCaps : fixtureCapabilities(body.session === "fixture-platform" ? ["platform_viewer"] : ["case_investigator"]), roles: body.session === "fixture-admin" ? ["tenant_admin"] : body.session === "fixture-platform" ? ["platform_viewer"] : ["case_investigator"], version: 1, expires_at: "2099-01-01T00:00:00Z" } });
   }
-  if (url.pathname.startsWith("/v1/")) {
+  if (url.pathname.startsWith("/v1/account/") || /^\/v1\/tenants\/[^/]+\/(members|invitations|audit)$/.test(url.pathname)) {
     const token = (req.headers.authorization ?? "").replace(/^Bearer /i, "");
     const actor = token;
     if (!["fixture-analyst", "fixture-admin", "fixture-platform", "fixture-private-importer", "fixture-private-reviewer"].includes(token) || revokedSessions.has(token)) return send(401, { error: "Session expired" });

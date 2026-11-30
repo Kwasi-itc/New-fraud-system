@@ -19,7 +19,7 @@ export default defineConfig({
     { command: "npm run start -- --hostname 127.0.0.1 --port 3100", url: "http://127.0.0.1:3100/login", reuseExistingServer: false,
       env: {
         PLATFORM_AUTH_SIGNING_KEY_FILE: fixtureKey, PLATFORM_AUTH_SIGNING_KEY_ID:"fixture-bff", PLATFORM_AUTH_SERVICE_ID:"frontend-bff",
-        DATA_MODEL_SERVICE_URL:"http://127.0.0.1:3199", AUTH_SERVICE_URL:"http://127.0.0.1:3199", CASE_MANAGER_SERVICE_URL:"http://127.0.0.1:3199", CASE_SESSION_COOKIE:"case_test_session", AUTH_COOKIE_SECURE:"false", AUTH_MANAGE_SIGN_IN_URL:"http://127.0.0.1:3199/provider-account", APP_ORIGIN:"http://127.0.0.1:3100", DECISION_ENGINE_SERVICE_URL:"http://127.0.0.1:3199", SCREENING_SERVICE_URL:"http://127.0.0.1:3199",
+        DATA_MODEL_SERVICE_URL:"http://127.0.0.1:3199", AUTH_SERVICE_URL:"http://127.0.0.1:3199", CASE_MANAGER_SERVICE_URL:"http://127.0.0.1:3199", CASE_SESSION_COOKIE:"case_test_session", AUTH_COOKIE_SECURE:"false", AUTH_MANAGE_SIGN_IN_URL:"http://127.0.0.1:3199/provider-account", APP_ORIGIN:"http://127.0.0.1:3100", DECISION_ENGINE_SERVICE_URL:process.env.AI_ASSIST_LIVE_URL??"http://127.0.0.1:3199", SCREENING_SERVICE_URL:"http://127.0.0.1:3199",
       },
     },
   ],

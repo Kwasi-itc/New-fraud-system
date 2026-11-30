@@ -103,6 +103,8 @@ func PredefinedRoles() map[string][]string {
 // ingestion/evaluation and ordinary reads retain stateless token verification.
 func RequiresCurrentAuthority(capability string) bool {
 	switch capability {
+	case "adaptation:review", "adaptation:approve":
+		return true
 	case "roles:manage", "roles:assign", "clients:manage", "clients:approve-sensitive", "members:manage", "invitations:manage", "sessions:manage", "models:write", "models:publish", "models:index-write", "scenarios:write", "scenarios:publish", "workflows:write", "screening:write", "screening:review", "screening:admin", "sources:manage", "executions:manage", "lists:write", "private-lists:import", "private-lists:approve", "inboxes:manage", "cases:write", "cases:review", "cases:assign", "reports:write", "reports:export":
 		return true
 	default:

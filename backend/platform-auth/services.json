@@ -130,6 +130,15 @@
     ]
   },
   {
+    "id": "adaptation-review",
+    "capabilities": [
+      "models:read"
+    ],
+    "audiences": [
+      "urn:fraud:data-model-service"
+    ]
+  },
+  {
     "id": "platform-admin-cli",
     "capabilities": [
       "tenants:provision",

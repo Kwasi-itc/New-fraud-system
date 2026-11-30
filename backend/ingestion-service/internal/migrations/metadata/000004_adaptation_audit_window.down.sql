@@ -1,0 +1,1 @@
+DROP INDEX core_ingestion.ingestion_audit_tenant_created_id_idx;

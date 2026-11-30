@@ -1,0 +1,200 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	a "github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/adaptation"
+	"github.com/jackc/pgx/v5"
+	"strings"
+	"time"
+)
+
+type AdaptationRepository struct{ q queryable }
+
+func NewAdaptationRepository(q queryable) AdaptationRepository { return AdaptationRepository{q} }
+
+const runProjection = `jsonb_build_object('id',x.id,'created_at',x.created_at,'updated_at',x.updated_at,'window_start',x.window_start,'window_end',x.window_end,'status',x.status,'observation_count',x.observation_count,'proposal_count',x.proposal_count,'projection_version',x.projection_version,'stage',x.stage,'stage_updated_at',x.stage_updated_at,'failure_code',x.safe_failure_code,'events_compacted',x.events_compacted)`
+const proposalProjection = `jsonb_build_object('id',x.id,'run_id',x.run_id,'created_at',x.created_at,'status',x.status,'title',x.title,'kind',x.kind,'object_type',x.object_type,'scenario_id',x.scenario_id,'baseline_iteration_id',x.baseline_iteration_id,'review_version',x.review_version)`
+
+func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filter) (a.Page, error) {
+	out := a.Page{Items: []json.RawMessage{}}
+	args := []any{tenant}
+	where := []string{"x.tenant_id=$1"}
+	table, projection, key := "", "", "x.id"
+	obs := false
+	switch f.Kind {
+	case "runs":
+		table = "core.adaptation_runs"
+		projection = runProjection
+	case "proposals":
+		table = "core.adaptation_proposals"
+		projection = proposalProjection
+	case "observations":
+		table = "core.adaptation_observations"
+		obs = true
+		key = "x.run_id"
+		projection = `jsonb_build_object('run_id',x.run_id,'observation_id',x.observation_id,'created_at',x.created_at,'title',x.title,'category',x.category,'confidence',x.confidence,'analysis_preview',left(x.content->>'analysis',350),'relevant_entities',x.content->'relevant_entities','evidence_count',(SELECT count(*) FROM core.adaptation_observation_evidence e WHERE e.tenant_id=x.tenant_id AND e.run_id=x.run_id AND e.observation_id=x.observation_id))`
+	case "feedback":
+		table = "core.adaptation_feedback"
+		projection = `to_jsonb(x)-'tenant_id'||jsonb_build_object('revision_outcome',(SELECT outcome FROM core.adaptation_revision_outcomes o WHERE o.tenant_id=x.tenant_id AND o.feedback_id=x.id),'revision_explanation',(SELECT explanation FROM core.adaptation_revision_outcomes o WHERE o.tenant_id=x.tenant_id AND o.feedback_id=x.id),'updated_proposal_id',(SELECT proposal_id FROM core.adaptation_revision_outcomes o WHERE o.tenant_id=x.tenant_id AND o.feedback_id=x.id))`
+	default:
+		return out, a.Invalid("Unsupported list.")
+	}
+	add := func(expr string, value any) {
+		args = append(args, value)
+		where = append(where, fmt.Sprintf(expr, len(args)))
+	}
+	for _, k := range []string{"from", "to"} {
+		if value := f.Values.Get(k); value != "" {
+			op := ">="
+			if k == "to" {
+				op = "<"
+			}
+			add("x.created_at"+op+"$%d::timestamptz", value)
+		}
+	}
+	switch f.Kind {
+	case "runs":
+		if v := f.Values.Get("status"); v != "" {
+			add("x.status=$%d", v)
+		}
+	case "proposals":
+		for _, k := range []string{"status", "kind", "object_type"} {
+			if v := f.Values.Get(k); v != "" {
+				add("x."+k+"=$%d", v)
+			}
+		}
+		if v := f.Values.Get("scenario_id"); v != "" {
+			add("x.scenario_id=$%d::uuid", v)
+		}
+		if v := f.Values.Get("run_id"); v != "" {
+			add("EXISTS(SELECT 1 FROM core.adaptation_run_proposals p WHERE p.tenant_id=x.tenant_id AND p.proposal_id=x.id AND p.run_id=$%d::uuid)", v)
+		}
+	case "observations":
+		for _, k := range []string{"category", "confidence"} {
+			if v := f.Values.Get(k); v != "" {
+				add("x."+k+"=$%d", v)
+			}
+		}
+		if v := f.Values.Get("run_id"); v != "" {
+			add("x.run_id=$%d::uuid", v)
+		}
+		if v := f.Values.Get("object_type"); v != "" {
+			add("EXISTS(SELECT 1 FROM core.adaptation_observation_evidence e WHERE e.tenant_id=x.tenant_id AND e.run_id=x.run_id AND e.observation_id=x.observation_id AND e.object_type=$%d)", v)
+		}
+		if v := f.Values.Get("entity_id"); v != "" {
+			args = append(args, f.Values.Get("entity_type"), v)
+			where = append(where, fmt.Sprintf("EXISTS(SELECT 1 FROM core.adaptation_observation_entities e WHERE e.tenant_id=x.tenant_id AND e.run_id=x.run_id AND e.observation_id=x.observation_id AND e.entity_type=$%d AND e.entity_id=$%d)", len(args)-1, len(args)))
+		}
+	case "feedback":
+		add("x.proposal_id=$%d::uuid", f.ProposalID)
+	}
+	if f.Cursor != nil {
+		args = append(args, f.Cursor.At, f.Cursor.ID)
+		if obs {
+			args = append(args, f.Cursor.Observation)
+			where = append(where, fmt.Sprintf("(x.created_at,x.run_id,x.observation_id)<($%d,$%d::uuid,$%d)", len(args)-2, len(args)-1, len(args)))
+		} else {
+			where = append(where, fmt.Sprintf("(x.created_at,x.id)<($%d,$%d::uuid)", len(args)-1, len(args)))
+		}
+	}
+	args = append(args, f.Limit+1)
+	order := "x.created_at DESC," + key + " DESC"
+	if obs {
+		order += ",x.observation_id DESC"
+	}
+	rows, err := r.q.Query(ctx, "SELECT "+projection+" FROM "+table+" x WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order+fmt.Sprintf(" LIMIT $%d", len(args)), args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b json.RawMessage
+		if err = rows.Scan(&b); err != nil {
+			return out, err
+		}
+		out.Items = append(out.Items, b)
+	}
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	if len(out.Items) > f.Limit {
+		out.Items = out.Items[:f.Limit]
+		out.Pagination.HasMore = true
+		var item struct {
+			ID          string    `json:"id"`
+			RunID       string    `json:"run_id"`
+			Observation string    `json:"observation_id"`
+			At          time.Time `json:"created_at"`
+		}
+		if err = json.Unmarshal(out.Items[len(out.Items)-1], &item); err != nil {
+			return out, err
+		}
+		if obs {
+			item.ID = item.RunID
+		}
+		out.Pagination.NextCursor = a.EncodeCursor(a.Cursor{At: item.At, ID: item.ID, Observation: item.Observation, Scope: a.Scope(tenant, f.Kind, f.Values)})
+	}
+	return out, nil
+}
+func (r AdaptationRepository) Detail(ctx context.Context, tenant string, f a.Filter) (json.RawMessage, error) {
+	var stmt string
+	args := []any{tenant}
+	switch f.Kind {
+	case "receipt":
+		args = append(args, f.Values.Get("actor"), f.Values.Get("key"))
+		stmt = `SELECT jsonb_build_object('request_hash',request_hash,'response',response) FROM core.adaptation_command_receipts WHERE tenant_id=$1 AND actor_id=$2 AND operation_id=$3::uuid`
+	case "summary":
+		from, to := f.Values.Get("from"), f.Values.Get("to")
+		if to == "" {
+			to = time.Now().UTC().Format(time.RFC3339)
+		}
+		if from == "" {
+			from = time.Now().UTC().AddDate(0, 0, -7).Format(time.RFC3339)
+		}
+		args = append(args, from, to)
+		stmt = `SELECT jsonb_build_object('from',$2::text,'to',$3::text,'pending_proposals',(SELECT count(*) FROM core.adaptation_proposals WHERE tenant_id=$1 AND status='pending'),'observation_count',(SELECT count(*) FROM core.adaptation_observations WHERE tenant_id=$1 AND created_at>=$2::timestamptz AND created_at<$3::timestamptz),'unprojected_runs',(SELECT count(*) FROM core.adaptation_runs WHERE tenant_id=$1 AND status='completed' AND projection_version=0),'checkpoint',(SELECT last_completed_end FROM core.adaptation_state WHERE tenant_id=$1),'latest_run',(SELECT ` + runProjection + ` FROM core.adaptation_runs x WHERE x.tenant_id=$1 ORDER BY x.created_at DESC,x.id DESC LIMIT 1),'latest_completed',(SELECT ` + runProjection + ` FROM core.adaptation_runs x WHERE x.tenant_id=$1 AND x.status='completed' ORDER BY x.created_at DESC,x.id DESC LIMIT 1))`
+	case "run":
+		args = append(args, f.RunID)
+		stmt = `SELECT ` + runProjection + `||jsonb_build_object('coverage',x.evidence->'coverage','window',x.evidence->'window','summary',x.result->'summary','limitations',x.result->'limitations','schema_version',x.result->'schema_version','sample_counts',jsonb_build_object('decisions',jsonb_array_length(coalesce(x.evidence->'decisions','[]')),'ingestions',jsonb_array_length(coalesce(x.evidence->'ingestion_examples','[]'))),'statistics',x.evidence->'statistics') FROM core.adaptation_runs x WHERE x.tenant_id=$1 AND x.id=$2::uuid`
+	case "attempts":
+		args = append(args, f.RunID)
+		stmt = `SELECT coalesce(jsonb_agg(jsonb_build_object('attempt',attempt,'created_at',created_at,'validation',validation)), '[]') FROM core.adaptation_attempts WHERE tenant_id=$1 AND run_id=$2::uuid`
+	case "events":
+		args = append(args, f.RunID, f.After, f.Limit)
+		stmt = `SELECT coalesce(jsonb_agg(to_jsonb(e)-'tenant_id'-'run_id' ORDER BY e.sequence),'[]') FROM (SELECT * FROM core.adaptation_run_events WHERE tenant_id=$1 AND run_id=$2::uuid AND sequence>$3 ORDER BY sequence LIMIT $4) e`
+	case "run_proposals":
+		args = append(args, f.RunID)
+		stmt = `SELECT coalesce(jsonb_agg(jsonb_build_object('proposal_id',p.proposal_id,'revision',p.revision,'duplicate',p.duplicate,'observation_ids',p.observation_ids,'title',q.title,'status',q.status) ORDER BY p.position),'[]') FROM core.adaptation_run_proposals p JOIN core.adaptation_proposals q ON q.tenant_id=p.tenant_id AND q.id=p.proposal_id WHERE p.tenant_id=$1 AND p.run_id=$2::uuid`
+	case "observation":
+		args = append(args, f.RunID, f.ObservationID)
+		stmt = `SELECT content||jsonb_build_object('run_id',run_id,'created_at',created_at,'related_proposals',coalesce((SELECT jsonb_agg(jsonb_build_object('proposal_id',p.proposal_id,'duplicate',p.duplicate)) FROM core.adaptation_run_proposals p WHERE p.tenant_id=x.tenant_id AND p.run_id=x.run_id AND p.observation_ids ? x.observation_id),'[]')) FROM core.adaptation_observations x WHERE tenant_id=$1 AND run_id=$2::uuid AND observation_id=$3`
+	case "evidence":
+		args = append(args, f.RunID, f.ObservationID)
+		stmt = `SELECT coalesce(jsonb_agg(jsonb_build_object('evidence_id',evidence_id,'explanation',explanation,'source_type',record->'source_type','transaction_id',record->'transaction_id','object_type',record->'object_type') ORDER BY evidence_id),'[]') FROM core.adaptation_observation_evidence WHERE tenant_id=$1 AND run_id=$2::uuid AND observation_id=$3`
+	case "evidence_record":
+		args = append(args, f.RunID, f.ObservationID, f.EvidenceID)
+		stmt = `SELECT jsonb_build_object('evidence_id',evidence_id,'explanation',explanation,'record',record) FROM core.adaptation_observation_evidence WHERE tenant_id=$1 AND run_id=$2::uuid AND observation_id=$3 AND evidence_id=$4`
+	case "proposal":
+		args = append(args, f.ProposalID)
+		stmt = `SELECT ` + proposalProjection + `||jsonb_build_object('revision',p.revision,'content',p.content,'validation',p.validation,'baseline',(SELECT jsonb_build_object('scenario',(SELECT v FROM jsonb_array_elements(coalesce(r.evidence->'active_scenarios','[]')) v WHERE v->>'id'=x.scenario_id::text LIMIT 1),'rules',coalesce((SELECT jsonb_agg(v) FROM jsonb_array_elements(coalesce(r.evidence->'active_rules','[]')) v WHERE v->>'iteration_id'=x.baseline_iteration_id::text),'[]')) FROM core.adaptation_runs r WHERE r.tenant_id=x.tenant_id AND r.id=x.run_id),'draft',(SELECT jsonb_build_object('scenario_id',scenario_id,'iteration_id',iteration_id,'status',coalesce((SELECT i.status::text FROM core.scenario_iterations i WHERE i.tenant_id=d.tenant_id AND i.id=d.iteration_id),'unavailable'),'available',EXISTS(SELECT 1 FROM core.scenario_iterations i WHERE i.tenant_id=d.tenant_id AND i.id=d.iteration_id),'editor_path','/detection/'||scenario_id::text||'/edit?iterationId='||iteration_id::text) FROM core.adaptation_draft_materializations d WHERE d.tenant_id=x.tenant_id AND d.proposal_id=x.id AND d.revision=p.revision),'lineage',coalesce((SELECT jsonb_agg(to_jsonb(l)-'tenant_id') FROM core.adaptation_proposal_lineage l WHERE l.tenant_id=x.tenant_id AND (l.proposal_id=x.id OR l.parent_proposal_id=x.id)),'[]'),'baseline_current',x.scenario_id IS NULL OR EXISTS(SELECT 1 FROM core.scenarios s WHERE s.tenant_id=x.tenant_id AND s.id=x.scenario_id AND s.live_iteration_id=x.baseline_iteration_id)) FROM core.adaptation_proposals x JOIN LATERAL(SELECT * FROM core.adaptation_proposal_revisions WHERE tenant_id=x.tenant_id AND proposal_id=x.id ORDER BY revision DESC LIMIT 1)p ON true WHERE x.tenant_id=$1 AND x.id=$2::uuid`
+	default:
+		return nil, a.Invalid("Unsupported resource.")
+	}
+	var out json.RawMessage
+	if f.Kind == "attempts" || f.Kind == "events" || f.Kind == "run_proposals" {
+		stmt = "SELECT (" + stmt + ") FROM core.adaptation_runs parent WHERE parent.tenant_id=$1 AND parent.id=$2::uuid"
+	}
+	if f.Kind == "evidence" {
+		stmt = "SELECT (" + stmt + ") FROM core.adaptation_observations parent WHERE parent.tenant_id=$1 AND parent.run_id=$2::uuid AND parent.observation_id=$3"
+	}
+	err := r.q.QueryRow(ctx, stmt, args...).Scan(&out)
+	if err == pgx.ErrNoRows {
+		return nil, a.NotFound()
+	}
+	if err == nil && f.Kind == "proposal" {
+		return enrichAdaptationComparison(out)
+	}
+	return out, err
+}

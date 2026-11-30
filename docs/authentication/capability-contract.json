@@ -1,6 +1,24 @@
 {
   "capabilities": [
     {
+      "name": "adaptation:approve",
+      "human": true,
+      "service": false,
+      "client": ""
+    },
+    {
+      "name": "adaptation:read",
+      "human": true,
+      "service": false,
+      "client": ""
+    },
+    {
+      "name": "adaptation:review",
+      "human": true,
+      "service": false,
+      "client": ""
+    },
+    {
       "name": "audit:read",
       "human": true,
       "service": false,
@@ -493,6 +511,9 @@
       "source-notices:read"
     ],
     "tenant_admin": [
+      "adaptation:approve",
+      "adaptation:read",
+      "adaptation:review",
       "audit:read",
       "cases:access-all",
       "cases:assign",

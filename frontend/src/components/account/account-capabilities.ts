@@ -3,7 +3,7 @@ import type { IdentityCapability } from "@/lib/identity-api";
 export const capabilityAreas = [
   { id: "all", name: "All capabilities", prefixes: [] as string[] },
   { id: "cases", name: "Cases & inboxes", prefixes: ["cases", "inboxes", "reports"] },
-  { id: "detection", name: "Detection", prefixes: ["scenarios", "decisions", "workflows"] },
+  { id: "detection", name: "Detection", prefixes: ["scenarios", "decisions", "workflows", "adaptation"] },
   { id: "data", name: "Data & ingestion", prefixes: ["models", "records", "ingest"] },
   { id: "screening", name: "Screening", prefixes: ["screening"] },
   { id: "sources", name: "Lists & sources", prefixes: ["lists", "sources", "private-lists", "source-notices"] },
@@ -17,6 +17,9 @@ const subjects: Record<string, string> = { roles: "roles", members: "tenant memb
 const actions: Record<string, string> = { read: "View", write: "Create and update", manage: "Manage", publish: "Publish", export: "Export", search: "Search", review: "Review", assign: "Assign", import: "Import", approve: "Approve", admin: "Administer" };
 const titles: Record<string, string> = { "roles:manage": "Create and manage roles", "clients:approve-sensitive": "Approve sensitive client scopes", "models:index-write": "Manage data model indexes", "ingest:write": "Ingest tenant records", "decisions:evaluate": "Request decision evaluations", "cases:access-all": "Access all tenant cases", "cases:read": "View permitted cases", "cases:review": "Review case evidence", "inboxes:read": "View permitted inboxes" };
 export function capabilityTitle(capability: Pick<IdentityCapability, "name">) {
+  if(capability.name==="adaptation:read")return "View AI Assist findings and exported transaction evidence";
+  if(capability.name==="adaptation:review")return "Reject AI Assist proposals and request revisions";
+  if(capability.name==="adaptation:approve")return "Approve AI Assist proposals into scenario drafts";
   if (titles[capability.name]) return titles[capability.name];
   const [subject, action] = capability.name.split(":");
   return subjects[subject] && actions[action] ? `${actions[action]} ${subjects[subject]}` : capability.name;
