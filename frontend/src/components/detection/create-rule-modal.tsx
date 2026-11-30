@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
+import { RuleAssistantPanel } from "@/components/detection/rule-assistant-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   type ASTNodeDTO,
   type CreateRuleRequest,
+  type JSONValue,
   type Rule,
 } from "@/lib/decision-engine-api";
 
@@ -171,6 +173,7 @@ export function CreateRuleModal({
   onClose,
   isDraft,
   isSaving,
+  scenarioId,
   fieldOptions,
   operatorOptions,
   initialRule,
@@ -180,6 +183,7 @@ export function CreateRuleModal({
   onClose: () => void;
   isDraft: boolean;
   isSaving: boolean;
+  scenarioId?: string;
   fieldOptions: string[];
   operatorOptions: RuleOperatorOption[];
   initialRule?: Rule | null;
@@ -199,6 +203,8 @@ export function CreateRuleModal({
     initialRule ? String(initialRule.score_modifier) : "10"
   );
   const [snoozeGroupId, setSnoozeGroupId] = useState(initialRule?.snooze_group_id ?? "");
+  const [aiMode, setAiMode] = useState(false);
+  const [aiFormula, setAiFormula] = useState<JSONValue | null>(null);
 
   if (!isOpen) {
     return null;
@@ -210,12 +216,11 @@ export function CreateRuleModal({
   const stableRuleID = initialRule?.stable_rule_id ?? slugifyStableRuleId(name);
   const canSubmit =
     isDraft &&
-    (!initialRule || Boolean(parsedFormula)) &&
+    (!initialRule || Boolean(parsedFormula) || Boolean(aiFormula)) &&
     name.trim() &&
     description.trim() &&
     ruleGroup.trim() &&
-    effectiveFieldName.trim() &&
-    value.trim() &&
+    (Boolean(aiFormula) || (effectiveFieldName.trim() && value.trim())) &&
     stableRuleID &&
     !Number.isNaN(Number(scoreModifier));
 
@@ -232,11 +237,82 @@ export function CreateRuleModal({
                 Build a score rule against the trigger record fields.
               </p>
             </div>
-            <div className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[12px] font-medium text-slate-600">
-              Score-based
+            <div className="flex items-center gap-2">
+              {scenarioId && isDraft ? (
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[12px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setAiMode(false)}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      !aiMode
+                        ? "bg-white text-[#1f4f96]"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Manual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAiMode(true)}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      aiMode
+                        ? "bg-white text-[#1f4f96]"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    From description
+                  </button>
+                </div>
+              ) : null}
+              <div className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[12px] font-medium text-slate-600">
+                Score-based
+              </div>
             </div>
           </div>
         </div>
+        {aiMode && scenarioId ? (
+          <div className="border-b border-slate-200 px-6 py-4">
+            <RuleAssistantPanel
+              scenarioId={scenarioId}
+              mode="create"
+              disabled={!isDraft}
+              schemaContext={{
+                accessors: fieldOptions.map((field) => ({
+                  id: field,
+                  label: field,
+                  meta: "Payload field",
+                })),
+                operators: operatorOptions.map((option) => ({
+                  label: option.label,
+                  value: option.value,
+                  usesList: option.usesList,
+                })),
+                customLists: [],
+                ruleGroups: ruleGroup ? [ruleGroup] : [],
+              }}
+              onClose={() => setAiMode(false)}
+              onApply={(draft) => {
+                setName(draft.name);
+                setDescription(draft.description);
+                setScoreModifier(String(draft.score_modifier));
+                if (draft.rule_group) {
+                  setRuleGroup(draft.rule_group);
+                }
+                const simple = parseSimpleRuleFormula(draft.formula);
+                if (simple) {
+                  setAiFormula(null);
+                  setFieldName(simple.fieldName);
+                  setOperator(simple.operator);
+                  setValueType(simple.valueType);
+                  setValue(simple.value);
+                } else {
+                  setAiFormula(draft.formula);
+                }
+                setAiMode(false);
+              }}
+            />
+          </div>
+        ) : null}
         {initialRule && !parsedFormula ? (
           <div className="border-b border-amber-200 bg-amber-50 px-6 py-3 text-[13px] text-amber-800">
             This rule uses a formula shape the inline editor does not support yet.
@@ -404,12 +480,14 @@ export function CreateRuleModal({
                 display_order: 0,
                 name: name.trim(),
                 description: description.trim(),
-                formula: buildRuleFormula(
-                  effectiveFieldName,
-                  operator,
-                  valueType,
-                  value.trim()
-                ),
+                formula:
+                  aiFormula ??
+                  buildRuleFormula(
+                    effectiveFieldName,
+                    operator,
+                    valueType,
+                    value.trim()
+                  ),
                 score_modifier: Number(scoreModifier),
                 rule_group: ruleGroup.trim(),
                 snooze_group_id: snoozeGroupId.trim() || null,

@@ -19,7 +19,7 @@ RUN npm run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
-RUN apk add --no-cache su-exec
+RUN apk add --no-cache su-exec && npm install -g @openai/codex
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
@@ -34,6 +34,7 @@ COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 COPY docker-entrypoint.sh /usr/local/bin/fraud-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/fraud-entrypoint.sh && chmod +x /usr/local/bin/fraud-entrypoint.sh
 
 EXPOSE 3000
 

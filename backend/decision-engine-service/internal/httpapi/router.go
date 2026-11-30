@@ -334,6 +334,7 @@ func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Eng
 	v1.DELETE("/tenants/:tenantId/scenarios/:scenarioId/iterations/:iterationId/rules/:ruleId", platformauth.Policy{Capability: "scenarios:write", PrincipalType: platformauth.PrincipalUser}, ruleHandler.DeleteRule)
 	v1.GET("/tenants/:tenantId/scenarios/:scenarioId/iterations/:iterationId/rules/:ruleId/ai-description", platformauth.Policy{Capability: "scenarios:read", PrincipalType: platformauth.PrincipalUser}, scenarioHandler.DescribeRuleWithAI)
 	v1.POST("/tenants/:tenantId/scenarios/:scenarioId/iterations/:iterationId/validate", platformauth.Policy{Capability: "scenarios:write"}, validationHandler.ValidateIteration)
+	v1.POST("/tenants/:tenantId/scenarios/:scenarioId/validate-formula", platformauth.Policy{Capability: "scenarios:write", PrincipalType: platformauth.PrincipalUser}, validationHandler.ValidateFormula)
 	v1.POST("/tenants/:tenantId/scenarios/:scenarioId/evaluate", platformauth.Policy{Capability: "decisions:evaluate"}, decisionHandler.EvaluateScenario)
 	v1.GET("/tenants/:tenantId/client-async-decision-executions/:executionId", platformauth.Policy{Capability: "decisions:evaluate", PrincipalType: platformauth.PrincipalClient}, executionHandler.GetClientAsyncDecisionExecution)
 	v1.GET("/tenants/:tenantId/scenarios/:scenarioId/decisions", platformauth.Policy{Capability: "decisions:read"}, decisionHandler.ListDecisionsByScenario)

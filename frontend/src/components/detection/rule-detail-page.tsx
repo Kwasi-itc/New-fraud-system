@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { RuleAssistantPanel } from "@/components/detection/rule-assistant-panel";
 import { RuleBuilderAdvanced } from "@/components/detection/rule-builder-advanced";
 import { RuleBuilderExpression } from "@/components/detection/rule-builder-expression";
 import { RuleBuilderSimple } from "@/components/detection/rule-builder-simple";
@@ -118,6 +119,8 @@ function RuleEditorContent({
   const [stableRuleId, setStableRuleId] = useState(currentRule.stable_rule_id);
   const [snoozeGroupId, setSnoozeGroupId] = useState(currentRule.snooze_group_id ?? "");
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantFormula, setAssistantFormula] = useState<Rule["formula"] | null>(null);
 
   const parsedGroups = useMemo(
     () => tryParseAstToConditionGroups(currentRule.formula, accessorOptions),
@@ -131,7 +134,7 @@ function RuleEditorContent({
     () => tryParseAstToExpressionRuleNode(currentRule.formula, accessorOptions),
     [accessorOptions, currentRule.formula]
   );
-  const [editorMode] = useState<"simple" | "advanced" | "expression">(() =>
+  const [editorMode, setEditorMode] = useState<"simple" | "advanced" | "expression">(() =>
     parsedGroups ? "simple" : parsedAdvancedGroups ? "advanced" : parsedExpressionRoot ? "expression" : "simple"
   );
   const [conditionGroups, setConditionGroups] = useState<SimpleRuleConditionGroup[]>(
@@ -182,7 +185,9 @@ function RuleEditorContent({
         display_order: currentRule.display_order,
         name: name.trim(),
         description: description.trim(),
-        formula: hasUnsupportedFormula
+        formula: assistantFormula
+          ? assistantFormula
+          : hasUnsupportedFormula
           ? currentRule.formula
           : editorMode === "expression"
             ? compileExpressionRuleNodeToAst(expressionRoot, accessorOptions)
@@ -317,6 +322,22 @@ function RuleEditorContent({
             </div>
 
             <div className="flex items-center gap-2">
+              {isEditable ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setAssistantOpen((current) => !current)}
+                  className={cn(
+                    "h-10 rounded-xl px-3.5 text-[13px] font-medium shadow-none",
+                    assistantOpen
+                      ? "border-[#2d63b8] bg-[#eef4ff] text-[#1f4f96]"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  )}
+                >
+                  <Sparkles className="size-4" />
+                  Rule Assistant
+                </Button>
+              ) : null}
               <div className="relative">
                 <Button
                   type="button"
@@ -373,6 +394,72 @@ function RuleEditorContent({
         </div>
 
         <div className="space-y-6">
+          {assistantOpen && isEditable ? (
+            <RuleAssistantPanel
+              scenarioId={scenarioId}
+              mode="refine"
+              disabled={!isEditable}
+              currentRule={{
+                name,
+                description,
+                score_modifier: coerceScoreModifier(scoreModifier),
+                rule_group: ruleGroup,
+                formula: (assistantFormula ?? currentRule.formula) as Record<string, never>,
+              }}
+              schemaContext={{
+                accessors: accessorOptions.map((option) => ({
+                  id: option.id,
+                  label: option.label,
+                  meta: option.meta,
+                })),
+                operators: operatorOptions.map((option) => ({
+                  label: option.label,
+                  value: option.value,
+                  usesList: option.usesList,
+                  unary: option.unary,
+                })),
+                customLists: customListOptions,
+                ruleGroups,
+              }}
+              onClose={() => setAssistantOpen(false)}
+              onApply={(draft) => {
+                setName(draft.name);
+                setDescription(draft.description);
+                setScoreModifier(String(draft.score_modifier));
+                if (draft.rule_group) {
+                  setRuleGroup(draft.rule_group);
+                }
+                const nextSimple = tryParseAstToConditionGroups(draft.formula, accessorOptions);
+                if (nextSimple) {
+                  setAssistantFormula(null);
+                  setEditorMode("simple");
+                  setConditionGroups(nextSimple);
+                } else {
+                  const nextAdvanced = tryParseAstToAdvancedConditionGroups(draft.formula, accessorOptions);
+                  if (nextAdvanced) {
+                    setAssistantFormula(null);
+                    setEditorMode("advanced");
+                    setAdvancedConditionGroups(nextAdvanced);
+                  } else {
+                    const nextExpr = tryParseAstToExpressionRuleNode(draft.formula, accessorOptions);
+                    if (nextExpr) {
+                      setAssistantFormula(null);
+                      setEditorMode("expression");
+                      setExpressionRoot(nextExpr);
+                    } else {
+                      setAssistantFormula(draft.formula);
+                    }
+                  }
+                }
+                setAssistantOpen(false);
+                pushToast({
+                  title: "AI draft applied",
+                  description: "Review the updated rule and click Save to persist to your draft.",
+                  variant: "success",
+                });
+              }}
+            />
+          ) : null}
           <div className="max-w-4xl space-y-4 border-b border-slate-200 pb-6">
             <textarea
               value={description}

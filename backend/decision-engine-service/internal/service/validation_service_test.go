@@ -1,9 +1,13 @@
 package service
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	domainast "github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/ast"
+	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/scenario"
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/ports"
 	asteval "github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/runtime/ast_eval"
 )
@@ -349,4 +353,96 @@ func TestValidateAggregatorPolicyRejectsDisabledAggregate(t *testing.T) {
 	if errs := asteval.ValidateAggregatorPolicy(node, "enabled", []string{"count", "sum"}); len(errs) != 0 {
 		t.Fatalf("unexpected policy errors = %v", errs)
 	}
+}
+
+type validationScenarioRepoStub struct {
+	ports.ScenarioRepository
+	scenario scenario.Scenario
+	err      error
+}
+
+func (s validationScenarioRepoStub) GetByID(_ context.Context, tenantID, scenarioID string) (scenario.Scenario, error) {
+	if s.err != nil {
+		return scenario.Scenario{}, s.err
+	}
+	if s.scenario.TenantID != tenantID || s.scenario.ID != scenarioID {
+		return scenario.Scenario{}, errors.New("scenario not found")
+	}
+	return s.scenario, nil
+}
+
+type validationDataModelStub struct {
+	model ports.TenantModel
+}
+
+func (d validationDataModelStub) GetTenantModel(_ context.Context, _ string) (ports.TenantModel, error) {
+	return d.model, nil
+}
+
+func TestValidationServiceValidateFormula(t *testing.T) {
+	t.Parallel()
+
+	svc := NewValidationService(
+		validationDataModelStub{
+			model: ports.TenantModel{
+				RevisionID: "rev-1",
+				Tables: map[string]ports.TenantModelTable{
+					"transactions": {
+						Name: "transactions",
+						Fields: map[string]ports.TenantModelField{
+							"amount": {Name: "amount", Type: "number"},
+						},
+					},
+				},
+			},
+		},
+		validationScenarioRepoStub{
+			scenario: scenario.Scenario{
+				ID:                "scn-1",
+				TenantID:          "tenant-1",
+				TriggerObjectType: "transactions",
+			},
+		},
+		nil,
+		nil,
+	)
+
+	t.Run("valid boolean formula", func(t *testing.T) {
+		t.Parallel()
+		res, err := svc.ValidateFormula(context.Background(), "tenant-1", "scn-1", json.RawMessage(`{
+			"function": ">",
+			"children": [
+				{"function": "PayloadAccess", "named_children": {"fieldName": {"constant": "amount"}}},
+				{"constant": 5000}
+			]
+		}`))
+		if err != nil {
+			t.Fatalf("ValidateFormula() unexpected error: %v", err)
+		}
+		if !res.Valid || len(res.Errors) != 0 {
+			t.Fatalf("ValidateFormula() = %+v, want valid", res)
+		}
+	})
+
+	t.Run("non-boolean formula fails", func(t *testing.T) {
+		t.Parallel()
+		res, err := svc.ValidateFormula(context.Background(), "tenant-1", "scn-1", json.RawMessage(`{
+			"function": "PayloadAccess",
+			"named_children": {"fieldName": {"constant": "amount"}}
+		}`))
+		if err != nil {
+			t.Fatalf("ValidateFormula() unexpected error: %v", err)
+		}
+		if res.Valid || len(res.Errors) == 0 {
+			t.Fatalf("ValidateFormula() = %+v, want invalid", res)
+		}
+	})
+
+	t.Run("cross-tenant scenario rejected", func(t *testing.T) {
+		t.Parallel()
+		_, err := svc.ValidateFormula(context.Background(), "other-tenant", "scn-1", json.RawMessage(`{"constant": true}`))
+		if err == nil {
+			t.Fatal("expected error for cross-tenant scenario lookup")
+		}
+	})
 }

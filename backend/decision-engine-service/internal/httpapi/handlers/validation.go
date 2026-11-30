@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -34,6 +35,27 @@ func (h ValidationHandler) ValidateIteration(c *gin.Context) {
 		status = http.StatusUnprocessableEntity
 	}
 	c.JSON(status, gin.H{"validation": dto.AdaptIterationValidation(result)})
+}
+
+func (h ValidationHandler) ValidateFormula(c *gin.Context) {
+	tenantID := c.Param("tenantId")
+	scenarioID := c.Param("scenarioId")
+
+	var req struct {
+		Formula json.RawMessage `json:"formula"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_request", "details": err.Error()})
+		return
+	}
+
+	result, err := h.validationService.ValidateFormula(c.Request.Context(), tenantID, scenarioID, req.Formula)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "validate_formula_failed", "details": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
 }
 
 func (h ValidationHandler) ListRuleFunctions(c *gin.Context) {

@@ -27,6 +27,13 @@ type IterationValidationResult struct {
 	Warnings      []string               `json:"warnings,omitempty"`
 }
 
+type FormulaValidationResult struct {
+	Valid         bool     `json:"valid"`
+	ModelRevision string   `json:"model_revision"`
+	Errors        []string `json:"errors"`
+	Warnings      []string `json:"warnings,omitempty"`
+}
+
 type IterationValidator interface {
 	ValidateIteration(ctx context.Context, tenantID, scenarioID, iterationID string) (IterationValidationResult, error)
 }
@@ -57,6 +64,57 @@ func NewValidationService(
 func (s *ValidationService) SetAggregatePushdownPolicy(mode string, aggregates []string) {
 	s.aggregatePushdownMode = mode
 	s.aggregatePushdownAggregates = append([]string(nil), aggregates...)
+}
+
+func (s ValidationService) ValidateFormula(ctx context.Context, tenantID, scenarioID string, formula json.RawMessage) (FormulaValidationResult, error) {
+	scn, err := s.scenarioRepo.GetByID(ctx, tenantID, scenarioID)
+	if err != nil {
+		return FormulaValidationResult{}, err
+	}
+	model, err := s.dataModelReader.GetTenantModel(ctx, tenantID)
+	if err != nil {
+		return FormulaValidationResult{}, err
+	}
+
+	result := FormulaValidationResult{
+		Valid:         true,
+		ModelRevision: model.RevisionID,
+	}
+	if _, ok := model.Tables[scn.TriggerObjectType]; !ok {
+		result.Valid = false
+		result.Errors = append(result.Errors, fmt.Sprintf("trigger object type %q not found in tenant model", scn.TriggerObjectType))
+		return result, nil
+	}
+
+	valid, errs, warnings := s.validateRuleFormulaBytes(formula, model, scn.TriggerObjectType)
+	result.Valid = valid
+	result.Errors = errs
+	result.Warnings = warnings
+	return result, nil
+}
+
+func (s ValidationService) validateRuleFormulaBytes(
+	formula json.RawMessage,
+	model ports.TenantModel,
+	triggerObjectType string,
+) (bool, []string, []string) {
+	if len(formula) == 0 {
+		return false, []string{"rule formula is required"}, nil
+	}
+	var node domainast.Node
+	if err := json.Unmarshal(formula, &node); err != nil {
+		return false, []string{"rule formula is not valid JSON AST"}, nil
+	}
+
+	valueType, errs := asteval.ValidateNode(node, model, triggerObjectType)
+	if len(s.aggregatePushdownMode) > 0 || len(s.aggregatePushdownAggregates) > 0 {
+		errs = append(errs, asteval.ValidateAggregatorPolicy(node, s.aggregatePushdownMode, s.aggregatePushdownAggregates)...)
+	}
+	warnings := asteval.LintAggregatorWarnings(node)
+	if valueType != domainast.ValueTypeBool {
+		errs = append(errs, "rule formula must return a boolean")
+	}
+	return len(errs) == 0, errs, warnings
 }
 
 func (s ValidationService) ValidateIteration(ctx context.Context, tenantID, scenarioID, iterationID string) (IterationValidationResult, error) {
@@ -130,36 +188,15 @@ func (s ValidationService) ValidateIteration(ctx context.Context, tenantID, scen
 	}
 
 	for _, rule := range rules {
+		valid, errs, ruleWarnings := s.validateRuleFormulaBytes(rule.Formula, model, scn.TriggerObjectType)
 		ruleResult := RuleValidationResult{
-			RuleID: rule.ID,
-			Name:   rule.Name,
-			Valid:  true,
+			RuleID:   rule.ID,
+			Name:     rule.Name,
+			Valid:    valid,
+			Errors:   errs,
+			Warnings: ruleWarnings,
 		}
-
-		var node domainast.Node
-		if len(rule.Formula) == 0 {
-			ruleResult.Valid = false
-			ruleResult.Errors = append(ruleResult.Errors, "rule formula is required")
-		} else if err := json.Unmarshal(rule.Formula, &node); err != nil {
-			ruleResult.Valid = false
-			ruleResult.Errors = append(ruleResult.Errors, "rule formula is not valid JSON AST")
-		} else {
-			valueType, errs := asteval.ValidateNode(node, model, scn.TriggerObjectType)
-			if len(s.aggregatePushdownMode) > 0 || len(s.aggregatePushdownAggregates) > 0 {
-				errs = append(errs, asteval.ValidateAggregatorPolicy(node, s.aggregatePushdownMode, s.aggregatePushdownAggregates)...)
-			}
-			ruleWarnings := asteval.LintAggregatorWarnings(node)
-			ruleResult.Warnings = append(ruleResult.Warnings, ruleWarnings...)
-			result.Warnings = append(result.Warnings, ruleWarnings...)
-			if len(errs) > 0 {
-				ruleResult.Valid = false
-				ruleResult.Errors = append(ruleResult.Errors, errs...)
-			}
-			if valueType != domainast.ValueTypeBool {
-				ruleResult.Valid = false
-				ruleResult.Errors = append(ruleResult.Errors, "rule formula must return a boolean")
-			}
-		}
+		result.Warnings = append(result.Warnings, ruleWarnings...)
 
 		if !ruleResult.Valid {
 			result.Valid = false
