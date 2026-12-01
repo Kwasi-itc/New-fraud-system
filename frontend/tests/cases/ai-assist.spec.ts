@@ -21,6 +21,7 @@ const observation = {
 };
 const job = {
   id: run,
+  trigger_source: "scheduled",
   status: "completed",
   created_at: "2026-11-30T14:00:00Z",
   updated_at: "2026-11-30T14:02:00Z",
@@ -112,6 +113,7 @@ test.beforeEach(async ({ page, context, request }) => {
     const u = new URL(route.request().url());
     expect(u.pathname).toContain(tenant);
     const p = u.pathname.split("/adaptation/")[1];
+    if (p === "run-requests") return route.fulfill({json:{run_requests:[],pagination:{has_more:false}}});
     if (p === "summary")
       return route.fulfill({
         json: {
@@ -411,4 +413,85 @@ test("deleted native drafts retain approval history without a broken editor acti
   await expect(
     page.getByRole("button", { name: "Approve and create draft" }),
   ).toHaveCount(0);
+});
+
+
+test("manual review queues once and displays its source without changing scheduled history", async ({ page }) => {
+  const queued = {id:"99999999-9999-4999-8999-999999999999",status:"queued",requested_by:"fixture-reviewer",created_at:"2026-12-01T10:31:00Z"};
+  let accepted = false;
+  let posts = 0;
+  await page.route("**/adaptation/run-requests*", async route => {
+    if(route.request().method()==="POST") {
+      expect(route.request().postDataJSON()).toEqual({});
+      expect(route.request().headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+      posts++;accepted=true;
+      return route.fulfill({status:202,json:queued});
+    }
+    return route.fulfill({json:{run_requests:accepted?[queued]:[],pagination:{has_more:false}}});
+  });
+  await page.goto("/ai-assist");
+  await page.getByRole("button",{name:"Run review",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Review already requested"})).toBeDisabled();
+  await expect(page.getByRole("status")).toContainText("Manual review queued");
+  await page.getByRole("link",{name:"Run history",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Manual review requests"})).toBeVisible();
+  await expect(page.getByText("Requested by fixture-reviewer")).toBeVisible();
+  await expect(page.locator(`a[href="/ai-assist/runs/${run}"]`).getByText("scheduled",{exact:true})).toBeVisible();
+  await page.getByRole("combobox",{name:"trigger source"}).selectOption("scheduled");
+  await expect(page).toHaveURL(/trigger_source=scheduled/);
+  expect(posts).toBe(1);
+});
+
+test("manual review retries keep the idempotency key after an ambiguous failure", async ({page}) => {
+  const keys:string[]=[];
+  await page.route("**/adaptation/run-requests*",async route=>{
+    if(route.request().method()==="GET")return route.fulfill({json:{run_requests:[],pagination:{has_more:false}}});
+    keys.push(route.request().headers()["idempotency-key"]);
+    if(keys.length===1)return route.fulfill({status:503,json:{error:{message:"Temporary request failure"}}});
+    return route.fulfill({status:202,json:{id:"99999999-9999-4999-8999-999999999999",status:"queued",requested_by:"fixture-reviewer",created_at:"2026-12-01T10:31:00Z"}});
+  });
+  await page.goto("/ai-assist");
+  await page.getByRole("button",{name:"Run review",exact:true}).click();
+  await expect(page.getByText("Temporary request failure")).toBeVisible();
+  await page.getByRole("button",{name:"Retry",exact:true}).click();
+  await expect.poll(()=>keys.length).toBe(2);
+  expect(keys[1]).toBe(keys[0]);
+});
+
+test("manual review sends the selected UTC range and retains it on retry", async ({ page }) => {
+  const end = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 24 * 3600000);
+  const start = new Date(end.getTime() - 6 * 3600000);
+  const commands: unknown[] = [];
+  const keys: string[] = [];
+  await page.route("**/adaptation/run-requests*", async route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { run_requests: [], pagination: { has_more: false } } });
+    commands.push(route.request().postDataJSON());
+    keys.push(route.request().headers()["idempotency-key"]);
+    if (commands.length === 1) return route.fulfill({ status: 503, json: { error: { message: "Retry the selected range" } } });
+    return route.fulfill({ status: 202, json: { id: "99999999-9999-4999-8999-999999999999", status: "queued" } });
+  });
+  await page.goto("/ai-assist");
+  await page.getByRole("combobox", { name: "Review period", exact: true }).selectOption("custom");
+  await page.getByLabel("Review from (UTC)", { exact: true }).fill(start.toISOString().slice(0, 16));
+  await page.getByLabel("Review until (UTC)", { exact: true }).fill(end.toISOString().slice(0, 16));
+  await page.getByRole("button", { name: "Run review", exact: true }).click();
+  await expect(page.getByText("Retry the selected range", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Review from (UTC)", { exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect.poll(() => commands.length).toBe(2);
+  expect(commands).toEqual(Array(2).fill({ window_start: start.toISOString(), window_end: end.toISOString() }));
+  expect(keys[1]).toBe(keys[0]);
+});
+
+test("manual review rejects incomplete and oversized ranges before enqueue", async ({ page }) => {
+  await page.goto("/ai-assist");
+  await page.getByRole("combobox", { name: "Review period", exact: true }).selectOption("custom");
+  await expect(page.getByRole("button", { name: "Run review", exact: true })).toBeDisabled();
+  const end = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 24 * 3600000);
+  await page.getByLabel("Review from (UTC)", { exact: true }).fill(new Date(end.getTime() - 25 * 3600000).toISOString().slice(0, 16));
+  await page.getByLabel("Review until (UTC)", { exact: true }).fill(end.toISOString().slice(0, 16));
+  await expect(page.getByText(/^Choose whole UTC hours/)).toContainText("1 to 24 hours");
+  await expect(page.getByRole("button", { name: "Run review", exact: true })).toBeDisabled();
+  await page.getByRole("combobox", { name: "Review period", exact: true }).selectOption("24");
+  await expect(page.getByRole("button", { name: "Run review", exact: true })).toBeEnabled();
 });

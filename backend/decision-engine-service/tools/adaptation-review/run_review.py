@@ -93,7 +93,10 @@ def choose_python(explicit, root=ROOT):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('tenant_id', type=tenant_id, help='tenant UUID whose eligible hourly windows should be reviewed')
+    parser.add_argument('tenant_id', type=tenant_id, nargs='?', help='tenant UUID whose eligible hourly windows should be reviewed')
+    parser.add_argument('--service', action='store_true', help='run the managed scheduler for all due active tenants')
+    parser.add_argument('--service-config', type=Path, help='scheduler JSON; defaults to ADAPTATION_SERVICE_CONFIG or adjacent service.local.json when present')
+    parser.add_argument('--once', action='store_true', help='with --service, run one bounded sweep and exit')
     parser.add_argument('--config', type=Path, help='worker JSON; defaults to ADAPTATION_CONFIG or adjacent config.local.json')
     parser.add_argument('--env-file', type=Path, help='JSON environment values; defaults to ADAPTATION_ENV_FILE or adjacent env.local.json when present')
     parser.add_argument('--python', help='Python executable; defaults to adjacent .venv or the interpreter running this script')
@@ -101,6 +104,12 @@ def main(argv=None):
     parser.add_argument('--start-at', type=start_hour, help='initial UTC hour, used only before the first completed checkpoint')
     parser.add_argument('--check', action='store_true', help='check local setup without database/model-service/Codex calls')
     args = parser.parse_args(argv)
+    if args.service == bool(args.tenant_id):
+        parser.error('provide a tenant UUID or --service')
+    if not args.service and (args.service_config or args.once):
+        parser.error('--service-config and --once require --service')
+    if args.service and args.start_at:
+        parser.error('--start-at is reserved for deliberate single-tenant history collection')
     try:
         config_path = (args.config or Path(os.environ.get('ADAPTATION_CONFIG') or ROOT / 'config.local.json')).resolve()
         if not config_path.is_file():
@@ -110,6 +119,19 @@ def main(argv=None):
             config = Config.load(config_path)
         except (ValueError, TypeError, OSError) as error:
             raise SetupError('Worker config is invalid; check its JSON, required settings, absolute paths and budgets.') from error
+        service_path, service_settings = None, None
+        if args.service:
+            from adaptation_review.service import ServiceConfig
+            service_path = args.service_config
+            if service_path is None and os.environ.get('ADAPTATION_SERVICE_CONFIG'):
+                service_path = Path(os.environ['ADAPTATION_SERVICE_CONFIG'])
+            if service_path is None and (ROOT / 'service.local.json').is_file():
+                service_path = ROOT / 'service.local.json'
+            try:
+                service_path = service_path.resolve() if service_path else None
+                service_settings = ServiceConfig.load(service_path)
+            except (ValueError, TypeError, OSError) as error:
+                raise SetupError('Scheduler config is invalid; check service.example.json for supported settings.') from error
         env_path = args.env_file
         if env_path is None and os.environ.get('ADAPTATION_ENV_FILE'):
             env_path = Path(os.environ['ADAPTATION_ENV_FILE'])
@@ -127,21 +149,36 @@ def main(argv=None):
         executable = choose_python(args.python)
         # Capture diagnostics so interpreter startup cannot print environment values.
         dependencies = subprocess.run(
-            [executable, '-c', 'import sys; assert sys.version_info >= (3,11); import psycopg, jsonschema'],
+            [executable, '-c', 'import sys; assert sys.version_info >= (3,11); import psycopg, jsonschema' + ('; import psutil' if args.service else '')],
             cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, capture_output=True, timeout=20, check=False,
         )
         if dependencies.returncode:
             raise SetupError('Selected Python needs version 3.11+ and requirements.txt installed; choose --python or provision the adjacent .venv.')
-        command = [executable, '-u', '-m', 'adaptation_review', '--config', str(config_path), '--tenant', args.tenant_id]
+        command = [executable, '-u', '-m', 'adaptation_review.service' if args.service else 'adaptation_review', '--config', str(config_path)]
+        if args.service:
+            if service_path:
+                command.extend(['--service-config', str(service_path)])
+            if args.once:
+                command.append('--once')
+        else:
+            command.extend(['--tenant', args.tenant_id])
         if args.collect_only:
             command.append('--collect-only')
         if args.start_at:
             command.extend(['--start-at', args.start_at])
         if args.check:
-            print(json.dumps({'status': 'ready', 'tenant_id': args.tenant_id, 'mode': 'collect_only' if args.collect_only else 'review',
-                              'config': str(config_path), 'python': executable, 'artifact_directory': config.artifact_directory}))
+            result = {'status': 'ready', 'tenant_id': args.tenant_id, 'mode': 'service' if args.service else 'collect_only' if args.collect_only else 'review',
+                      'config': str(config_path), 'python': executable, 'artifact_directory': config.artifact_directory}
+            if service_settings:
+                from dataclasses import asdict
+                result['schedule'] = asdict(service_settings)
+            print(json.dumps(result))
             return 0
         # Keep the worker's status JSON, structured progress and exit code intact.
+        if args.service and os.name != 'nt':
+            # A managed service must receive the supervisor's signals directly.
+            os.chdir(ROOT)
+            os.execve(executable, command, environment)
         return subprocess.run(command, cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, check=False).returncode
     except SetupError as error:
         print(json.dumps({'status': 'setup_failed', 'message': str(error)}), file=sys.stderr)

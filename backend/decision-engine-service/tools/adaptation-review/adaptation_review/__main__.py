@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime
 import json
 import os
+import signal
 from pathlib import Path
 import sys
 import traceback
@@ -12,17 +13,28 @@ from uuid import UUID, uuid4
 from .config import Config
 from .process import Processes
 from .runner import run_review, ValidationExhausted
-from .store import Busy, Store
+from .store import Busy, InactiveTenant, Store
 from .logging import EventLog, stage
 
 
+def interrupted(signum, frame):
+    raise KeyboardInterrupt()
+
+
 def main():
+    signal.signal(signal.SIGTERM, interrupted)
+    if hasattr(signal, 'SIGBREAK'):
+        signal.signal(signal.SIGBREAK, interrupted)
     parser = argparse.ArgumentParser(description="Hourly draft-proposal reviewer; never publishes scenarios")
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--tenant", required=True, type=UUID)
+    parser.add_argument("--trigger-source",choices=("cli","scheduled"),default="cli")
+    parser.add_argument("--request-id",type=UUID,help="persisted manual request to execute without advancing the schedule checkpoint")
     parser.add_argument("--collect-only", action="store_true", help="export evidence without Codex or advancing the review checkpoint")
     parser.add_argument("--start-at", type=datetime.fromisoformat, help="initial UTC hour, used only before the first completed checkpoint")
     args = parser.parse_args()
+    if args.request_id and (args.collect_only or args.start_at or not args.request_id.int):
+        parser.error('manual requests cannot use collection-only or start-at overrides')
     store, log, run_directory, invocation_directory = None, None, None, None
     results = []
     try:
@@ -37,6 +49,7 @@ def main():
         invocation_directory.mkdir(parents=True, mode=0o700)
         log = EventLog(invocation_directory / "events.jsonl", str(args.tenant))
         log.emit("invocation.started", collect_only=args.collect_only, start_at=args.start_at.isoformat() if args.start_at else None,
+                 trigger_source="manual" if args.request_id else args.trigger_source,request_id=str(args.request_id) if args.request_id else None,
                  config_path=str(args.config.resolve()), artifacts=str(invocation_directory), max_attempts=config.max_attempts,
                  response_schema_version=4, scoring_policy=config.scoring_policy,
                  max_catchup_windows=config.max_catchup_windows, sample_limit=config.sample_limit,
@@ -45,9 +58,9 @@ def main():
         if not dsn:
             raise ValueError("DATABASE_URL is required")
         with stage(log, "database_connection"):
-            store = Store(dsn, config, str(args.tenant), log=log)
+            store = Store(dsn, config, str(args.tenant), log=log,trigger_source=args.trigger_source,request_id=str(args.request_id) if args.request_id else None)
         log.observer = store.progress
-        for _ in range(1 if args.collect_only else config.max_catchup_windows):
+        for _ in range(1 if args.collect_only or args.request_id else config.max_catchup_windows):
             log.bind_run(None, None)
             run_directory = None
             if store.claim(args.start_at) is None:
@@ -67,13 +80,17 @@ def main():
         log.emit("invocation.completed", runs_completed=len(results))
         (invocation_directory / "result.json").write_text(json.dumps({"status": "completed", "runs": results}, indent=2), encoding="utf-8")
         return 0
+    except InactiveTenant:
+        if log: log.emit("invocation.skipped_inactive")
+        print(json.dumps({"status": "skipped_inactive", "tenant_id": str(args.tenant)}))
+        return 0
     except Busy:
         if log: log.emit("invocation.busy")
         print(json.dumps({"status": "busy", "message": "tenant lease unavailable or lost"}), file=sys.stderr)
         return 2
     except (Exception, KeyboardInterrupt) as error:
         completion_status = getattr(store, "completion_status", None) if store else None
-        checkpoint_advanced = completion_status == "completed"
+        checkpoint_advanced = bool(getattr(store,"checkpoint_advanced",False)) if store else False
         if log:
             log.emit("invocation.failed", error_type=type(error).__name__, checkpoint_advanced=checkpoint_advanced, database_run_status=completion_status)
         failure_directory = run_directory or invocation_directory

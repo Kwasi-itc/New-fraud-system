@@ -5,6 +5,10 @@ Python worker generates findings and proposals; the Go service exposes saved dat
 and authenticated human review; the frontend sidebar opens `/ai-assist`.
 
 For manual tenant runs and cron, use the [tenant job launcher](RUN_TENANT_JOB.md).
+For automatic all-tenant scheduling and managed deployment, use the
+[reviewer service](RUN_AS_A_SERVICE.md).
+For the frontend **Run review** button, queue endpoint and trigger history, see
+[manual review requests](MANUAL_RUNS.md).
 
 ## Screens
 
@@ -26,15 +30,14 @@ when selected. Current mutable transaction data is not substituted for a snapsho
 
 ## Deployment prerequisites and order
 
-1. Resolve database health before migrating the application stack. The earlier
-   `postgres-dev` readiness check reported WAL errors. No application repair or
-   migration was performed during implementation.
+1. Verify shared database health before migrating the application stack. Test
+   databases are disposable; verification does not migrate the application.
 2. Through normal owner migration commands, apply data-model prerequisites,
    ingestion migration `000004_adaptation_audit_window`, and decision migrations
-   through `000028_ai_assist`. All schemas remain in the shared logical PostgreSQL
+   through `000030_adaptation_review_range`. All schemas remain in the shared logical PostgreSQL
    database. Measure the regular index-creation lock window on a busy deployment.
 3. Deploy the auth service/catalog update. Its generated capability seed includes
-   the three new human-only capabilities below. Existing custom roles do not gain
+   the four human-only capabilities below. Existing custom roles do not gain
    these grants automatically. Tenant Administrator retains its full human bundle.
 4. Deploy the decision API and updated worker before enabling AI Assist in the
    frontend. Keep the worker's signed `models:read` identity and Codex runtime
@@ -44,8 +47,9 @@ when selected. Current mutable transaction data is not substituted for a snapsho
 6. Deploy/rebuild the existing frontend with the normal auth/proxy environment.
    Sign in with a permitted user and open **AI Assist**. No separate Python HTTP
    service, frontend database connection or artifact-directory mount is required.
-7. Perform a supervised tenant run and review its evidence. Configure scheduling
-   through the existing host scheduler; installation does not create cron entries.
+7. Perform a supervised tenant run and review its evidence. Configure the managed
+   reviewer service, or use the tenant launcher with a host scheduler. The managed
+   service consumes frontend requests; installation does not create cron entries.
 
 The source is ready for these deployment steps. Their completion must be recorded
 by the operator; passing isolated tests does not mean a running stack was upgraded.
@@ -54,6 +58,7 @@ by the operator; passing isolated tests does not mean a running stack was upgrad
 
 | Capability | Access |
 | --- | --- |
+| `adaptation:run` | Queue a manual review; also requires current `adaptation:read` |
 | `adaptation:read` | Runs, findings, exported evidence, proposals and review history |
 | `adaptation:review` | Reject a pending proposal or request revision |
 | `adaptation:approve` | Approve into a native scenario draft; also requires `scenarios:write` |
@@ -135,8 +140,10 @@ proposal and retain the new run's own observation references. Outcomes record
 `new_proposal`, `duplicate` or `no_change`; these are generation results, not human
 fraud labels. The UI shows the result and related proposal links in review history.
 
-A revision request is considered by a subsequent eligible hourly run. There is no
-"run now" browser action. The system does not train model weights.
+A revision request is considered by a subsequent review with eligible feedback
+context. The **Run review** button uses the durable
+[manual review queue](MANUAL_RUNS.md), preserving the automatic checkpoint and
+schedule. The system does not train model weights.
 
 ## Historical backfill
 

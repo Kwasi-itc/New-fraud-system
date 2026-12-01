@@ -1,0 +1,20 @@
+[Unit]
+Description=Fraud AI Assist tenant review scheduler
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=fraud
+Group=fraud
+WorkingDirectory=/opt/fraud/adaptation-review
+ExecStart=/opt/fraud/adaptation-review/.venv/bin/python /opt/fraud/adaptation-review/run_service.py --config /etc/fraud/adaptation-review.json --service-config /etc/fraud/adaptation-service.json --env-file /etc/fraud/adaptation-env.json
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

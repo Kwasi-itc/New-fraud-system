@@ -35,7 +35,7 @@ func TestAdaptationHTTPAndBrowserFixture(t *testing.T) {
 	ctx := context.Background()
 	tenant := uuid.MustParse("11111111-1111-4111-8111-111111111111")
 	run, id := uuid.NewString(), uuid.NewString()
-	verifier, token := authtest.HumanIdentity(t, tenant, "adaptation:read", "adaptation:review", "adaptation:approve", "scenarios:write", "scenarios:read")
+	verifier, token := authtest.HumanIdentity(t, tenant, "adaptation:read", "adaptation:run", "adaptation:review", "adaptation:approve", "scenarios:write", "scenarios:read")
 	principal, err := verifier.Verify(token)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestAdaptationHTTPAndBrowserFixture(t *testing.T) {
 	engine := gin.New()
 	router := auth.NewRouter(engine, verifier)
 	repo := store.NewAdaptationRepository(db)
-	handler := handlers.AdaptationHandler{Read: service.AdaptationService{Reader: repo}, Review: service.AdaptationReviewService{Reader: repo, Tx: store.NewTransactionManager(db), Validator: service.NewValidationService(assistHTTPModel{}, nil, nil, nil)}}
+	handler := handlers.AdaptationHandler{Read: service.AdaptationService{Reader: repo}, Review: service.AdaptationReviewService{Reader: repo, Tx: store.NewTransactionManager(db), Validator: service.NewValidationService(assistHTTPModel{}, nil, nil, nil)}, Runs: service.AdaptationRunService{Tx: store.NewTransactionManager(db)}}
 	registerAdaptationRoutes(router.Group("/v1"), handler)
 	request := func(method, path, body string, credentials bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -74,6 +74,31 @@ func TestAdaptationHTTPAndBrowserFixture(t *testing.T) {
 		return w
 	}
 	base := "/v1/tenants/" + tenant.String() + "/adaptation/"
+	queued := request("POST", base+"run-requests", "{}", true)
+	if queued.Code != 202 {
+		t.Fatalf("queue endpoint: %d %s", queued.Code, queued.Body)
+	}
+	var queuedRequest struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(queued.Body.Bytes(), &queuedRequest); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"run-requests", "run-requests/" + queuedRequest.ID} {
+		if w := request("GET", base+path, "", true); w.Code != 200 {
+			t.Fatalf("request read: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := request("POST", base+"run-requests", "{}", true); w.Code != 409 {
+		t.Fatalf("duplicate pending request: %d", w.Code)
+	}
+	for _, body := range []string{`{"requested_by":"forged"}`, `null`, `{} {}`, `{"window_start":"not-a-time","window_end":"not-a-time"}`, `{"window_start":"2026-01-01T00:00:00Z"}`} {
+		if w := request("POST", base+"run-requests", body, true); w.Code != 400 {
+			t.Fatalf("invalid manual request: %d", w.Code)
+		}
+	}
+	// Leave the retained browser fixture free to exercise its own manual command.
+	exec(`UPDATE core.adaptation_run_requests SET status='failed',failure_code='fixture_cleanup',finished_at=now() WHERE tenant_id=$1 AND id=$2`, tenant, queuedRequest.ID)
 	for _, path := range []string{"summary", "runs", "runs/" + run, "runs/" + run + "/events", "runs/" + run + "/attempts", "runs/" + run + "/proposals", "observations", "runs/" + run + "/observations/repeated-transfers", "runs/" + run + "/observations/repeated-transfers/evidence", "runs/" + run + "/observations/repeated-transfers/evidence/decision:fixture", "proposals", "proposals/" + id, "proposals/" + id + "/feedback"} {
 		w := request("GET", base+path, "", true)
 		if w.Code != 200 || !json.Valid(w.Body.Bytes()) {
@@ -86,7 +111,7 @@ func TestAdaptationHTTPAndBrowserFixture(t *testing.T) {
 	if os.Getenv("AI_ASSIST_BROWSER_FIXTURE") == "1" {
 		stop := make(chan struct{}, 1)
 		engine.GET("/fixture/session", func(c *gin.Context) {
-			c.JSON(200, gin.H{"access_token": token, "session": gin.H{"id": principal.SessionID.String(), "user_id": principal.Subject, "tenant_id": tenant.String(), "name": "Fixture reviewer", "roles": []string{"tenant_admin"}, "capabilities": []string{"adaptation:read", "adaptation:review", "adaptation:approve", "scenarios:write", "scenarios:read"}, "version": 1, "expires_at": time.Now().Add(time.Minute)}})
+			c.JSON(200, gin.H{"access_token": token, "session": gin.H{"id": principal.SessionID.String(), "user_id": principal.Subject, "tenant_id": tenant.String(), "name": "Fixture reviewer", "roles": []string{"tenant_admin"}, "capabilities": []string{"adaptation:read", "adaptation:run", "adaptation:review", "adaptation:approve", "scenarios:write", "scenarios:read"}, "version": 1, "expires_at": time.Now().Add(time.Minute)}})
 		})
 		engine.GET("/fixture/meta", func(c *gin.Context) { c.JSON(200, gin.H{"tenant": tenant, "run": run, "proposal": id}) })
 		engine.GET("/fixture/health", func(c *gin.Context) { c.Status(204) })

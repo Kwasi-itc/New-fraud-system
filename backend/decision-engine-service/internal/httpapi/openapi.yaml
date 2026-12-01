@@ -55,7 +55,44 @@ paths:
       - *assistFrom
       - *assistTo
       - {name: status, in: query, schema: {type: string, enum: [running, collected, completed, failed, validation_failed]}}
-    get: {<<: *assistRead, summary: List hourly review runs}
+      - {name: trigger_source, in: query, schema: {type: string, enum: [scheduled, manual, cli, legacy]}}
+    get: {<<: *assistRead, summary: List review runs with trigger source and requesting actor}
+  /v1/tenants/{tenantId}/adaptation/run-requests:
+    parameters: [*assistTenant]
+    get:
+      <<: *assistRead
+      summary: List tenant manual review requests and their queue status
+      parameters: [*assistLimit, *assistCursor]
+    post:
+      tags: [AI Assist]
+      summary: Queue a manual review without advancing the automatic checkpoint
+      security: [{adaptationJWT: []}]
+      description: Requires current human adaptation:run and adaptation:read. Returns promptly. With an empty object the Python service reviews the latest eligible completed hour as of request time. Provide both window_start and window_end to select 1–24 completed UTC hours (end exclusive). Recent ranges wait for the configured ingestion delay. One queued/running manual request per tenant. The automatic schedule and checkpoint remain intact. Identical actor/key/body retries return the same request, including after completion; a changed range with the same key conflicts.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Omit both timestamps for the default hour, or provide both with exact UTC-hour boundaries and a maximum span of 24 hours. These select evidence time, not a future execution schedule.
+              properties:
+                window_start: {type: string, format: date-time, nullable: true}
+                window_end: {type: string, format: date-time, nullable: true}
+      responses:
+        '202': {description: Durable manual request accepted or identical request replay; contains id status requested_by created_at and eventual run_id}
+        '400': {description: Invalid body or idempotency key}
+        '401': {description: Human sign-in required}
+        '403': {description: Current authority denied}
+        '409': {description: Another manual request is queued/running or this idempotency key was used for a different range}
+        '503': {description: AI Assist storage unavailable}
+  /v1/tenants/{tenantId}/adaptation/run-requests/{requestId}:
+    parameters:
+      - *assistTenant
+      - {name: requestId, in: path, required: true, schema: {type: string, format: uuid}}
+    get: {<<: *assistRead, summary: Read manual request status and linked review run}
   /v1/tenants/{tenantId}/adaptation/runs/{runId}:
     parameters:
       - *assistTenant

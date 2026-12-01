@@ -1,0 +1,36 @@
+FROM golang:1.27.4 AS contract
+WORKDIR /src/decision-engine-service
+COPY decision-engine-service/go.mod decision-engine-service/go.sum ./
+COPY platform-auth ../platform-auth
+COPY screening-service ../screening-service
+RUN go mod download
+COPY decision-engine-service/ .
+RUN CGO_ENABLED=0 go build -trimpath -o /out/adaptation-contract ./cmd/adaptation-contract
+
+FROM node:22-bookworm-slim AS codex
+ARG CODEX_CLI_VERSION=0.156.1
+RUN npm install --global @openai/codex@${CODEX_CLI_VERSION} \
+    && npm cache clean --force
+
+FROM python:3.13-slim-bookworm
+# Both stages use Debian bookworm. Node needs libstdc++/libgcc in addition
+# to the glibc libraries already present in the Python runtime.
+COPY --from=codex /usr/local/bin/node /usr/local/bin/node
+COPY --from=codex /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=codex /usr/lib/*-linux-gnu/libstdc++.so.6* /usr/local/lib/
+COPY --from=codex /lib/*-linux-gnu/libgcc_s.so.1 /usr/local/lib/
+RUN ldconfig && ln -s /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
+    && node --version && codex --version
+ENV PATH="/opt/venv/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN python3 -m venv /opt/venv
+WORKDIR /app/adaptation-review
+COPY decision-engine-service/tools/adaptation-review/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=contract /out/adaptation-contract /usr/local/bin/adaptation-contract
+COPY decision-engine-service/tools/adaptation-review/adaptation_review ./adaptation_review
+COPY decision-engine-service/tools/adaptation-review/run_review.py decision-engine-service/tools/adaptation-review/run_service.py ./
+RUN groupadd --gid 65532 fraud && useradd --uid 65532 --gid 65532 --create-home fraud \
+    && mkdir -p /data/artifacts /data/codex && chown -R fraud:fraud /data
+USER 65532:65532
+ENTRYPOINT ["python", "-u", "/app/adaptation-review/run_service.py"]
+CMD ["--config", "/etc/adaptation-review/config.json", "--service-config", "/etc/adaptation-review/service.json"]

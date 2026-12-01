@@ -17,6 +17,7 @@ import (
 type AdaptationHandler struct {
 	Read   service.AdaptationService
 	Review service.AdaptationReviewService
+	Runs   service.AdaptationRunService
 }
 
 func (h AdaptationHandler) failure(c *gin.Context, err error) {
@@ -44,7 +45,7 @@ func (h AdaptationHandler) Handle(c *gin.Context) {
 		h.failure(c, auth.Forbidden())
 		return
 	}
-	for _, name := range []string{"runId", "proposalId"} {
+	for _, name := range []string{"runId", "proposalId", "requestId"} {
 		if v := c.Param(name); v != "" {
 			if id, e := uuid.Parse(v); e != nil || id == uuid.Nil {
 				h.failure(c, a.Invalid("Invalid resource UUID."))
@@ -56,6 +57,26 @@ func (h AdaptationHandler) Handle(c *gin.Context) {
 	kind := ""
 	list := false
 	switch {
+	case strings.HasSuffix(path, "/run-requests") && c.Request.Method == http.MethodPost:
+		var body *a.RunRequestCommand
+		decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 2048))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&body) != nil || body == nil || decoder.Decode(new(any)) != io.EOF {
+			h.failure(c, a.Invalid("Provide an empty object or window_start and window_end RFC3339 timestamps."))
+			return
+		}
+		raw, err := h.Runs.Request(c.Request.Context(), tenant, c.GetHeader("Idempotency-Key"), *body)
+		if err != nil {
+			h.failure(c, err)
+			return
+		}
+		c.Data(http.StatusAccepted, "application/json", raw)
+		return
+	case c.Param("requestId") != "":
+		kind = "run_request"
+	case strings.HasSuffix(path, "/run-requests"):
+		kind = "run_requests"
+		list = true
 	case strings.HasSuffix(path, "/summary"):
 		kind = "summary"
 	case strings.HasSuffix(path, "/approve-draft"), c.Request.Method == http.MethodPost:
@@ -120,6 +141,9 @@ func (h AdaptationHandler) Handle(c *gin.Context) {
 		return
 	}
 	f.RunID = c.Param("runId")
+	if kind == "run_request" {
+		f.RunID = c.Param("requestId")
+	}
 	f.ProposalID = c.Param("proposalId")
 	f.ObservationID = c.Param("observationId")
 	f.EvidenceID = c.Param("evidenceId")

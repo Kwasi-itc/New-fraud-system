@@ -6,6 +6,7 @@ import { ObservationDetail } from "./observations";
 import { ListPage, Overview } from "./overview";
 import { ProposalDetail } from "./proposals";
 import { RunDetail } from "./runs";
+import { ManualRunControl, ManualRunRequests } from "./manual-runs";
 import { actionClass, AssistContext, Empty, root } from "./shared";
 
 export function AiAssistWorkspace({
@@ -52,7 +53,7 @@ export function AiAssistWorkspace({
     body = path[1] ? (
       <RunDetail key={path[1]} id={path[1]} />
     ) : (
-      <ListPage kind="runs" />
+      <><ManualRunRequests /><ListPage kind="runs" /></>
     );
   } else body = <Empty>AI Assist page not found.</Empty>;
   return (
@@ -83,6 +84,7 @@ export function AiAssistWorkspace({
             Review findings and suggested rule changes from your transaction
             activity.
           </p>
+          <ManualRunControl key={`${scope}:${tenant}`} />
         </header>
         <nav aria-label="AI Assist sections" className="flex flex-wrap gap-2">
           {[

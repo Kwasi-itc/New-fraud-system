@@ -113,7 +113,7 @@ func nullableSkipReason(reason string) any {
 	return reason
 }
 
-func marshalRuleEvaluation(evaluation any) ([]byte, error) {
+func marshalRuleEvaluation(evaluation *domainast.EvaluationNode) ([]byte, error) {
 	if evaluation == nil {
 		return nil, nil
 	}
@@ -124,9 +124,9 @@ func unmarshalRuleEvaluation(raw []byte) (*domainast.EvaluationNode, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	var evaluation domainast.EvaluationNode
+	var evaluation *domainast.EvaluationNode
 	if err := json.Unmarshal(raw, &evaluation); err != nil {
 		return nil, err
 	}
-	return &evaluation, nil
+	return evaluation, nil
 }

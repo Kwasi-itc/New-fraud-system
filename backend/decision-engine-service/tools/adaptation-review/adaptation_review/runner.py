@@ -6,6 +6,7 @@ from pathlib import Path
 from .schema import canonical, candidates, digest, PUBLISHED_RESPONSE_SCHEMA
 from .evidence import materialize_response
 from .logging import NullLog, stage
+from .reporting import export_review, write_json
 
 
 class ValidationExhausted(RuntimeError):
@@ -32,10 +33,13 @@ def run_review(store, processes, config, collect_only=False, log=None):
     (processes.root / "manifest.json").write_text(canonical(manifest), encoding="utf-8")
     log.emit("evidence.ready", **{key: value for key, value in manifest.items() if key not in ("tenant_id", "run_id")})
     if collect_only:
+        collected_response = {"summary": "Evidence collected; review checkpoint unchanged", "proposals": []}
         with stage(log, "persistence"):
-            stored = store.finish({"summary": "Evidence collected; review checkpoint unchanged", "proposals": []}, [], collected=True)
+            stored = store.finish(collected_response, [], collected=True)
         result = {"status": "collected", "run_id": store.run_id, **(stored or {})}
-        (processes.root / "result.json").write_text(canonical(result), encoding="utf-8")
+        with stage(log, "report_export"):
+            result = export_review(processes.root, store.tenant, store.run_id, bundle, collected_response, None, result)
+        write_json(processes.root / "result.json", result)
         log.emit("review.collected", **result)
         return result
     correction = None
@@ -96,7 +100,9 @@ def run_review(store, processes, config, collect_only=False, log=None):
             log.emit("observation_details.attached", observations=len(published["observations"]),
                      evidence_records=sum(len(row["evidence"]) for row in published["observations"]),
                      published_bytes=len(canonical(published).encode()))
-            (processes.root / "result.json").write_text(canonical(result), encoding="utf-8")
+            with stage(log, "report_export"):
+                result = export_review(processes.root, store.tenant, store.run_id, bundle, published, validation, result)
+            write_json(processes.root / "result.json", result)
             log.emit("review.completed", **result)
             return result
         correction = {"previous_response": saved, "backend_validation": validation, "attempt": attempt}

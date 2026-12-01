@@ -16,11 +16,13 @@ in the existing scenario lifecycle. See [AI Assist operations](AI_ASSIST_OPERATI
 
 ## 1. Which script should I run?
 
-There are two entry points with different purposes:
+These entry points serve the local demonstration and the application reviewer:
 
 | Entry point | Purpose | Data used | Codex called? |
 | --- | --- | --- | --- |
 | `.local/adaptation-test/run-smoke.ps1` | Exercise the complete flow on this development machine | Disposable synthetic database with 200,000 transactions | Yes, unless `-CollectOnly` is supplied |
+| `python run_service.py` | Continuously discover and schedule all due active tenants; see the [service guide](RUN_AS_A_SERVICE.md) | The configured shared application database | Yes, unless collection-only/local-check mode is supplied |
+| `python run_review.py TENANT_UUID` | Launch a tenant review with configured runtime settings; see the [tenant job guide](RUN_TENANT_JOB.md) | The shared application database selected by the environment/configured environment file | Yes, unless `--collect-only` or local-only `--check` is supplied |
 | `python -m adaptation_review` | Run the actual reviewer for a specified tenant | The shared application database selected by `DATABASE_URL` | Yes, unless `--collect-only` is supplied |
 
 The PowerShell launcher wraps the Python test fixture. The Python package is the
@@ -118,9 +120,10 @@ Get-Content -LiteralPath (Join-Path $latestRun.FullName 'observations.pretty.jso
 For a collection-only session, inspect `collect.events.jsonl` and the nested
 `evidence.json`; there are no model-generated findings or proposals.
 
-The readable `*.pretty.json`, top-level test report, and test summary are produced
-by `smoke.py`. The application worker itself produces the nested run artifacts
-described in section 10.
+The top-level readable `*.pretty.json`, test report, and test summary in a smoke
+session are produced by `smoke.py`. The application worker also exports its own
+readable comparison report and pretty files in each successful run directory,
+as described in section 10.
 
 The verified full run `smoke-20261130T143828Z` returned two observations and one
 proposal, passed validation on its first attempt, and took about 111 seconds for
@@ -194,7 +197,7 @@ host with the required Go toolchain installed.
 
 Use the existing deployment/migration workflow to apply data-model prerequisites,
 then ingestion migrations through `000004_adaptation_audit_window` and decision
-migrations through `000028_ai_assist`. The Python program does not run
+migrations through `000030_adaptation_review_range`. The Python program does not run
 migrations. These migrations belong to the services in the same logical database.
 
 Provision the `adaptation-review` service signing identity with `models:read`,
@@ -614,9 +617,13 @@ stderr and the exit code rather than treating the presence of stderr as failure.
     events.jsonl
     manifest.json
     evidence.json
+    evidence.pretty.json
     response.json
     published-response.schema.json
     observations.json
+    observations.pretty.json
+    proposals.pretty.json
+    review-report.json
     scoring_analysis.json
     result.json
     contract-1/...
@@ -628,6 +635,9 @@ stderr and the exit code rather than treating the presence of stderr as failure.
 | --- | --- |
 | `manifest.json` | Window, evidence hash/bytes, model revision, sample counts and coverage |
 | `evidence.json` | Exact exported input bundle |
+| `evidence.pretty.json` | Readable copy of that input bundle |
+| `review-report.json` | Combined input, persisted output, final validation, completion summary and UI lookup IDs |
+| `observations.pretty.json`, `proposals.pretty.json` | Readable lists from the persisted output |
 | Run-level `response.json` | Complete published response with attached transaction/evaluation records |
 | `observations.json` | Standalone observation list from that published response |
 | `published-response.schema.json` | Contract for the enriched published result |
@@ -641,6 +651,14 @@ stderr and the exit code rather than treating the presence of stderr as failure.
 | `attempt-N/correction.json` | Prior response/errors supplied on a correction attempt |
 | `result.json` | Small completion/failure summary |
 | `failure.txt` | Detailed restricted traceback |
+
+The completion JSON includes absolute paths under `files`, including
+`files.report`. Compare that report with AI Assist using the same tenant/run and
+the observation/proposal IDs in `ui_comparison`. Duplicate proposals can reuse
+an earlier saved proposal with different explanatory wording; subsequent human
+review and draft state are not refreshed in these completion-time snapshots.
+See the [tenant job guide](RUN_TENANT_JOB.md#results-logs-and-failures) for the
+comparison steps, collection-only behavior and export failure handling.
 
 Watch a known run's progress from PowerShell:
 

@@ -296,8 +296,8 @@ func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Eng
 	v1 := router.Group("/v1")
 	{
 		reader := storepostgres.NewAdaptationRepository(db)
-		assist := handlers.AdaptationHandler{Read: service.AdaptationService{Reader: reader}, Review: service.AdaptationReviewService{Reader: reader, Tx: txManager, Validator: validationService, Cache: cacheInvalidator}}
-		registerAdaptationRoutes(v1,assist)
+		assist := handlers.AdaptationHandler{Read: service.AdaptationService{Reader: reader}, Review: service.AdaptationReviewService{Reader: reader, Tx: txManager, Validator: validationService, Cache: cacheInvalidator}, Runs: service.AdaptationRunService{Tx: txManager}}
+		registerAdaptationRoutes(v1, assist)
 	}
 	v1.GET("/admin/runtime-metrics", platformauth.Policy{Capability: "metrics:read"}, runtimeMetricsHandler.Get)
 	v1.GET("/service-info", platformauth.Policy{Capability: "services:read"}, func(c *gin.Context) {

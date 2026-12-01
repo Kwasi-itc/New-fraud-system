@@ -4,3 +4,4 @@ __pycache__/
 config.local.json
 artifacts/
 env.local.json
+service.local.json

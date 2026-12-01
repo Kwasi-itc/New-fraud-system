@@ -432,11 +432,18 @@ func executionIntegrationPool(t *testing.T, ctx context.Context, databaseURL str
 
 func resetExecutionIntegrationDatabase(t *testing.T, ctx context.Context, pool *pgxpool.Pool, databaseURL string) {
 	t.Helper()
+	var name string
+	if err := pool.QueryRow(ctx, `SELECT current_database()`).Scan(&name); err != nil || len(name) < len("decision_test_") || name[:len("decision_test_")] != "decision_test_" {
+		t.Fatal("reset requires a freshly created disposable decision database")
+	}
 	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS core CASCADE`); err != nil {
 		t.Fatalf("drop core schema: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS public.schema_migrations_decision_engine`); err != nil {
 		t.Fatalf("drop schema_migrations_decision_engine: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS core_ingestion CASCADE; DROP TABLE IF EXISTS public.schema_migrations_execution_data_model; DROP TABLE IF EXISTS public.schema_migrations_execution_ingestion`); err != nil {
+		t.Fatal(err)
 	}
 	runExecutionMetadataMigrations(t, databaseURL)
 }
@@ -449,30 +456,41 @@ func runExecutionMetadataMigrations(t *testing.T, databaseURL string) {
 		t.Fatal("resolve current file path")
 	}
 	rootDir := filepath.Clean(filepath.Join(filepath.Dir(fileName), "..", ".."))
-	migrationsPath := "file://" + filepath.ToSlash(filepath.Join(rootDir, "internal", "migrations", "metadata"))
+	// Decision migrations reference data-model and ingestion-owned objects in the
+	// same database. Apply their real owner prerequisites in order, with separate
+	// migration trackers, before exercising the decision owner migration runner.
+	for _, owner := range []struct{ name, table string }{
+		{"data-model-service", "schema_migrations_execution_data_model"},
+		{"ingestion-service", "schema_migrations_execution_ingestion"},
+		{"decision-engine-service", "schema_migrations_decision_engine"},
+	} {
+		func() {
+			migrationsPath := "file://" + filepath.ToSlash(filepath.Join(filepath.Dir(rootDir), owner.name, "internal", "migrations", "metadata"))
 
-	db, err := sql.Open("postgres", databaseURL)
-	if err != nil {
-		t.Fatalf("open migration database connection: %v", err)
-	}
-	defer db.Close()
+			db, err := sql.Open("postgres", databaseURL)
+			if err != nil {
+				t.Fatalf("open migration database connection: %v", err)
+			}
+			defer db.Close()
 
-	driver, err := migratepostgres.WithInstance(db, &migratepostgres.Config{
-		MigrationsTable: "schema_migrations_decision_engine",
-	})
-	if err != nil {
-		t.Fatalf("create postgres migration driver: %v", err)
-	}
+			driver, err := migratepostgres.WithInstance(db, &migratepostgres.Config{
+				MigrationsTable: owner.table,
+			})
+			if err != nil {
+				t.Fatalf("create postgres migration driver: %v", err)
+			}
 
-	m, err := migrate.NewWithDatabaseInstance(migrationsPath, "postgres", driver)
-	if err != nil {
-		t.Fatalf("create migrate client: %v", err)
-	}
-	defer func() {
-		_, _ = m.Close()
-	}()
+			m, err := migrate.NewWithDatabaseInstance(migrationsPath, "postgres", driver)
+			if err != nil {
+				t.Fatalf("create migrate client: %v", err)
+			}
+			defer func() {
+				_, _ = m.Close()
+			}()
 
-	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		t.Fatalf("migrate up: %v", err)
+			if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+				t.Fatalf("migrate up: %v", err)
+			}
+		}()
 	}
 }

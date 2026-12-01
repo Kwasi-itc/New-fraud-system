@@ -57,7 +57,7 @@ export function RunDetail({ id }: { id: string }) {
         subtitle={`${date(r.window_start)} – ${date(r.window_end)}`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Badge value={r.status} />
+          <div className="flex items-center gap-2"><Badge value={r.trigger_source ?? "source_not_recorded"} /><Badge value={r.status} /></div>
           <span className="break-all font-mono text-xs text-slate-500">
             {id}
           </span>
@@ -91,6 +91,9 @@ export function RunDetail({ id }: { id: string }) {
               collection_start: r.window?.collection_from,
               processing_start: r.window_start,
               processing_end: r.window_end,
+              trigger_source: r.trigger_source ?? "Source not recorded",
+              requested_by: r.requested_by ?? "Not recorded",
+              request_id: r.request_id ?? "Not applicable",
               ...r.sample_counts,
             }}
           />

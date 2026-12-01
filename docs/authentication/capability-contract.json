@@ -19,6 +19,12 @@
       "client": ""
     },
     {
+      "name": "adaptation:run",
+      "human": true,
+      "service": false,
+      "client": ""
+    },
+    {
       "name": "audit:read",
       "human": true,
       "service": false,
@@ -514,6 +520,7 @@
       "adaptation:approve",
       "adaptation:read",
       "adaptation:review",
+      "adaptation:run",
       "audit:read",
       "cases:access-all",
       "cases:assign",

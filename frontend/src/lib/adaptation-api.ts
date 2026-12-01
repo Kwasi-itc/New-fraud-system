@@ -7,6 +7,9 @@ export type AssistRun = {
   window_start: string;
   window_end: string;
   status: string;
+  trigger_source?: "manual" | "scheduled" | "cli" | "legacy";
+  request_id?: string;
+  requested_by?: string;
   stage?: string;
   stage_updated_at?: string;
   failure_code?: string;
@@ -172,6 +175,19 @@ export type AssistSummary = {
   latest_run?: AssistRun;
   latest_completed?: AssistRun;
 };
+export type AssistRunRequest = {
+  id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  requested_by: string;
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+  run_id?: string;
+  failure_code?: string;
+  window_start?: string | null;
+  window_end?: string | null;
+};
+export type RunReviewCommand = { window_start?: string; window_end?: string };
 export type ReviewCommand = {
   revision: number;
   expected_review_version: number;
@@ -189,6 +205,12 @@ function path(tenant: string, resource: string) {
   return `/v1/tenants/${encodeURIComponent(tenant)}/adaptation/${resource}`;
 }
 export const adaptationApi = {
+  requestRun: (tenant: string, key: string, command: RunReviewCommand = {}) =>
+    decisionEngineFetch<AssistRunRequest>(path(tenant, "run-requests"), {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body: JSON.stringify(command),
+    }),
   get: <T>(tenant: string, resource: string, params?: URLSearchParams) =>
     decisionEngineFetch<T>(
       path(tenant, resource) + (params?.size ? `?${params}` : ""),

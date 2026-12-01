@@ -1,5 +1,6 @@
 [
   {"name":"adaptation:read","human":true,"service":false,"client":""},
+  {"name":"adaptation:run","human":true,"service":false,"client":""},
   {"name":"adaptation:review","human":true,"service":false,"client":""},
   {"name":"adaptation:approve","human":true,"service":false,"client":""},
   {

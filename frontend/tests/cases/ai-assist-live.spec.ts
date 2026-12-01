@@ -28,6 +28,18 @@ test("persisted Go API evidence and atomic native draft through the browser", as
     await expect(
       page.getByText("Pending proposals", { exact: true }),
     ).toBeVisible();
+    const queuedResponse=page.waitForResponse(response=>response.request().method()==="POST" && response.url().includes("/adaptation/run-requests"));
+    await page.getByRole("combobox",{name:"Review period",exact:true}).selectOption("6");
+    await page.getByRole("button",{name:"Run review",exact:true}).click();
+    const queued=await queuedResponse;
+    expect(queued.status()).toBe(202);
+    const queuedBody=await queued.json();
+    expect(queuedBody).toMatchObject({status:"queued"});
+    expect(Date.parse(queuedBody.window_end)-Date.parse(queuedBody.window_start)).toBe(6*3600000);
+    await expect(page.getByRole("button",{name:"Review already requested"})).toBeDisabled();
+    await page.goto('/ai-assist/runs');
+    await expect(page.getByRole('heading',{name:'Manual review requests'})).toBeVisible();
+    await page.goto('/ai-assist');
     await page
       .getByRole("link", { name: /Repeated 9000 USD transfers/ })
       .click();

@@ -366,6 +366,8 @@ export function Filters({
         ];
   if (kind === "proposals")
     selects.push({ key: "kind", options: ["new_scenario", "revise_scenario"] });
+  if (kind === "runs")
+    selects.push({ key: "trigger_source", options: ["scheduled", "manual", "cli", "legacy"] });
   return (
     <div className="mb-5 flex flex-wrap items-end gap-3">
       {selects.map((s) => (

@@ -14,7 +14,8 @@ type AdaptationRepository struct{ q queryable }
 
 func NewAdaptationRepository(q queryable) AdaptationRepository { return AdaptationRepository{q} }
 
-const runProjection = `jsonb_build_object('id',x.id,'created_at',x.created_at,'updated_at',x.updated_at,'window_start',x.window_start,'window_end',x.window_end,'status',x.status,'observation_count',x.observation_count,'proposal_count',x.proposal_count,'projection_version',x.projection_version,'stage',x.stage,'stage_updated_at',x.stage_updated_at,'failure_code',x.safe_failure_code,'events_compacted',x.events_compacted)`
+const runProjection = `jsonb_build_object('id',x.id,'created_at',x.created_at,'updated_at',x.updated_at,'window_start',x.window_start,'window_end',x.window_end,'status',x.status,'trigger_source',x.trigger_source,'request_id',x.request_id,'requested_by',(SELECT q.requested_by FROM core.adaptation_run_requests q WHERE q.tenant_id=x.tenant_id AND q.id=x.request_id),'observation_count',x.observation_count,'proposal_count',x.proposal_count,'projection_version',x.projection_version,'stage',x.stage,'stage_updated_at',x.stage_updated_at,'failure_code',x.safe_failure_code,'events_compacted',x.events_compacted)`
+const requestProjection = `jsonb_build_object('id',x.id,'status',x.status,'requested_by',x.requested_by,'created_at',x.created_at,'started_at',x.started_at,'finished_at',x.finished_at,'run_id',x.run_id,'failure_code',x.failure_code,'window_start',x.window_start,'window_end',x.window_end)`
 const proposalProjection = `jsonb_build_object('id',x.id,'run_id',x.run_id,'created_at',x.created_at,'status',x.status,'title',x.title,'kind',x.kind,'object_type',x.object_type,'scenario_id',x.scenario_id,'baseline_iteration_id',x.baseline_iteration_id,'review_version',x.review_version)`
 
 func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filter) (a.Page, error) {
@@ -24,6 +25,9 @@ func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filte
 	table, projection, key := "", "", "x.id"
 	obs := false
 	switch f.Kind {
+	case "run_requests":
+		table = "core.adaptation_run_requests"
+		projection = requestProjection
 	case "runs":
 		table = "core.adaptation_runs"
 		projection = runProjection
@@ -55,7 +59,13 @@ func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filte
 		}
 	}
 	switch f.Kind {
-	case "runs":
+	case "run_requests", "runs":
+		if v := f.Values.Get("trigger_source"); v != "" && f.Kind == "runs" {
+			if v != "manual" && v != "scheduled" && v != "cli" && v != "legacy" {
+				return out, a.Invalid("Invalid trigger source.")
+			}
+			add("x.trigger_source=$%d", v)
+		}
 		if v := f.Values.Get("status"); v != "" {
 			add("x.status=$%d", v)
 		}
@@ -142,6 +152,9 @@ func (r AdaptationRepository) Detail(ctx context.Context, tenant string, f a.Fil
 	var stmt string
 	args := []any{tenant}
 	switch f.Kind {
+	case "run_request":
+		args = append(args, f.RunID)
+		stmt = `SELECT ` + requestProjection + ` FROM core.adaptation_run_requests x WHERE x.tenant_id=$1 AND x.id=$2::uuid`
 	case "receipt":
 		args = append(args, f.Values.Get("actor"), f.Values.Get("key"))
 		stmt = `SELECT jsonb_build_object('request_hash',request_hash,'response',response) FROM core.adaptation_command_receipts WHERE tenant_id=$1 AND actor_id=$2 AND operation_id=$3::uuid`
@@ -154,7 +167,7 @@ func (r AdaptationRepository) Detail(ctx context.Context, tenant string, f a.Fil
 			from = time.Now().UTC().AddDate(0, 0, -7).Format(time.RFC3339)
 		}
 		args = append(args, from, to)
-		stmt = `SELECT jsonb_build_object('from',$2::text,'to',$3::text,'pending_proposals',(SELECT count(*) FROM core.adaptation_proposals WHERE tenant_id=$1 AND status='pending'),'observation_count',(SELECT count(*) FROM core.adaptation_observations WHERE tenant_id=$1 AND created_at>=$2::timestamptz AND created_at<$3::timestamptz),'unprojected_runs',(SELECT count(*) FROM core.adaptation_runs WHERE tenant_id=$1 AND status='completed' AND projection_version=0),'checkpoint',(SELECT last_completed_end FROM core.adaptation_state WHERE tenant_id=$1),'latest_run',(SELECT ` + runProjection + ` FROM core.adaptation_runs x WHERE x.tenant_id=$1 ORDER BY x.created_at DESC,x.id DESC LIMIT 1),'latest_completed',(SELECT ` + runProjection + ` FROM core.adaptation_runs x WHERE x.tenant_id=$1 AND x.status='completed' ORDER BY x.created_at DESC,x.id DESC LIMIT 1))`
+		stmt = `SELECT jsonb_build_object('from',$2::text,'to',$3::text,'pending_proposals',(SELECT count(*) FROM core.adaptation_proposals WHERE tenant_id=$1 AND status='pending'),'observation_count',(SELECT count(*) FROM core.adaptation_observations WHERE tenant_id=$1 AND created_at>=$2::timestamptz AND created_at<$3::timestamptz),'unprojected_runs',(SELECT count(*) FROM core.adaptation_runs WHERE tenant_id=$1 AND status='completed' AND projection_version=0),'checkpoint',(SELECT last_completed_end FROM core.adaptation_state WHERE tenant_id=$1),'latest_run',(SELECT ` + runProjection + ` FROM core.adaptation_runs x WHERE x.tenant_id=$1 ORDER BY x.created_at DESC,x.id DESC LIMIT 1),'latest_completed',(SELECT ` + runProjection + ` FROM core.adaptation_runs x WHERE x.tenant_id=$1 AND x.status='completed' AND x.trigger_source<>'manual' ORDER BY x.created_at DESC,x.id DESC LIMIT 1))`
 	case "run":
 		args = append(args, f.RunID)
 		stmt = `SELECT ` + runProjection + `||jsonb_build_object('coverage',x.evidence->'coverage','window',x.evidence->'window','summary',x.result->'summary','limitations',x.result->'limitations','schema_version',x.result->'schema_version','sample_counts',jsonb_build_object('decisions',jsonb_array_length(coalesce(x.evidence->'decisions','[]')),'ingestions',jsonb_array_length(coalesce(x.evidence->'ingestion_examples','[]'))),'statistics',x.evidence->'statistics') FROM core.adaptation_runs x WHERE x.tenant_id=$1 AND x.id=$2::uuid`

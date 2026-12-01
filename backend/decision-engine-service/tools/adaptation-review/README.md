@@ -20,6 +20,10 @@ now adds authenticated read/review APIs, an evidence browser, safe persisted pro
 and atomic approval into native unpublished scenario drafts.
 See [AI Assist operations](docs/AI_ASSIST_OPERATIONS.md) for deployment and use.
 
+For continuous automatic review of all due active tenants, use the
+[managed service](docs/RUN_AS_A_SERVICE.md): `python run_service.py`. It defaults
+to hourly scheduling, with bounded concurrency and supervisor deployment examples.
+
 Pending: historical replay,
 automatic similarity matching for proposals, and business-specific candidate
 extraction. No scheduler is installed automatically.
@@ -61,7 +65,7 @@ paths in JSON. Executable configuration values are argument arrays, never shell
 command strings. The Python package is run from this directory.
 
 Apply ingestion migrations through `000004_adaptation_audit_window` and
-decision-engine migrations through `000028_ai_assist` using their
+decision-engine migrations through `000030_adaptation_review_range` using their
 existing migration commands, after data-model migrations. Do this through the
 normal deployment workflow; the Python worker never applies migrations.
 
@@ -91,6 +95,12 @@ observations of successful ingestion payloads, grouped by object type, mode,
 field and available allowlisted currency. Repeated updates are not settled
 transaction volume.
 
+## Manual reviews from AI Assist
+
+The human-only queue endpoint and **Run review** button are described in
+[Manual review requests](docs/MANUAL_RUNS.md). They retain the automatic timer
+and checkpoint and record manual/scheduled/command-line trigger sources.
+
 ## Tenant job launcher
 
 Once the runtime is configured, run a tenant review from this directory:
@@ -105,6 +115,11 @@ The launcher loads adjacent `config.local.json` and optional `env.local.json`,
 selects the adjacent `.venv` when available, and runs the existing worker. An
 absolute launcher path works from any directory. See [Run a tenant job](docs/RUN_TENANT_JOB.md)
 for setup, explicit settings, cron, logs and exit codes.
+
+Successful runs automatically write `review-report.json` with the exact input,
+persisted output, validation and UI lookup IDs, plus `evidence.pretty.json`,
+`observations.pretty.json` and `proposals.pretty.json` in the run's artifact
+directory. The completion JSON prints their absolute paths under `files`.
 
 ## First run
 

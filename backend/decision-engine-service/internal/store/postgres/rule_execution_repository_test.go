@@ -107,3 +107,19 @@ func TestRuleExecutionEvaluationRoundTripNil(t *testing.T) {
 		t.Fatalf("unmarshalRuleEvaluation(nil) = %#v, want nil", roundTrip)
 	}
 }
+
+func TestRuleExecutionAbsentEvaluationStaysAbsent(t *testing.T) {
+	t.Parallel()
+	var absent *domainast.EvaluationNode
+	raw, err := marshalRuleEvaluation(absent)
+	if err != nil || raw != nil {
+		t.Fatalf("typed nil evaluation: raw=%s err=%v", raw, err)
+	}
+	// Older rows can contain JSON null rather than SQL NULL.
+	for _, raw := range [][]byte{nil, []byte("null"), []byte(" null \n")} {
+		evaluation, err := unmarshalRuleEvaluation(raw)
+		if err != nil || evaluation != nil {
+			t.Fatalf("absent evaluation %q: evaluation=%#v err=%v", raw, evaluation, err)
+		}
+	}
+}

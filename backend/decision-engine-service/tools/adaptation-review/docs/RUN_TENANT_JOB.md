@@ -4,6 +4,8 @@
 runtime settings are provisioned, the tenant UUID is the only required argument.
 It starts the existing worker once, forwards its output and exit status, and exits.
 The worker selects eligible hourly windows using its persisted tenant checkpoint.
+For automatic discovery and scheduling across all active tenants, use the
+[managed service](RUN_AS_A_SERVICE.md) and `python run_service.py`.
 
 ## One-time setup
 
@@ -31,7 +33,7 @@ as described in the [README](../README.md#prerequisites). Set the following:
 The signing identity needs the existing `models:read` service profile and a key
 trusted by the data-model service. A disposable test key is insufficient for an
 application run. The application database must be healthy and have ingestion
-migration `000004` and decision-engine migrations through `000028`, with their
+migration `000004` and decision-engine migrations through `000030`, with their
 data-model prerequisites. This launcher does not provision keys or apply migrations.
 
 `config.local.json` and `env.local.json` are ignored by Git. Restrict read access to
@@ -136,6 +138,47 @@ restricted artifact directory retains invocation events, run evidence, validatio
 attempts and results. Saved run/proposal data is available through AI Assist once
 the application services are deployed; see the [operations guide](AI_ASSIST_OPERATIONS.md).
 The launcher preserves these streams and the worker's exit code.
+
+Each successful review also exports readable files automatically. No additional
+flag is needed:
+
+```text
+<artifact_directory>/<tenant-id>/<run-id>/
+  review-report.json
+  evidence.pretty.json
+  observations.pretty.json
+  proposals.pretty.json
+  result.json
+```
+
+`review-report.json` combines the exact collected `input`, enriched persisted
+`output`, final `validation`, `run_summary`, and `ui_comparison` lookup IDs.
+`output.observations[].evidence[].record` contains the exported transaction/request
+and evaluation snapshot. The separate pretty files let you inspect each list or
+the input without expanding the entire report. The completion JSON printed by
+the command includes an absolute `files.report` path and paths for each pretty
+file, also retained in `result.json` and the invocation's run list.
+
+In AI Assist, select the same tenant and open **Run history** for the report's
+`run_id`. Match observations by `(run_id, observation_id)`, and use
+`ui_comparison.proposal_occurrences[].proposal_id` to find saved proposals;
+`position` is the zero-based index in `output.proposals`. Open detail/evidence
+views to compare full records, since lists show previews and apply filters.
+Duplicate occurrences reuse an existing proposal/revision, whose original wording
+can differ from this run's proposal. Approvals, rejections, feedback and draft
+status shown later in the UI are current state; these files remain a snapshot
+from when the run completed. They contain bounded samples and allowlisted fields,
+not every transaction in the tenant.
+
+Collection-only runs export the input and saved collection result, with empty
+observation/proposal lists and `validation: null`. They do not create completed
+review findings in the UI. Up-to-date invocations have no new run to export.
+Failed validation or persistence retains existing diagnostic artifacts without a
+completed report. If file export fails after database commit, the worker reports
+failure with `checkpoint_advanced: true` and `database_run_status: completed` in
+its failure result; the saved database review remains committed. Report files are
+written atomically in the restricted artifact directory; keep its existing access
+controls because exported records can contain sensitive transaction information.
 
 - `0`: successful invocation, including an up-to-date checkpoint, or successful
   local `--check`.

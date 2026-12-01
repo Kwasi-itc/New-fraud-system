@@ -81,7 +81,7 @@ export function Overview() {
           subtitle={`${date(s.latest_run.window_start)} – ${date(s.latest_run.window_end)}`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Badge value={s.latest_run.status} />
+            <div className="flex items-center gap-2"><Badge value={s.latest_run.trigger_source ?? "source_not_recorded"} /><Badge value={s.latest_run.status} /></div>
             <Link
               className={actionClass}
               href={`${root}/runs/${s.latest_run.id}`}
@@ -150,7 +150,7 @@ export function ListPage({
     proposals?: AssistProposal[];
     observations?: Observation[];
     pagination: Pagination;
-  }>(kind, params);
+  }>(kind, params, true, kind === "runs");
   return (
     <Card
       title={kind === "runs" ? "Run history" : label(kind)}
@@ -184,7 +184,7 @@ export function ListPage({
                       proposed changes · {date(r.created_at)}
                     </p>
                   </div>
-                  <Badge value={r.status} />
+                  <div className="flex items-center gap-2"><Badge value={r.trigger_source ?? "source_not_recorded"} /><Badge value={r.status} /></div>
                 </Link>
               ))}
             </div>

@@ -12,7 +12,7 @@ import re
 import time
 from uuid import UUID, uuid4
 
-from .config import window
+from .config import cutoff, window
 from .schema import canonical, digest, fingerprint
 from .logging import NullLog, stage
 from .evidence import evidence_index
@@ -30,13 +30,22 @@ class Busy(Exception):
     pass
 
 
+class InactiveTenant(Exception):
+    pass
+
+
 class Store:
-    def __init__(self, dsn, config, tenant, log=None):
+    def __init__(self, dsn, config, tenant, log=None, trigger_source="cli", request_id=None):
         import psycopg
         from psycopg.rows import dict_row
         from psycopg.types.json import Jsonb
         self.Jsonb = Jsonb
         self.config, self.tenant = config, tenant
+        self.request_id = request_id
+        self.trigger_source = "manual" if request_id else trigger_source
+        if self.trigger_source not in ("cli", "scheduled", "manual"):
+            raise ValueError("invalid review trigger")
+        self.checkpoint_advanced = False
         self.log = log or NullLog()
         self.token = str(uuid4())
         self.lease_seconds = max(120, config.sql_timeout_seconds * 4)
@@ -69,8 +78,14 @@ class Store:
 
     def claim(self, start_at=None):
         self.completion_status = None
+        self.checkpoint_advanced = False
         self.log.emit("lease.claim.started")
         with self.conn.transaction():
+            tenant = self.conn.execute("SELECT status FROM core.tenants WHERE id=%s", (self.tenant,)).fetchone()
+            if tenant is None:
+                raise ValueError("tenant unavailable")
+            if tenant['status'] != 'active':
+                raise InactiveTenant("tenant is not active")
             self.conn.execute("INSERT INTO core.adaptation_state(tenant_id) VALUES(%s) ON CONFLICT DO NOTHING", (self.tenant,))
             state = self.conn.execute("""
                 UPDATE core.adaptation_state SET lease_token=%s, lease_until=clock_timestamp()+%s*interval '1 second'
@@ -79,15 +94,36 @@ class Store:
             """, (self.token, self.lease_seconds, self.tenant)).fetchone()
             if state is None:
                 raise Busy("another reviewer holds this tenant's lease")
-            period = window(state["now"], state["last_completed_end"] or start_at, self.config.ingestion_delay_minutes)
+            # Recover expired work before checking the normal checkpoint. Manual
+            # requests are terminal on worker loss; a new human request can retry.
+            self.conn.execute("""UPDATE core.adaptation_run_requests q SET status='failed',failure_code='lease_expired',finished_at=clock_timestamp()
+                WHERE q.tenant_id=%s AND q.status='running' AND EXISTS(SELECT 1 FROM core.adaptation_runs r
+                  WHERE r.tenant_id=q.tenant_id AND r.id=q.run_id AND r.status='running')""", (self.tenant,))
+            self.conn.execute("UPDATE core.adaptation_runs SET status='failed',safe_failure_code='lease_expired',error='worker lease expired',updated_at=clock_timestamp() WHERE tenant_id=%s AND status='running'", (self.tenant,))
+            if self.request_id:
+                request = self.conn.execute("SELECT status,created_at,window_start,window_end FROM core.adaptation_run_requests WHERE tenant_id=%s AND id=%s FOR UPDATE", (self.tenant,self.request_id)).fetchone()
+                if request is None or request['status'] != 'queued':
+                    period = None
+                elif request['window_start'] is not None:
+                    # Explicit ranges wait for ingestion readiness, then retain
+                    # exactly the requested bounds regardless of queue delay.
+                    period = (request['window_start'],request['window_end']) if request['window_end'] <= cutoff(state['now'],self.config.ingestion_delay_minutes) else None
+                else:
+                    end = cutoff(request['created_at'], self.config.ingestion_delay_minutes)
+                    period = (end-timedelta(hours=1), end)
+            else:
+                period = window(state["now"], state["last_completed_end"] or start_at, self.config.ingestion_delay_minutes)
             if period is None:
                 self.conn.execute("UPDATE core.adaptation_state SET lease_token=NULL,lease_until=NULL WHERE tenant_id=%s AND lease_token=%s", (self.tenant, self.token))
                 return None
             self.start, self.end = period
+            # A historical manual window must still consider human feedback
+            # available when it was requested, including later rejections.
+            self.feedback_end = request['created_at'] if self.request_id else self.end
             self.run_id = str(uuid4())
-            # Previous crashed runs remain visible as explicit failures.
-            self.conn.execute("UPDATE core.adaptation_runs SET status='failed',safe_failure_code='lease_expired',error='worker lease expired',updated_at=clock_timestamp() WHERE tenant_id=%s AND status='running'", (self.tenant,))
-            self.conn.execute("INSERT INTO core.adaptation_runs(tenant_id,id,window_start,window_end,status) VALUES(%s,%s,%s,%s,'running')", (self.tenant, self.run_id, self.start, self.end))
+            self.conn.execute("INSERT INTO core.adaptation_runs(tenant_id,id,window_start,window_end,status,trigger_source,request_id) VALUES(%s,%s,%s,%s,'running',%s,%s)", (self.tenant, self.run_id, self.start, self.end,self.trigger_source,self.request_id))
+            if self.request_id:
+                self.conn.execute("UPDATE core.adaptation_run_requests SET status='running',run_id=%s,started_at=clock_timestamp() WHERE tenant_id=%s AND id=%s",(self.run_id,self.tenant,self.request_id))
         return self.start, self.end
 
     def renew(self):
@@ -247,7 +283,7 @@ class Store:
         feedback = self.rows("""
             SELECT id::text,proposal_id::text,revision,action,reason_code,explanation,created_at FROM core.adaptation_feedback
             WHERE tenant_id=%s AND created_at<%s ORDER BY created_at DESC,id DESC LIMIT %s
-        """, (self.tenant, self.end, self.config.history_limit + 1), self.config.history_limit + 1)
+        """, (self.tenant, self.feedback_end, self.config.history_limit + 1), self.config.history_limit + 1)
         prior = self.rows("""
             SELECT p.id::text,p.status,r.revision,r.content FROM core.adaptation_proposals p
             JOIN LATERAL (SELECT revision,content FROM core.adaptation_proposal_revisions
@@ -262,7 +298,7 @@ class Store:
             WHERE f.tenant_id=%s AND f.action='request_revision' AND p.status='revision_requested' AND f.created_at<%s
               AND NOT EXISTS(SELECT 1 FROM core.adaptation_revision_outcomes o WHERE o.tenant_id=f.tenant_id AND o.feedback_id=f.id)
             ORDER BY f.created_at,f.id LIMIT %s
-        """, (self.tenant,self.end,self.config.history_limit),self.config.history_limit)
+        """, (self.tenant,self.feedback_end,self.config.history_limit),self.config.history_limit)
         priority = [{k: v for k, v in row.items() if k != 'content'} | {'id': row['feedback_id']} for row in requests]
         feedback = priority + [row for row in feedback if row['id'] not in {r['id'] for r in priority}]
         history_truncated['feedback'] = len(feedback)>self.config.history_limit
@@ -270,7 +306,7 @@ class Store:
             "contract_version": 4, "response_schema_version": 4, "tenant_id": self.tenant, "run_id": self.run_id,
             "revision_requests": requests,
             "scoring_policy": self.config.scoring_policy,
-            "window": {"from": self.start.isoformat(), "to": self.end.isoformat(), "collection_from": scan_start.isoformat()},
+            "window": {"from": self.start.isoformat(), "to": self.end.isoformat(), "collection_from": scan_start.isoformat(), "feedback_as_of": self.feedback_end.isoformat()},
             "contract": contract, "active_scenarios": active, "active_rules": rules,
             "historical_iterations": iterations, "historical_rules": historical_rules,
             "decisions": examples, "ingestion_examples": ingestion, "rule_executions": executions,
@@ -315,6 +351,7 @@ class Store:
 
     def finish(self, response, validations, collected=False):
         inserted_count, duplicate_count = 0, 0
+        proposal_occurrences = []
         self.renew()
         with self.conn.transaction():
             self._lock_lease()
@@ -339,6 +376,8 @@ class Store:
                     proposal_id = str(self.conn.execute("SELECT id FROM core.adaptation_proposals WHERE tenant_id=%s AND fingerprint=%s", (self.tenant, fingerprint(proposal))).fetchone()['id'])
                 self.conn.execute("INSERT INTO core.adaptation_run_proposals(tenant_id,run_id,position,proposal_id,revision,duplicate,observation_ids) VALUES(%s,%s,%s,%s,1,%s,%s)", (self.tenant,self.run_id,position,proposal_id,not bool(inserted),self.Jsonb(proposal.get('observation_ids',[]))))
                 occurrences.append((proposal_id,not bool(inserted)))
+                proposal_occurrences.append({"position": position, "proposal_id": proposal_id, "revision": 1,
+                                             "duplicate": not bool(inserted), "observation_ids": proposal.get("observation_ids", [])})
             for outcome in response.get('revision_responses', []):
                 feedback_id=outcome['feedback_id']
                 target=self.conn.execute("SELECT proposal_id FROM core.adaptation_feedback WHERE tenant_id=%s AND id=%s AND action='request_revision'",(self.tenant,feedback_id)).fetchone()
@@ -352,17 +391,25 @@ class Store:
                         self.conn.execute("INSERT INTO core.adaptation_proposal_lineage(tenant_id,proposal_id,parent_proposal_id,feedback_id) VALUES(%s,%s,%s,%s)",(self.tenant,proposed,target['proposal_id'],feedback_id))
                 self.conn.execute("INSERT INTO core.adaptation_revision_outcomes(tenant_id,feedback_id,run_id,outcome,explanation,proposal_id) VALUES(%s,%s,%s,%s,%s,%s)",(self.tenant,feedback_id,self.run_id,kind,outcome['explanation'],proposed))
             self.conn.execute("UPDATE core.adaptation_runs SET status=%s,result=%s,updated_at=clock_timestamp() WHERE tenant_id=%s AND id=%s", ("collected" if collected else "completed", self.Jsonb(response), self.tenant, self.run_id))
+            if self.request_id:
+                changed=self.conn.execute("UPDATE core.adaptation_run_requests SET status='completed',finished_at=clock_timestamp() WHERE tenant_id=%s AND id=%s AND run_id=%s AND status='running'",(self.tenant,self.request_id,self.run_id)).rowcount
+                if changed != 1: raise ValueError('manual request no longer owns this run')
             self.conn.execute("""
                 UPDATE core.adaptation_state SET last_completed_end=CASE WHEN %s THEN last_completed_end ELSE %s END,
                     lease_token=NULL,lease_until=NULL WHERE tenant_id=%s AND lease_token=%s
-            """, (collected, self.end, self.tenant, self.token))
+            """, (collected or bool(self.request_id), self.end, self.tenant, self.token))
         self.completion_status = "collected" if collected else "completed"
-        return {"proposals_inserted": inserted_count, "duplicates_suppressed": duplicate_count, "checkpoint_advanced": not collected}
+        self.checkpoint_advanced = not collected and not self.request_id
+        return {"proposals_inserted": inserted_count, "duplicates_suppressed": duplicate_count, "checkpoint_advanced": bool(self.checkpoint_advanced),
+                "trigger_source":self.trigger_source,"request_id":self.request_id,
+                "proposal_occurrences": proposal_occurrences}
 
     def fail(self, message, invalid=False):
         with self.conn.transaction():
             self._lock_lease()
             self.conn.execute("UPDATE core.adaptation_runs SET status=%s,safe_failure_code=%s,error=%s,updated_at=clock_timestamp() WHERE tenant_id=%s AND id=%s", ("validation_failed" if invalid else "failed", "validation_failed" if invalid else "runtime_failure", message[:2000], self.tenant, self.run_id))
+            if self.request_id:
+                self.conn.execute("UPDATE core.adaptation_run_requests SET status='failed',failure_code=%s,finished_at=clock_timestamp() WHERE tenant_id=%s AND id=%s AND run_id=%s AND status='running'",('validation_failed' if invalid else 'runtime_failure',self.tenant,self.request_id,self.run_id))
             self.conn.execute("UPDATE core.adaptation_state SET lease_token=NULL,lease_until=NULL WHERE tenant_id=%s AND lease_token=%s", (self.tenant, self.token))
 
 

@@ -1,0 +1,47 @@
+# Add after docker-compose.yml and the deployment's gateway/database overrides.
+# Enable only after provisioning the dedicated reviewer identity/config/auth.
+services:
+  adaptation-review-service:
+    profiles: [ai-assist]
+    build:
+      context: ./backend
+      dockerfile: decision-engine-service/Dockerfile.adaptation-review
+      args:
+        CODEX_CLI_VERSION: ${ADAPTATION_CODEX_CLI_VERSION:-0.156.1}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 90s
+    env_file:
+      - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/adaptation-review.env
+      - path: ${ADAPTATION_DEPLOYMENT_DIRECTORY:-./.local/adaptation-review-service}/runtime.env
+        required: false
+    environment:
+      DATABASE_URL: ${ADAPTATION_DATABASE_URL:-postgresql://fraud:fraud@postgres:5432/fraud?sslmode=disable}
+      DATA_MODEL_SERVICE_URL: http://data-model-service:8080
+      PLATFORM_AUTH_SERVICE_ID: adaptation-review
+      PLATFORM_AUTH_SIGNING_KEY_FILE: /run/secrets/adaptation-review-private.pem
+      AGGREGATE_PUSHDOWN_MODE: ${AGGREGATE_PUSHDOWN_MODE:-enabled}
+      AGGREGATE_PUSHDOWN_AGGREGATES: ${AGGREGATE_PUSHDOWN_AGGREGATES:-count,sum,avg,count_distinct}
+    volumes:
+      - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/adaptation-review-private.pem:/run/secrets/adaptation-review-private.pem:ro
+      - ${ADAPTATION_DEPLOYMENT_DIRECTORY:-./.local/adaptation-review-service}/config.json:/etc/adaptation-review/config.json:ro
+      - ${ADAPTATION_DEPLOYMENT_DIRECTORY:-./.local/adaptation-review-service}/service.json:/etc/adaptation-review/service.json:ro
+      - adaptation_review_artifacts:/data/artifacts
+      - adaptation_review_codex:/data/codex
+    depends_on:
+      data-model-migrate: {condition: service_completed_successfully}
+      ingestion-migrate: {condition: service_completed_successfully}
+      decision-engine-migrate: {condition: service_completed_successfully}
+      data-model-service: {condition: service_started}
+    healthcheck:
+      test: [CMD, python, -m, adaptation_review.service, --config, /etc/adaptation-review/config.json, --healthcheck]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: "3"}
+volumes:
+  adaptation_review_artifacts:
+  adaptation_review_codex:

@@ -103,6 +103,26 @@ class LauncherTests(unittest.TestCase):
         with patch.object(launcher.shutil, 'which', return_value=selected):
             self.assertEqual(launcher.choose_python(selected), selected)
 
+    def test_service_check_has_schedule_and_does_not_start_scheduler(self):
+        out = io.StringIO()
+        with patch.dict(os.environ, self.environment, clear=True), \
+             patch.object(launcher.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run, redirect_stdout(out):
+            code = launcher.main(['--service', '--check', '--config', str(self.config), '--python', sys.executable])
+        self.assertEqual(code, 0)
+        self.assertEqual(run.call_count, 1)
+        self.assertIn('import psutil', run.call_args.args[0][-1])
+        value = json.loads(out.getvalue())
+        self.assertEqual(value['mode'], 'service')
+        self.assertEqual(value['schedule']['schedule_interval_minutes'], 60)
+        self.assertEqual(value['schedule']['max_concurrent_tenants'], 1)
+
+    def test_service_flags_do_not_allow_accidental_mass_history_bootstrap(self):
+        for arguments in ([], ['--service', self.tenant], ['--once', self.tenant],
+                          ['--service', '--start-at', '2026-12-01T00:00:00Z']):
+            with self.subTest(arguments=arguments), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                launcher.main(arguments)
+            self.assertEqual(raised.exception.code, 2)
+
     def test_cli_is_usable_from_another_directory_and_rejects_invalid_tenant(self):
         script = str(launcher.ROOT/'run_review.py')
         result = subprocess.run([sys.executable, script, '--help'], cwd=self.root, capture_output=True, text=True)

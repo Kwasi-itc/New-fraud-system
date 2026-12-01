@@ -297,7 +297,9 @@ func TestClientProofExchangeApprovalRotationAndReplay(t *testing.T) {
 func TestSQLCatalogAndPredefinedBundlesMatchCanonicalContract(t *testing.T) {
 	s, tenant := fixture(t)
 	ctx := context.Background()
-	rows, err := s.DB.Query(ctx, `SELECT name,human,service,client_access,reserved FROM identity.capability_catalog ORDER BY name`)
+	// The canonical Go catalog uses byte order; database locale must not change
+	// this comparison (for example, ingestion:events versus ingest:read).
+	rows, err := s.DB.Query(ctx, `SELECT name,human,service,client_access,reserved FROM identity.capability_catalog ORDER BY name COLLATE "C"`)
 	if err != nil {
 		t.Fatal(err)
 	}
