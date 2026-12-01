@@ -65,6 +65,11 @@ func (s AdaptationRunService) Request(ctx context.Context, tenant, key string, c
 		if err != nil {
 			return err
 		}
+		// PostgreSQL delivers the wake-up only after this queue transaction
+		// commits. The durable row remains authoritative if a worker is offline.
+		if _, err := tx.Exec(ctx, `SELECT pg_notify('adaptation_review_requests','')`); err != nil {
+			return err
+		}
 		return read()
 	})
 	return out, err

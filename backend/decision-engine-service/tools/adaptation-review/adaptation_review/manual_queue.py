@@ -4,6 +4,20 @@ from collections import deque
 from contextlib import contextmanager
 
 
+def listen_for_requests(dsn, timeout):
+    """Dedicated autocommit listener; notifications carry no tenant data."""
+    import psycopg
+    conn = psycopg.connect(dsn, autocommit=True, connect_timeout=5,
+                           application_name='fraud-adaptation-manual-listener',
+                           options=f'-c statement_timeout={timeout*1000}')
+    try:
+        conn.execute('LISTEN adaptation_review_requests')
+    except Exception:
+        conn.close()
+        raise
+    return conn
+
+
 class DispatchCapacity:
     """FIFO capacity shared by scheduled jobs and the manual dispatcher."""
     def __init__(self, limit):

@@ -19,7 +19,7 @@ from uuid import uuid4
 from .config import Config, cutoff
 from .logging import EventLog
 from .reporting import write_json
-from .manual_queue import DispatchCapacity, reserve_request
+from .manual_queue import DispatchCapacity, listen_for_requests, reserve_request
 
 ROOT = Path(__file__).resolve().parent.parent
 ZERO_UUID = "00000000-0000-0000-0000-000000000000"
@@ -184,14 +184,40 @@ class Scheduler:
             return result
 
     def manual_loop(self):
-        while not self.stop.is_set():
-            try:
-                self.dispatch_manual()
-                self.manual_error=False
-            except Exception as error:
-                self.manual_error=True
-                self.log.emit('scheduler.manual_dispatch.failed',error_type=type(error).__name__)
-            self.stop.wait(self.settings.poll_seconds)
+        listener = None
+        try:
+            while not self.stop.is_set():
+                if listener is None:
+                    try:
+                        listener = listen_for_requests(os.environ['DATABASE_URL'], self.config.sql_timeout_seconds)
+                    except Exception as error:
+                        # Notification failure must not disable durable polling.
+                        self.log.emit('scheduler.manual_listener.unavailable',error_type=type(error).__name__)
+                try:
+                    result = self.dispatch_manual()
+                    self.manual_error = False
+                except Exception as error:
+                    self.manual_error = True
+                    self.log.emit('scheduler.manual_dispatch.failed',error_type=type(error).__name__)
+                    self.stop.wait(self.settings.poll_seconds)
+                    continue
+                if result is not None:
+                    # Drain ready requests without sleeping between jobs.
+                    continue
+                if listener is None:
+                    self.stop.wait(self.settings.poll_seconds)
+                    continue
+                try:
+                    for _ in listener.notifies(timeout=self.settings.poll_seconds, stop_after=1):
+                        self.log.emit('scheduler.manual_request.woken')
+                except Exception as error:
+                    self.log.emit('scheduler.manual_listener.disconnected',error_type=type(error).__name__)
+                    listener.close()
+                    listener = None
+                    self.stop.wait(self.settings.poll_seconds)
+        finally:
+            if listener is not None:
+                listener.close()
 
     def terminate(self, process):
         import psutil

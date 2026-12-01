@@ -100,8 +100,15 @@ diagnostics, prompts, credentials and artifact paths are not exposed by this API
 - A FIFO capacity gate shares `max_concurrent_tenants` across scheduled and
   manual processes. Manual requests wait for capacity; they do not bypass the
   shared database/Codex budget. Actual start time can be delayed by existing work.
-- A separate manual dispatcher polls at `poll_seconds` even between automatic
-  sweeps. It reserves one request only after capacity is available. Reservations
+- A separate manual dispatcher listens for PostgreSQL notifications between
+  automatic sweeps. The Go API sends an empty wake-up notification in the enqueue
+  transaction; PostgreSQL delivers it only after commit. With free capacity and
+  ready data, dispatch starts promptly rather than waiting for the hourly timer.
+  Notifications are hints, not jobs or tenant data: durable queue rows remain the
+  authority. A startup scan, fallback checks at `poll_seconds`, and listener
+  reconnection recover requests after an offline worker or a lost notification.
+  Ready requests drain without a polling delay between them.
+  The dispatcher reserves one request only after capacity is available. Reservations
   use short `FOR UPDATE SKIP LOCKED` transactions and a 60-second startup retry
   delay; no database lock spans a model call.
 - Startup failures retry at most three times. A worker that started and then
@@ -111,7 +118,8 @@ diagnostics, prompts, credentials and artifact paths are not exposed by this API
   not silently start another run.
 
 The connection budget is up to the configured worker count, one automatic
-discovery connection, and one short-lived manual-dispatch connection per replica,
+discovery connection, one dedicated notification listener, and one short-lived
+manual-dispatch connection per replica,
 plus existing helper/API database usage. Per-replica concurrency limits still
 apply when scaling the managed service.
 
@@ -122,8 +130,22 @@ last 6 completed hours, last 24 completed hours and custom date/time selections.
 Custom bounds use UTC and whole hours. Presets calculate explicit timestamps in
 the browser using a five-minute allowance; actual ingestion readiness follows
 the service configuration. Invalid, incomplete or oversized ranges cannot submit.
-The button shows pending state
-and becomes disabled while a manual request is queued/running. An ambiguous
+Clicking the button immediately retains the accepted request in the browser
+cache and shows a queued status card with its selected period and elapsed wait.
+It does not claim that a queued request is already running. Active request/run
+details refresh every two seconds while visible. Once the user's own request
+has a run ID, the browser opens its run details automatically. Opening an old
+request on page load does not trigger automatic navigation.
+
+Running reviews show a spinner, elapsed time and labelled stages: preparation,
+evidence gathering, analysis, validation and saving. Stage indicators describe
+reported work rather than an estimated percentage or completion time. Generic
+process heartbeats preserve the meaningful current stage. Completion shows the
+saved observation/proposal counts and summary; failure shows safe diagnostics
+and enables a new request. Queued requests explain that worker capacity, data
+readiness or an unavailable service can delay actual execution.
+
+The button becomes disabled while a manual request is queued/running. An ambiguous
 network failure keeps the original idempotency key and exact submitted range for
 retry. Range inputs stay locked until that retry resolves.
 
@@ -185,6 +207,48 @@ collection-only and explicit single-tenant launches remain available.
   serialization error: skipped rules now retain an absent evaluation, including
   historical JSON `null`, rather than returning an empty evaluation object.
 
-No live Codex model call was made for these checks. Application migrations,
-runtime credentials, service deployment and the first supervised tenant cycle
-remain the deployment steps above; test success does not imply they occurred.
+No live Codex model call was made for the isolated checks above. They preceded
+the separate local activation recorded below; test success alone does not imply
+deployment or model execution.
+
+## Prompt dispatch and progress verification (2026-12-01)
+
+- All 93 worker checks passed in the packaged Linux image with disposable
+  PostgreSQL and no skips. A real listener test woke an idle dispatcher within
+  a three-second test window while its fallback poll was set to 30 seconds.
+  Listener-failure tests retain durable polling. Process heartbeats preserve
+  the last meaningful stage. These are isolated checks, not a latency SLA.
+- Decision service `go test ./...` and `go vet ./...` passed with database tests
+  enabled. The queue integration test received the empty notification after a
+  successful authenticated enqueue transaction.
+- Eighteen mocked browser checks and one browser check against the signed Go
+  API passed. They cover immediate queued feedback, automatic navigation when
+  a run starts, changing stages, completion/no-proposal messaging, failure/new
+  request recovery, range/idempotency behavior and native draft approval.
+  Frontend lint and production builds passed.
+- The local `postgres-dev` database was migrated from decision version 28 to 30
+  using the decision owner runner. The auth owner seed added `adaptation:run`.
+  Updated auth, data-model, ingestion, decision API and frontend runtimes were
+  deployed; preserving compatible auth catalogs across receiving APIs matters
+  because human tokens carry their full capability set.
+- A dedicated `models:read` service signer was provisioned using the existing
+  key workflow, retaining existing keys. The user completed a separate Codex
+  device login into `postgres-dev_adaptation_review_codex`; no personal Codex
+  home was mounted into the reviewer. Runtime settings remain in ignored,
+  protected `.local/adaptation-review-service` files and Docker volumes.
+- The reviewer and frontend passed their live healthchecks. Local login at
+  `http://localhost:8088` returned 200, and sign-in initiation returned 303 to
+  Keycloak with the local HTTP cookie settings preserved. Two real scheduled
+  reviews completed with Codex, and the next tenant was analysing at inspection.
+  No live human identity was impersonated to enqueue a verification request;
+  signed manual API/browser checks used disposable fixtures.
+
+The local startup retains the preserved environment override:
+
+```powershell
+docker compose --env-file .local/postgres-dev/compose.env -p postgres-dev -f docker-compose.yml -f docker-compose.gateway.yml -f docker-compose.adaptation-review.yml -f .local/adaptation-review-service/local-stack.override.json --profile local-idp --profile ai-assist up -d --no-deps --no-build adaptation-review-service
+```
+
+The backend local images used the verified Go dependency cache after network
+downloads failed during the regular build. Repository Dockerfiles are unchanged.
+Publishing still requires the ordinary human scenario workflow.

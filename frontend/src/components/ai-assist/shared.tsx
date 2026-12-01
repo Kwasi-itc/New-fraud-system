@@ -225,7 +225,8 @@ export function useRead<T>(
   resource: string,
   params?: URLSearchParams,
   enabled = true,
-  poll = false,
+  poll: boolean | number = false,
+  shouldPoll?: (data: T | undefined) => boolean,
 ) {
   const { tenant, scope } = useContext(AssistContext);
   return useQuery({
@@ -246,14 +247,14 @@ export function useRead<T>(
       query.state.error instanceof DecisionEngineApiError &&
       [401, 403, 404].includes(query.state.error.status)
         ? false
-        : poll
-          ? 15000
+        : poll && (!shouldPoll || shouldPoll(query.state.data))
+          ? typeof poll === "number" ? poll : 15000
           : false,
     refetchIntervalInBackground: false,
   });
 }
 
-export function useRunEvents(id: string, active: boolean) {
+export function useRunEvents(id: string, active: boolean, interval = 15000) {
   const { tenant, scope } = useContext(AssistContext);
   const accumulated = useRef<AssistEvent[]>([]);
   const sequence = useRef(0);
@@ -282,7 +283,7 @@ export function useRunEvents(id: string, active: boolean) {
       [401, 403, 404].includes(query.state.error.status)
         ? false
         : active
-          ? 15000
+          ? interval
           : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: (query) =>

@@ -36,7 +36,7 @@ test("persisted Go API evidence and atomic native draft through the browser", as
     const queuedBody=await queued.json();
     expect(queuedBody).toMatchObject({status:"queued"});
     expect(Date.parse(queuedBody.window_end)-Date.parse(queuedBody.window_start)).toBe(6*3600000);
-    await expect(page.getByRole("button",{name:"Review already requested"})).toBeDisabled();
+    await expect(page.getByRole("button",{name:"Review queued"})).toBeDisabled();
     await page.goto('/ai-assist/runs');
     await expect(page.getByRole('heading',{name:'Manual review requests'})).toBeVisible();
     await page.goto('/ai-assist');

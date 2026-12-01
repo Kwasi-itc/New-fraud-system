@@ -35,10 +35,24 @@ func TestManualReviewQueueAuthorityIdempotencyAndConcurrency(t *testing.T) {
 	exec(`INSERT INTO identity.sessions(id,digest,tenant_id,user_id,expires_at,idle_until) VALUES($1,$2,$3,$4,now()+interval '1 hour',now()+interval '1 hour')`, p.SessionID, []byte(p.SessionID.String()), tenant, p.Subject)
 	ctx = auth.WithPrincipal(ctx, p)
 	service := AdaptationRunService{Tx: store.NewTransactionManager(db)}
+	listener, err := db.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Release()
+	if _, err = listener.Exec(ctx, `LISTEN adaptation_review_requests`); err != nil {
+		t.Fatal(err)
+	}
 	key := uuid.NewString()
 	raw, err := service.Request(ctx, tenant.String(), key, a.RunRequestCommand{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	wakeContext, cancel := context.WithTimeout(ctx, 2*time.Second)
+	wake, err := listener.Conn().WaitForNotification(wakeContext)
+	cancel()
+	if err != nil || wake.Channel != "adaptation_review_requests" || wake.Payload != "" {
+		t.Fatalf("committed queue wake-up: %v %v", wake, err)
 	}
 	var request struct {
 		ID, Status  string

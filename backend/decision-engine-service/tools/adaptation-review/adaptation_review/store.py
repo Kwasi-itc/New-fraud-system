@@ -64,10 +64,10 @@ class Store:
         metadata = {k: v for k, v in fields.items() if k in allowed and isinstance(v, (str, int, float, bool))}
         # Progress failures are explicit. No prompts, paths or exception messages
         # enter browser-visible storage. Heartbeats coalesce into run metadata.
-        changed=self.conn.execute("""UPDATE core.adaptation_runs SET stage=%s,stage_updated_at=clock_timestamp()
+        changed=self.conn.execute("""UPDATE core.adaptation_runs SET stage=CASE WHEN %s LIKE 'process.%%' THEN stage ELSE %s END,stage_updated_at=clock_timestamp()
             WHERE tenant_id=%s AND id=%s AND (%s OR EXISTS(SELECT 1 FROM core.adaptation_state s
               WHERE s.tenant_id=%s AND s.lease_token=%s AND s.lease_until>clock_timestamp()))""",
-            (event,self.tenant,self.run_id,self.completion_status=='completed' or self.completion_status=='collected',self.tenant,self.token)).rowcount
+            (event,event,self.tenant,self.run_id,self.completion_status=='completed' or self.completion_status=='collected',self.tenant,self.token)).rowcount
         if not changed: raise Busy('progress worker lease lost')
         if event != "process.progress":
             inserted=self.conn.execute("""INSERT INTO core.adaptation_run_events(tenant_id,run_id,event,metadata)

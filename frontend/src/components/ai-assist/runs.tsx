@@ -6,6 +6,7 @@ import {
 } from "@/lib/adaptation-api";
 import { Clock3 } from "lucide-react";
 import Link from "next/link";
+import { RunProgress } from "./run-progress";
 import {
   Badge,
   Card,
@@ -26,10 +27,9 @@ import {
 } from "./shared";
 
 export function RunDetail({ id }: { id: string }) {
-  const initial = useRead<AssistRun>(`runs/${enc(id)}`);
-  const active = initial.data?.status === "running";
-  const query = useRead<AssistRun>(`runs/${enc(id)}`, undefined, true, active);
-  const events = useRunEvents(id, active);
+  const query = useRead<AssistRun>(`runs/${enc(id)}`, undefined, true, 2000, run => run?.status === "running");
+  const active = query.data?.status === "running";
+  const events = useRunEvents(id, active, 2000);
   const attempts = useRead<AssistAttempt[]>(
     `runs/${enc(id)}/attempts`,
     undefined,
@@ -71,12 +71,7 @@ export function RunDetail({ id }: { id: string }) {
             Detailed stage progress is unavailable for this older run.
           </p>
         )}
-        {active ? (
-          <Notice>
-            The review is running. This page checks for progress every 15
-            seconds while visible. Completion time is not yet known.
-          </Notice>
-        ) : null}
+        <RunProgress run={r} />
         {r.failure_code ||
         ["failed", "validation_failed"].includes(r.status) ? (
           <Notice>

@@ -232,6 +232,40 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_toke
         self.assertIsNone(self.store(request_id=foreign).claim())
         self.assertEqual(self.db.execute('SELECT status FROM core.adaptation_run_requests WHERE tenant_id=%s AND id=%s',(self.other,foreign)).fetchone()[0],'queued')
 
+    def test_manual_notification_wakes_an_idle_dispatcher_before_the_poll_interval(self):
+        import threading
+        from unittest.mock import patch
+        from adaptation_review.service import Scheduler,ServiceConfig
+        from dataclasses import asdict
+        import json
+        file=Path(self.directory.name)/'config.json'
+        file.write_text(json.dumps(asdict(self.config)),encoding='utf-8')
+        scheduler=Scheduler(file,ServiceConfig(poll_seconds=30));scheduler.log.echo=False
+        idle,started=threading.Event(),threading.Event()
+        original=scheduler.dispatch_manual
+        request=None
+        def dispatch():
+            result=original()
+            if result is None:idle.set()
+            return result
+        def worker(tenant,request_id=None):
+            self.assertEqual((tenant,request_id),(self.tenant,request))
+            started.set();scheduler.stop.set()
+            return {'tenant_id':tenant,'status':'succeeded','exit_code':0}
+        with patch.dict(os.environ,{'DATABASE_URL':self.dsn}),patch.object(scheduler,'dispatch_manual',side_effect=dispatch),patch.object(scheduler,'_run_tenant',side_effect=worker):
+            thread=threading.Thread(target=scheduler.manual_loop,daemon=True);thread.start()
+            try:
+                self.assertTrue(idle.wait(5),'dispatcher did not reach idle listener')
+                request=self.manual_request()
+                self.db.execute("SELECT pg_notify('adaptation_review_requests','')")
+                self.assertTrue(started.wait(3),'notification did not wake the dispatcher before its 30-second fallback poll')
+            finally:
+                scheduler.stop.set()
+                self.db.execute("SELECT pg_notify('adaptation_review_requests','')")
+                thread.join(5)
+                if request:self.db.execute("UPDATE core.adaptation_run_requests SET status='failed',finished_at=clock_timestamp(),failure_code='fixture_cleanup' WHERE tenant_id=%s AND id=%s",(self.tenant,request))
+        self.assertFalse(thread.is_alive())
+
     def test_scheduler_discovers_only_due_active_unleased_tenants_with_keyset_pages(self):
         from adaptation_review.service import ServiceConfig, due_tenants
         settings = ServiceConfig(tenant_page_size=1)
@@ -394,6 +428,8 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_toke
         from adaptation_review.schema import candidates
         first=self.store();first.claim()
         first.progress('codex.request',{'attempt':1,'prompt':'private-prompt-must-not-leak','artifacts':'private-path'})
+        first.progress('process.progress',{'elapsed_seconds':10})
+        self.assertEqual(self.db.execute('SELECT stage FROM core.adaptation_runs WHERE tenant_id=%s AND id=%s',(self.tenant,first.run_id)).fetchone()[0],'codex.request')
         value=materialize_response(response(),bundle(),1048576)
         stored = first.finish(value,[{'valid':True}])
         exported = export_review(Path(self.directory.name), self.tenant, first.run_id, bundle(), value,

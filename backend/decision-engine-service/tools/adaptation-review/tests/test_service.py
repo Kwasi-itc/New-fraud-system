@@ -37,6 +37,29 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(next_sweep(now.replace(minute=5), 120, 5), now.replace(hour=14, minute=5))
         self.assertEqual(next_sweep(now.replace(minute=5), 15, 5), now.replace(minute=20))
 
+    def test_manual_notifications_drain_ready_work_and_close_listener(self):
+        scheduler=self.scheduler()
+        listener=MagicMock()
+        def notification(**kwargs):
+            scheduler.stop.set()
+            return iter(())
+        listener.notifies.side_effect=notification
+        with patch.dict(os.environ,{'DATABASE_URL':'fixture'}), patch('adaptation_review.service.listen_for_requests',return_value=listener), patch.object(scheduler,'dispatch_manual',side_effect=[{'status':'succeeded'},None]) as dispatch:
+            scheduler.manual_loop()
+        self.assertEqual(dispatch.call_count,2)
+        listener.notifies.assert_called_once_with(timeout=scheduler.settings.poll_seconds,stop_after=1)
+        listener.close.assert_called_once()
+        self.assertFalse(scheduler.manual_error)
+
+    def test_manual_listener_failure_keeps_durable_polling_available(self):
+        scheduler=self.scheduler()
+        def waiting(seconds):scheduler.stop.set()
+        with patch.dict(os.environ,{'DATABASE_URL':'fixture'}), patch('adaptation_review.service.listen_for_requests',side_effect=OSError('private connection details')), patch.object(scheduler,'dispatch_manual',return_value=None) as dispatch, patch.object(scheduler.stop,'wait',side_effect=waiting):
+            scheduler.manual_loop()
+        dispatch.assert_called_once()
+        self.assertFalse(scheduler.manual_error)
+        self.assertNotIn('private connection details',(scheduler.directory/'events.jsonl').read_text())
+
     def test_configuration_rejects_unsafe_budgets_and_unknown_keys(self):
         self.assertEqual(ServiceConfig.load().max_concurrent_tenants, 1)
         file = self.root / "service.json"

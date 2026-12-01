@@ -167,7 +167,9 @@ metadata. Public fields exclude prompts, credentials, paths and detailed transpo
 exceptions. Up to 512 stage events are retained per run; `events_compacted` states
 when the limit was reached. Attempt verdicts and final status remain stored.
 
-Active pages poll small status/event requests every 15 seconds while visible,
+Active manual request and run details poll small status/event requests every
+two seconds while visible; overview and other list refreshes retain their
+15-second cadence. Active run pages
 fetch events incrementally and stop on terminal/access-error states. There is no
 invented progress percentage or predicted completion time. Detailed CLI logs,
 tracebacks and raw prompts remain in the restricted artifact directory.

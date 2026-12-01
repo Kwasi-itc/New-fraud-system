@@ -420,18 +420,19 @@ test("manual review queues once and displays its source without changing schedul
   const queued = {id:"99999999-9999-4999-8999-999999999999",status:"queued",requested_by:"fixture-reviewer",created_at:"2026-12-01T10:31:00Z"};
   let accepted = false;
   let posts = 0;
-  await page.route("**/adaptation/run-requests*", async route => {
+  await page.route(/\/adaptation\/run-requests(?:\/[^?]+)?(?:\?.*)?$/, async route => {
     if(route.request().method()==="POST") {
       expect(route.request().postDataJSON()).toEqual({});
       expect(route.request().headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
       posts++;accepted=true;
       return route.fulfill({status:202,json:queued});
     }
+    if(new URL(route.request().url()).pathname.includes("/run-requests/")) return route.fulfill({json:queued});
     return route.fulfill({json:{run_requests:accepted?[queued]:[],pagination:{has_more:false}}});
   });
   await page.goto("/ai-assist");
   await page.getByRole("button",{name:"Run review",exact:true}).click();
-  await expect(page.getByRole("button",{name:"Review already requested"})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Review queued"})).toBeDisabled();
   await expect(page.getByRole("status")).toContainText("Manual review queued");
   await page.getByRole("link",{name:"Run history",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Manual review requests"})).toBeVisible();
@@ -444,8 +445,8 @@ test("manual review queues once and displays its source without changing schedul
 
 test("manual review retries keep the idempotency key after an ambiguous failure", async ({page}) => {
   const keys:string[]=[];
-  await page.route("**/adaptation/run-requests*",async route=>{
-    if(route.request().method()==="GET")return route.fulfill({json:{run_requests:[],pagination:{has_more:false}}});
+  await page.route(/\/adaptation\/run-requests(?:\/[^?]+)?(?:\?.*)?$/,async route=>{
+    if(route.request().method()==="GET")return route.fulfill({json:new URL(route.request().url()).pathname.includes("/run-requests/") ? {id:"99999999-9999-4999-8999-999999999999",status:"queued",requested_by:"fixture-reviewer",created_at:new Date().toISOString()} : {run_requests:[],pagination:{has_more:false}}});
     keys.push(route.request().headers()["idempotency-key"]);
     if(keys.length===1)return route.fulfill({status:503,json:{error:{message:"Temporary request failure"}}});
     return route.fulfill({status:202,json:{id:"99999999-9999-4999-8999-999999999999",status:"queued",requested_by:"fixture-reviewer",created_at:"2026-12-01T10:31:00Z"}});
@@ -463,8 +464,8 @@ test("manual review sends the selected UTC range and retains it on retry", async
   const start = new Date(end.getTime() - 6 * 3600000);
   const commands: unknown[] = [];
   const keys: string[] = [];
-  await page.route("**/adaptation/run-requests*", async route => {
-    if (route.request().method() === "GET") return route.fulfill({ json: { run_requests: [], pagination: { has_more: false } } });
+  await page.route(/\/adaptation\/run-requests(?:\/[^?]+)?(?:\?.*)?$/, async route => {
+    if (route.request().method() === "GET") return route.fulfill({ json: new URL(route.request().url()).pathname.includes("/run-requests/") ? {id:"99999999-9999-4999-8999-999999999999",status:"queued",requested_by:"fixture-reviewer",created_at:new Date().toISOString()} : { run_requests: [], pagination: { has_more: false } } });
     commands.push(route.request().postDataJSON());
     keys.push(route.request().headers()["idempotency-key"]);
     if (commands.length === 1) return route.fulfill({ status: 503, json: { error: { message: "Retry the selected range" } } });
@@ -493,5 +494,47 @@ test("manual review rejects incomplete and oversized ranges before enqueue", asy
   await expect(page.getByText(/^Choose whole UTC hours/)).toContainText("1 to 24 hours");
   await expect(page.getByRole("button", { name: "Run review", exact: true })).toBeDisabled();
   await page.getByRole("combobox", { name: "Review period", exact: true }).selectOption("24");
+  await expect(page.getByRole("button", { name: "Run review", exact: true })).toBeEnabled();
+});
+
+test("manual review shows queued then opens live progress and reports completion", async ({ page }) => {
+  let phase: "queued" | "running" | "completed" = "queued";
+  let submitted = false;
+  const requestId = "99999999-9999-4999-8999-999999999999";
+  const currentRequest = () => ({ id: requestId, status: phase, requested_by: "fixture-reviewer", created_at: new Date().toISOString(), ...(phase === "queued" ? {} : { run_id: run, started_at: new Date().toISOString() }) });
+  await page.route(/\/adaptation\/run-requests(?:\/[^?]+)?(?:\?.*)?$/, async route => {
+    if (route.request().method() === "POST") { submitted = true; return route.fulfill({ status: 202, json: currentRequest() }); }
+    return route.fulfill({ json: new URL(route.request().url()).pathname.includes("/run-requests/") ? currentRequest() : { run_requests: submitted ? [currentRequest()] : [], pagination: { has_more: false } } });
+  });
+  await page.route(`**/adaptation/runs/${run}`, route => route.fulfill({ json: { ...job, status: phase === "completed" ? "completed" : "running", stage: phase === "completed" ? "review.completed" : "codex.request", proposal_count: 0, summary: phase === "completed" ? "No new proposal is recommended: existing rules cover the observed pattern." : undefined } }));
+  await page.goto("/ai-assist");
+  await page.getByRole("button", { name: "Run review", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Review queued", exact: true })).toBeDisabled();
+  await expect(page.getByText(/Waiting to start\. The reviewer is notified now/)).toBeVisible();
+  phase = "running";
+  await expect(page).toHaveURL(`/ai-assist/runs/${run}`);
+  await expect(page.getByRole("button", { name: "Review running", exact: true })).toBeDisabled();
+  await expect(page.getByRole("region", { name: "Review progress" }).getByText("Analysing activity", { exact: true }).first()).toBeVisible();
+  phase = "completed";
+  await expect(page.getByRole("region", { name: "Review progress" }).getByText("Review completed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/No new proposals recommended/)).toBeVisible();
+  await expect(page.getByText("No new proposal is recommended: existing rules cover the observed pattern.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run review", exact: true })).toBeEnabled();
+});
+
+test("manual request failure stays visible and allows a new request", async ({ page }) => {
+  let failed = false;
+  let submitted = false;
+  const currentRequest = () => ({ id: "99999999-9999-4999-8999-999999999999", status: failed ? "failed" : "queued", requested_by: "fixture-reviewer", created_at: new Date().toISOString(), failure_code: failed ? "worker_start_failed" : null });
+  await page.route(/\/adaptation\/run-requests(?:\/[^?]+)?(?:\?.*)?$/, async route => {
+    if (route.request().method() === "POST") { submitted = true; return route.fulfill({ status: 202, json: currentRequest() }); }
+    return route.fulfill({ json: new URL(route.request().url()).pathname.includes("/run-requests/") ? currentRequest() : { run_requests: submitted ? [currentRequest()] : [], pagination: { has_more: false } } });
+  });
+  await page.goto("/ai-assist");
+  await page.getByRole("button", { name: "Run review", exact: true }).click();
+  await expect(page.getByText("Manual review queued", { exact: true })).toBeVisible();
+  failed = true;
+  await expect(page.getByText("Manual review failed", { exact: true })).toBeVisible();
+  await expect(page.getByText(/worker start failed/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Run review", exact: true })).toBeEnabled();
 });

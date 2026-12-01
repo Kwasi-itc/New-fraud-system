@@ -59,7 +59,8 @@ Cadence is deployment configuration in this version. There is no tenant-level
 AI Assist scheduling settings UI/API. All active tenants use the configured worker
 budgets and object-type evidence allowlists. Use one scheduler replica initially.
 Multiple replicas share tenant leases, but concurrency limits are per replica.
-Budget the sum of worker limits plus one discovery and one short-lived manual-dispatch connection per replica and
+Budget the sum of worker limits plus one discovery, one notification-listener and
+one short-lived manual-dispatch connection per replica and
 transient Go helper/model API calls. Discovery uses autocommit reads; no transaction
 or row lock spans a Codex/network call.
 
@@ -77,6 +78,12 @@ worker capacity, and signal a due-work recheck after releasing their lease. See
 [Manual review requests](MANUAL_RUNS.md) for the API, permissions and deployment
 steps. Apply decision migrations through `000030_adaptation_review_range` and the updated
 auth capability seed before deploying the API/service.
+
+The API also sends a PostgreSQL notification after its queue transaction commits.
+The service keeps a dedicated `LISTEN` connection and dispatches ready manual
+work as soon as it wakes and capacity is free. `poll_seconds` remains the fallback
+for missed notifications/offline recovery and a bound on idle shutdown wait;
+it does not postpone a notified request until the next automatic sweep.
 
 ## Run directly
 
@@ -124,6 +131,15 @@ project/network as the APIs.
    `CODEX_API_KEY` in protected `runtime.env`. Persistent named volumes retain
    artifacts/Codex home. UID/GID 65532 needs signer read access and directory
    write access; adjust existing volume ownership through deployment operations.
+   For the local `postgres-dev` project, after building the reviewer image, a
+   dedicated device login can be provisioned without mounting a personal home:
+
+   ```powershell
+   docker run --rm -it --mount type=volume,source=postgres-dev_adaptation_review_codex,target=/data/codex --env CODEX_HOME=/data/codex --entrypoint codex postgres-dev-adaptation-review-service login --device-auth
+   ```
+
+   Complete the displayed sign-in flow in your browser. The persistent volume is
+   the same one mounted by the managed service; login does not start a review.
 4. For an external/production shared database, set `ADAPTATION_DATABASE_URL` to
    that deployment's existing URL. The overlay's fallback selects the local
    `postgres` database. A `DATABASE_URL` entry in `runtime.env` does not override
@@ -227,6 +243,8 @@ final container health/shutdown check with the manual dispatcher enabled.
   code 0 after SIGTERM. Test containers/network were removed.
 - Compose rendering passed with the local `local-idp` and `ai-assist` profiles,
   verifying migration dependencies, private network, volumes and healthcheck.
-- The application stack was not migrated or reconfigured, and continuous model
-  calls for live tenants were not enabled. Dedicated runtime credentials/config,
-  deployment, and a supervised first live sweep remain operator steps above.
+- These initial service checks did not migrate/reconfigure the application stack
+  or enable live tenant calls. The later
+  [local activation and progress checks](MANUAL_RUNS.md#prompt-dispatch-and-progress-verification-2026-12-01)
+  record the actual `localhost:8088` deployment, dedicated login and live worker
+  execution separately.
