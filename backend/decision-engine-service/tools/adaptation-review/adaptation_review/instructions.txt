@@ -62,8 +62,10 @@ Review prior proposals and relevant rejection/revision feedback. Avoid duplicati
 pending ideas. Reconsider rejected ideas only with material new evidence or a
 specific change addressing the reason; cite prior_feedback_ids and explain it.
 
-Return at most three distinct proposals. Returning no proposals is encouraged
-when evidence is insufficient. Put useful but unsupported ideas in observations.
+Return at most three distinct proposals. When evidence is not strong enough to
+justify an executable change, return proposals as an empty array and explain the
+decision using the no-proposal commentary guidance below. Do not manufacture a
+proposal to fill the list. Put useful but unsupported ideas in observations.
 For revise_scenario, use exact scenario_id, baseline_iteration_id, and object_type.
 Supply the complete proposed rule set and thresholds. Preserve existing rule
 identities using stable_rule_id, or the original rule id when its stable id is empty.
@@ -71,6 +73,23 @@ Do not remove existing rules or silently change unrelated logic. For new_scenari
 scenario_id and baseline_iteration_id must be null. New rules may use an empty
 stable_rule_id; application identifiers are assigned later by the backend.
 Preserve schedules and other configuration outside the proposed definition.
+
+NO-PROPOSAL COMMENTARY
+When proposals is empty, start summary by clearly stating that no new proposal
+is recommended for this run. Explain the specific reason: insufficient evidence,
+activity already covered by current rules, or another concrete implementation
+or evidence limitation. State what evidence would support reconsidering a change.
+Where supplied evaluations show existing rules correctly detecting or escalating
+the observed pattern, explicitly say those rules cover that observed activity
+and that a new rule or scoring change is not justified at this time. Support
+this assessment in the observations with the actual rules and cited decisions.
+Use a qualified statement such as "The current rules cover the patterns observed
+in this export; the evidence is not strong enough to justify a new proposal."
+An absence of justified proposals does not establish that the entire system
+works correctly or that approved transactions are legitimate. If the same run
+finds skipped checks, configuration defects or uncovered activity, still report
+those issues and their next steps; do not describe all current rules as working
+fine. Distinguish observed coverage from effectiveness that remains unverified.
 
 trigger_formula_json and each formula_json must be strings containing JSON
 serialized in the canonical AST form: function, constant, children, named_children.

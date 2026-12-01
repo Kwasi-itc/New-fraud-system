@@ -177,9 +177,15 @@ class ReviewTests(unittest.TestCase):
             root, store = Path(directory), FakeStore()
             value = response()
             value["proposals"] = []
-            result = run_review(store, FakeProcesses(root, [json.dumps(value)]), configuration(root))
+            value["summary"] = "No new proposal is recommended: the sampled amount alone is not strong enough evidence for a new rule."
+            processes = FakeProcesses(root, [json.dumps(value)])
+            result = run_review(store, processes, configuration(root))
             self.assertEqual(result["proposals_returned"], 0)
             self.assertEqual(len(store.finished), 1)
+            self.assertEqual(store.finished[0][0]["summary"], value["summary"])
+            report = json.loads(Path(result["files"]["report"]).read_text(encoding="utf-8"))
+            self.assertEqual(report["output"]["summary"], value["summary"])
+            self.assertEqual(len(processes.corrections), 1)
 
     def test_codex_environment_excludes_application_credentials(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"DATABASE_URL": "secret", "PLATFORM_AUTH_SIGNING_KEY_FILE": "secret.pem", "CODEX_API_KEY": "codex-only", "HOME": "personal"}):

@@ -591,7 +591,13 @@ A completed review looks like this, with illustrative IDs:
 
 `proposals_returned` is the number in the model response. `proposals_inserted`
 can be smaller because exact duplicate configurations are suppressed. A
-successful result with zero proposals is valid.
+successful result with zero proposals is valid. In that case the reviewer is
+instructed to explicitly explain in `summary` why no new proposal is recommended,
+what evidence is missing, and which current rules already cover the observed
+activity. This comment is retained in the saved result, readable report and run
+details. The reviewer should recommend keeping current rules where the evidence
+supports that decision, while still reporting skipped checks or configuration
+issues. No proposals does not certify that every current rule works correctly.
 
 An invocation can print one result per processed hour and can finish with
 `{"status":"up_to_date"}` after catching up. That last line does not mean the
