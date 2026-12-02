@@ -1,6 +1,6 @@
 {
   "schedule_interval_minutes": 60,
-  "max_concurrent_tenants": 1,
+  "max_concurrent_tenants": 10,
   "tenant_page_size": 100,
   "poll_seconds": 5,
   "retry_seconds": 60,

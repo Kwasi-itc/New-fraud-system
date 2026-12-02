@@ -13,6 +13,25 @@ from test_review import response, bundle
 
 
 class OutputContractTests(unittest.TestCase):
+    def test_formula_repair_can_preserve_scores_without_fraud_labels(self):
+        value,evidence=response(),bundle()
+        proposal=value['proposals'][0]
+        proposal.update(kind='revise_scenario',scenario_id='scenario',baseline_iteration_id='iteration')
+        definition=proposal['definition']
+        old_formula={'function':'gt','children':[{'function':'field_ref','named_children':{'field':{'constant':'amount'}}},{'constant':1000}]}
+        corrected=deepcopy(old_formula);corrected['children'][1]['constant']=10000
+        evidence['active_scenarios']=[{'id':'scenario','live_iteration_id':'iteration','trigger_object_type':'transactions',**{key:definition[key] for key in ('score_review_threshold','score_block_and_review_threshold','score_decline_threshold')}}]
+        evidence['active_rules']=[{'id':'rule','iteration_id':'iteration','stable_rule_id':'rule','score_modifier':25,'formula':old_formula}]
+        rule=definition['rules'][0]
+        rule.update(stable_rule_id='rule',formula_json=json.dumps(corrected))
+        rule['score_justification'].update(calibration_status='aligned_with_existing_scale',reference_rule_ids=['rule'],rationale='Retain the existing 25 points while correcting the formula; outcome effects require testing.')
+        definition['scoring_calibration'].update(status='unchanged_existing',reference_scenario_ids=['scenario'])
+        self.assertFalse(evidence.get('investigator_reviews'))
+        converted=candidates(value,evidence)
+        self.assertEqual(converted[0]['rules'][0]['score_modifier'],25)
+        self.assertEqual(converted[0]['score_review_threshold'],25)
+        self.assertEqual(converted[0]['rules'][0]['formula'],corrected)
+
     def test_structured_observation_and_computed_scoring(self):
         analyses = []
         self.assertEqual(len(candidates(response(), bundle(), analyses)), 1)

@@ -63,7 +63,9 @@ class ServiceTests(unittest.TestCase):
     def test_configuration_rejects_unsafe_budgets_and_unknown_keys(self):
         self.assertEqual(ServiceConfig.load().max_concurrent_tenants, 1)
         file = self.root / "service.json"
-        for value in ({"max_concurrent_tenants": 0}, {"max_concurrent_tenants": 9}, {"tenant_page_size": True},
+        file.write_text(json.dumps({"max_concurrent_tenants":10}),encoding='utf-8')
+        self.assertEqual(ServiceConfig.load(file).max_concurrent_tenants,10)
+        for value in ({"max_concurrent_tenants": 0}, {"max_concurrent_tenants": 11}, {"tenant_page_size": True},
                       {"poll_seconds": 99}, {"tenant_timeout_seconds": -1}, {"unknown": 1}, []):
             file.write_text(json.dumps(value), encoding="utf-8")
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -109,6 +111,38 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(status["status"], "degraded")
         self.assertFalse(healthy(scheduler.config))
         self.assertNotIn("secret database password", (scheduler.directory / "events.jsonl").read_text())
+
+    def test_ten_slots_are_shared_by_scheduled_and_manual_jobs(self):
+        from concurrent.futures import ThreadPoolExecutor
+        scheduler=self.scheduler(max_concurrent_tenants=10)
+        full,release=threading.Event(),threading.Event()
+        lock=threading.Lock()
+        counts={'active':0,'peak':0}
+        def worker(tenant,request_id=None):
+            with lock:
+                counts['active']+=1
+                counts['peak']=max(counts['peak'],counts['active'])
+                if counts['active']==10:full.set()
+            try:
+                if not release.wait(5):raise RuntimeError('test dispatch release timed out')
+                return {'tenant_id':tenant,'status':'succeeded','exit_code':0}
+            finally:
+                with lock:counts['active']-=1
+        with patch.dict(os.environ,{'DATABASE_URL':'fixture'}),patch('adaptation_review.service.reserve_request',return_value={'tenant_id':'manual-tenant','request_id':'manual-request'}),patch.object(scheduler,'_run_tenant',side_effect=worker),ThreadPoolExecutor(max_workers=11) as pool:
+            pending=[pool.submit(scheduler.run_tenant,'scheduled-'+str(index)) for index in range(9)]
+            pending.append(pool.submit(scheduler.dispatch_manual))
+            try:
+                self.assertTrue(full.wait(3),'ten review slots were not occupied')
+                extra=pool.submit(scheduler.run_tenant,'overflow')
+                deadline=time.monotonic()+2
+                while not scheduler.capacity.waiters and time.monotonic()<deadline:time.sleep(.01)
+                self.assertEqual(scheduler.capacity.active,10)
+                self.assertFalse(extra.done())
+            finally:release.set()
+            results=[future.result(timeout=3) for future in pending]+[extra.result(timeout=3)]
+        self.assertTrue(all(row['status']=='succeeded' for row in results))
+        self.assertEqual(counts['peak'],10)
+        self.assertEqual(scheduler.capacity.active,0)
 
     def test_database_failure_stays_degraded_between_retries(self):
         scheduler = self.scheduler()

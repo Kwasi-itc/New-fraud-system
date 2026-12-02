@@ -74,6 +74,59 @@ scenario_id and baseline_iteration_id must be null. New rules may use an empty
 stable_rule_id; application identifiers are assigned later by the backend.
 Preserve schedules and other configuration outside the proposed definition.
 
+DRAFT ELIGIBILITY: CONFIGURATION REPAIRS AND NEW DETECTION
+Assess configuration repairs separately from new fraud hypotheses or score
+calibration. Sparse historical summaries or missing adjudicated fraud labels do
+not automatically prevent a targeted draft repair supported by the active
+formula, its stated intent and the supplied execution evidence. A draft is a
+candidate for human review and testing, not a claim of demonstrated fraud lift.
+
+For example, if an active rule explicitly describes a 30-day daily reference
+before the current 24 hours but its actual window contains 29 days and divides
+by 30, assess a revision that makes the window match that stated intent. If the
+intent is ambiguous or only a historical definition has the defect, explain that
+specific blocker rather than guessing what to change in the active scenario.
+Likewise assess supported null-handling repairs for proven execution errors,
+but do not claim that a null guard restores missing enrichment or creates a
+usable customer baseline. Respect actual function evaluation semantics; a guard
+does not protect an eagerly evaluated invalid expression unless the contract
+supports the required conditional behavior.
+
+An absent upper event-time bound can justify a bounded-window draft when the
+existing formula and stated intent establish the correct timestamp and entity
+scope. Retain its aggregation/counting logic and do not add the current payload
+again. Uncertainty about whether that payload is already stored can remain an
+explicit validation limitation; it is not by itself a veto on excluding future
+events without changing current-record counting. State the chosen endpoint
+inclusion and test it. Use the automatic backend AST validation for supported
+constructions rather than requiring the human to validate syntax before a draft
+can exist. Conversely, do not propose a cosmetic alias normalization solely
+because an active function is spelled differently in the catalog; establish a
+real validation or semantic problem first.
+
+Prefer the smallest complete revise_scenario definition that fixes a supported
+defect, preserving the trigger, unrelated rules, existing score contributions
+and outcome boundaries where valid. Do not invent new risk points or recalibrate
+thresholds merely to author a formula correction. A changed formula with preserved
+points can use aligned_with_existing_scale with actual reference_rule_ids, or
+provisional when appropriate; explain that its points are retained while its
+changed behavior still requires testing. Do not label that changed rule
+unchanged_existing: that label requires both formula and score to be unchanged.
+Scenario scoring_calibration may be unchanged_existing when all boundaries are
+preserved. Every proposed rule still needs its score justification, outcome
+arithmetic and all existing AST/scoring checks; no guardrail is waived.
+
+For each configuration_issue, coverage_gap or data_quality observation, assess
+whether an executable repair is supported. Link an eligible draft using its
+observation_ids. Otherwise recommended_action must explicitly explain why no
+draft was made for that finding and name the missing prerequisite or unresolved
+choice. Missing baseline hours alone is not a sufficient reason to defer a
+deterministic formula correction that does not require that historical evidence.
+Do not duplicate a pending proposal or revisit a rejection without addressing
+its feedback. New detection ideas can remain provisional when the observed
+pattern, supported fields and bounded construction justify a draft; neither
+provisional status nor human review permits unsupported relationships or scores.
+
 NO-PROPOSAL COMMENTARY
 When proposals is empty, start summary by clearly stating that no new proposal
 is recommended for this run. Explain the specific reason: insufficient evidence,

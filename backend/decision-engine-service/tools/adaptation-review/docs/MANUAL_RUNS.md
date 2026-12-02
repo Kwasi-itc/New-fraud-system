@@ -252,3 +252,29 @@ docker compose --env-file .local/postgres-dev/compose.env -p postgres-dev -f doc
 The backend local images used the verified Go dependency cache after network
 downloads failed during the regular build. Repository Dockerfiles are unchanged.
 Publishing still requires the ordinary human scenario workflow.
+
+## Concurrency and proposal eligibility update (2026-12-02)
+
+- The scheduler accepts 1–10 concurrent tenant review processes per instance.
+  The example and local service configuration explicitly select 10; the fallback
+  without configuration remains one. Same-tenant leases and the shared FIFO
+  capacity gate are unchanged.
+- All 95 worker checks passed in the rebuilt Linux image with disposable
+  PostgreSQL and no skips. A mixed scheduled/manual test filled all ten slots
+  and verified that an eleventh job waited. A scoring-contract test accepted a
+  formula correction with its existing points/boundaries and without fraud
+  labels. Existing scoring/evidence checks were retained.
+- The healthy local reviewer reported configured concurrency 10 and four active
+  tenant reviews after activation. The frontend remained reachable at
+  `http://localhost:8088`. Four active tenants do not demonstrate ten simultaneous
+  production model calls or guarantee throughput at that level.
+- Inspection of three saved completed runs found zero model-authored proposals
+  on every attempt. Their transaction/evaluation examples were absent. One run
+  raised time-window and function-alias configuration findings, then deferred
+  drafting. Observation-citation validation errors occurred in early attempts;
+  no proposed AST was discarded in those inspected runs because none was offered.
+- The updated instructions distinguish supported configuration repairs from
+  fraud calibration, preserve existing scores where valid, and require a
+  specific deferral explanation for each unrepaired configuration/coverage/data
+  finding. An uncertain alias or genuinely unknown business intent can still
+  justify deferral. A new proposal is not forced merely to populate the list.

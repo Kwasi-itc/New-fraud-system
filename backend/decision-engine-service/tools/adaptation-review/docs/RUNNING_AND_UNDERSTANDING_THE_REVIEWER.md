@@ -599,6 +599,25 @@ details. The reviewer should recommend keeping current rules where the evidence
 supports that decision, while still reporting skipped checks or configuration
 issues. No proposals does not certify that every current rule works correctly.
 
+Configuration findings and draft proposals are different outputs. A finding can
+identify a missing time bound, ambiguous function alias or failed enrichment
+without establishing the exact executable correction. Check the saved attempt
+responses to distinguish "Codex generated zero proposals" from "a generated
+proposal failed validation."
+
+The reviewer instructions assess targeted configuration repairs separately from
+new fraud patterns or score calibration. Sparse history is not a blanket veto on
+a deterministic formula correction supported by an active definition and its
+stated intent. Such a revision should preserve unrelated rules, weights and
+thresholds, cite the baseline and describe the testing still required. A changed
+formula with retained points may use `aligned_with_existing_scale` and actual
+rule references; it cannot claim `unchanged_existing` for that rule. All evidence,
+AST and scoring checks remain enforced. If a finding still has no draft, its
+recommended action must explain the specific missing prerequisite or unresolved
+choice, rather than merely citing missing history. Zero proposals remains valid
+when there is no justified executable change. Existing reports are immutable;
+these instructions take effect on subsequent reviews.
+
 An invocation can print one result per processed hour and can finish with
 `{"status":"up_to_date"}` after catching up. That last line does not mean the
 earlier hours were skipped. Inspect the invocation's `result.json` for its run list.

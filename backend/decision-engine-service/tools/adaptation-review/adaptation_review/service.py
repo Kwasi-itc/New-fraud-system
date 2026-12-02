@@ -49,7 +49,7 @@ class ServiceConfig:
         if not isinstance(value, dict) or set(value) - {field.name for field in fields(cls)}:
             raise ValueError("unknown or invalid service settings")
         result = cls(**value)
-        limits = {"schedule_interval_minutes": (1, 1440), "max_concurrent_tenants": (1, 8),
+        limits = {"schedule_interval_minutes": (1, 1440), "max_concurrent_tenants": (1, 10),
                   "tenant_page_size": (1, 1000), "poll_seconds": (1, 30), "retry_seconds": (5, 3600),
                   "tenant_timeout_seconds": (1, 86400), "shutdown_grace_seconds": (1, 300)}
         for name, (minimum, maximum) in limits.items():

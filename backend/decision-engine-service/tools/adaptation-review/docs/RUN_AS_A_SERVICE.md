@@ -16,7 +16,7 @@ to `service.local.json` for scheduler settings:
 ```json
 {
   "schedule_interval_minutes": 60,
-  "max_concurrent_tenants": 1,
+  "max_concurrent_tenants": 10,
   "tenant_page_size": 100,
   "poll_seconds": 5,
   "retry_seconds": 60,
@@ -28,7 +28,7 @@ to `service.local.json` for scheduler settings:
 | Setting | Behavior |
 | --- | --- |
 | `schedule_interval_minutes` | Discovery cadence, 1–1440 minutes; default hourly. Data windows remain 60 minutes. Shorter discovery intervals can retry sooner without repeating completed windows. |
-| `max_concurrent_tenants` | 1–8 worker processes per service instance. Start at one and size against the shared database and Codex budget. |
+| `max_concurrent_tenants` | 1–10 worker processes per service instance. The example explicitly configures 10; omission falls back to 1. Size against the shared database and Codex budget. |
 | `tenant_page_size` | 1–1000 IDs per keyset page. Memory retains one page plus the bounded active jobs. |
 | `poll_seconds` | 1–30 seconds between heartbeat/status checks, independent of discovery cadence. |
 | `retry_seconds` | 5–3600 seconds before retrying a failed discovery sweep, such as database unavailability. Individual tenant failures retry on the next scheduled sweep. |
@@ -69,6 +69,16 @@ is approximately `due tenants × average invocation seconds ÷ concurrency`, plu
 discovery/dispatch overhead. If that exceeds the schedule interval, work queues
 behind checkpoints and later sweeps catch up. The default concurrency of one is
 a starting resource limit, not a guarantee that every deployment finishes hourly.
+
+The local setup was increased to `max_concurrent_tenants: 10` on 2026-12-02 and
+the example configuration now opts into 10. The process still defaults to one
+when no concurrency setting is provided. Ten is a per-instance upper bound
+shared by scheduled and manual work, not a prediction of CPU capacity or Codex
+rate-limit headroom. A tenant lease still permits only one review per tenant;
+four eligible tenants can occupy at most four tenant review slots at once.
+At ten slots the reviewer's connection budget is up to 13, plus API/helper usage.
+PostgreSQL reported a limit of 100 and 11 open connections before activation;
+this was a local readiness check, not a production-load benchmark.
 
 ## Manual requests
 
