@@ -18,6 +18,21 @@ const runProjection = `jsonb_build_object('id',x.id,'created_at',x.created_at,'u
 const requestProjection = `jsonb_build_object('id',x.id,'status',x.status,'requested_by',x.requested_by,'created_at',x.created_at,'started_at',x.started_at,'finished_at',x.finished_at,'run_id',x.run_id,'failure_code',x.failure_code,'window_start',x.window_start,'window_end',x.window_end)`
 const proposalProjection = `jsonb_build_object('id',x.id,'run_id',x.run_id,'created_at',x.created_at,'status',x.status,'title',x.title,'kind',x.kind,'object_type',x.object_type,'scenario_id',x.scenario_id,'baseline_iteration_id',x.baseline_iteration_id,'review_version',x.review_version)`
 
+// Navigation uses identifiers from the authoritative snapshot. Rules need the
+// owning scenario for the existing editor route; resolve that relationship by
+// its exact, tenant-scoped iteration key in the same read, without fetching
+// transaction payloads or issuing a query for each evidence row.
+const evidenceSourceProjection = `jsonb_strip_nulls(jsonb_build_object(
+ 'name',e.record#>>'{details,name}',
+ 'decision_id',e.record->>'decision_id',
+ 'scenario_id',coalesce(e.record#>>'{evaluation,scenario_id}',e.record#>>'{details,scenario_id}',CASE WHEN e.record->>'source_type'='scenario' THEN e.record#>>'{details,id}' END,i.scenario_id::text),
+ 'iteration_id',coalesce(e.record#>>'{evaluation,scenario_iteration_id}',e.record#>>'{details,iteration_id}',CASE WHEN e.record->>'source_type'='scenario' THEN e.record#>>'{details,live_iteration_id}' WHEN e.record->>'source_type'='historical_iteration' THEN e.record#>>'{details,id}' END),
+ 'rule_id',CASE WHEN e.record->>'source_type' IN ('rule','historical_rule') THEN e.record#>>'{details,id}' END))`
+const evidenceSourceJoin = ` LEFT JOIN core.scenario_iterations i ON i.tenant_id=e.tenant_id AND i.id=CASE WHEN e.record->>'source_type' IN ('rule','historical_rule') AND (e.record#>>'{details,iteration_id}') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN (e.record#>>'{details,iteration_id}')::uuid END `
+
+// Keep this expression aligned with the confidence-order indexes and cursor rank.
+const observationConfidenceRank = `(CASE x.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END)`
+
 func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filter) (a.Page, error) {
 	out := a.Page{Items: []json.RawMessage{}}
 	args := []any{tenant}
@@ -100,7 +115,14 @@ func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filte
 	case "feedback":
 		add("x.proposal_id=$%d::uuid", f.ProposalID)
 	}
-	if f.Cursor != nil {
+	confidenceOrder := obs && f.Values.Get("order") == "confidence_desc"
+	if f.Cursor != nil && confidenceOrder {
+		if f.Cursor.ConfidenceRank == nil {
+			return out, a.Invalid("Invalid observation confidence cursor.")
+		}
+		args = append(args, *f.Cursor.ConfidenceRank, f.Cursor.At, f.Cursor.ID, f.Cursor.Observation)
+		where = append(where, fmt.Sprintf("("+observationConfidenceRank+",x.created_at,x.run_id,x.observation_id)<($%d,$%d,$%d::uuid,$%d)", len(args)-3, len(args)-2, len(args)-1, len(args)))
+	} else if f.Cursor != nil {
 		args = append(args, f.Cursor.At, f.Cursor.ID)
 		if obs {
 			args = append(args, f.Cursor.Observation)
@@ -113,6 +135,9 @@ func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filte
 	order := "x.created_at DESC," + key + " DESC"
 	if obs {
 		order += ",x.observation_id DESC"
+	}
+	if confidenceOrder {
+		order = observationConfidenceRank + " DESC," + order
 	}
 	rows, err := r.q.Query(ctx, "SELECT "+projection+" FROM "+table+" x WHERE "+strings.Join(where, " AND ")+" ORDER BY "+order+fmt.Sprintf(" LIMIT $%d", len(args)), args...)
 	if err != nil {
@@ -137,6 +162,7 @@ func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filte
 			RunID       string    `json:"run_id"`
 			Observation string    `json:"observation_id"`
 			At          time.Time `json:"created_at"`
+			Confidence  string    `json:"confidence"`
 		}
 		if err = json.Unmarshal(out.Items[len(out.Items)-1], &item); err != nil {
 			return out, err
@@ -144,7 +170,12 @@ func (r AdaptationRepository) List(ctx context.Context, tenant string, f a.Filte
 		if obs {
 			item.ID = item.RunID
 		}
-		out.Pagination.NextCursor = a.EncodeCursor(a.Cursor{At: item.At, ID: item.ID, Observation: item.Observation, Scope: a.Scope(tenant, f.Kind, f.Values)})
+		cursor := a.Cursor{At: item.At, ID: item.ID, Observation: item.Observation, Scope: a.Scope(tenant, f.Kind, f.Values)}
+		if confidenceOrder {
+			rank := a.ConfidenceRank(item.Confidence)
+			cursor.ConfidenceRank = &rank
+		}
+		out.Pagination.NextCursor = a.EncodeCursor(cursor)
 	}
 	return out, nil
 }
@@ -185,10 +216,10 @@ func (r AdaptationRepository) Detail(ctx context.Context, tenant string, f a.Fil
 		stmt = `SELECT content||jsonb_build_object('run_id',run_id,'created_at',created_at,'related_proposals',coalesce((SELECT jsonb_agg(jsonb_build_object('proposal_id',p.proposal_id,'duplicate',p.duplicate)) FROM core.adaptation_run_proposals p WHERE p.tenant_id=x.tenant_id AND p.run_id=x.run_id AND p.observation_ids ? x.observation_id),'[]')) FROM core.adaptation_observations x WHERE tenant_id=$1 AND run_id=$2::uuid AND observation_id=$3`
 	case "evidence":
 		args = append(args, f.RunID, f.ObservationID)
-		stmt = `SELECT coalesce(jsonb_agg(jsonb_build_object('evidence_id',evidence_id,'explanation',explanation,'source_type',record->'source_type','transaction_id',record->'transaction_id','object_type',record->'object_type') ORDER BY evidence_id),'[]') FROM core.adaptation_observation_evidence WHERE tenant_id=$1 AND run_id=$2::uuid AND observation_id=$3`
+		stmt = `SELECT coalesce(jsonb_agg(jsonb_build_object('evidence_id',e.evidence_id,'explanation',e.explanation,'source_type',e.record->'source_type','transaction_id',e.record->'transaction_id','object_type',e.record->'object_type','source',` + evidenceSourceProjection + `) ORDER BY e.evidence_id),'[]') FROM core.adaptation_observation_evidence e ` + evidenceSourceJoin + ` WHERE e.tenant_id=$1 AND e.run_id=$2::uuid AND e.observation_id=$3`
 	case "evidence_record":
 		args = append(args, f.RunID, f.ObservationID, f.EvidenceID)
-		stmt = `SELECT jsonb_build_object('evidence_id',evidence_id,'explanation',explanation,'record',record) FROM core.adaptation_observation_evidence WHERE tenant_id=$1 AND run_id=$2::uuid AND observation_id=$3 AND evidence_id=$4`
+		stmt = `SELECT jsonb_build_object('evidence_id',e.evidence_id,'explanation',e.explanation,'source',` + evidenceSourceProjection + `,'record',e.record) FROM core.adaptation_observation_evidence e ` + evidenceSourceJoin + ` WHERE e.tenant_id=$1 AND e.run_id=$2::uuid AND e.observation_id=$3 AND e.evidence_id=$4`
 	case "proposal":
 		args = append(args, f.ProposalID)
 		stmt = `SELECT ` + proposalProjection + `||jsonb_build_object('revision',p.revision,'content',p.content,'validation',p.validation,'baseline',(SELECT jsonb_build_object('scenario',(SELECT v FROM jsonb_array_elements(coalesce(r.evidence->'active_scenarios','[]')) v WHERE v->>'id'=x.scenario_id::text LIMIT 1),'rules',coalesce((SELECT jsonb_agg(v) FROM jsonb_array_elements(coalesce(r.evidence->'active_rules','[]')) v WHERE v->>'iteration_id'=x.baseline_iteration_id::text),'[]')) FROM core.adaptation_runs r WHERE r.tenant_id=x.tenant_id AND r.id=x.run_id),'draft',(SELECT jsonb_build_object('scenario_id',scenario_id,'iteration_id',iteration_id,'status',coalesce((SELECT i.status::text FROM core.scenario_iterations i WHERE i.tenant_id=d.tenant_id AND i.id=d.iteration_id),'unavailable'),'available',EXISTS(SELECT 1 FROM core.scenario_iterations i WHERE i.tenant_id=d.tenant_id AND i.id=d.iteration_id),'editor_path','/detection/'||scenario_id::text||'/edit?iterationId='||iteration_id::text) FROM core.adaptation_draft_materializations d WHERE d.tenant_id=x.tenant_id AND d.proposal_id=x.id AND d.revision=p.revision),'lineage',coalesce((SELECT jsonb_agg(to_jsonb(l)-'tenant_id') FROM core.adaptation_proposal_lineage l WHERE l.tenant_id=x.tenant_id AND (l.proposal_id=x.id OR l.parent_proposal_id=x.id)),'[]'),'baseline_current',x.scenario_id IS NULL OR EXISTS(SELECT 1 FROM core.scenarios s WHERE s.tenant_id=x.tenant_id AND s.id=x.scenario_id AND s.live_iteration_id=x.baseline_iteration_id)) FROM core.adaptation_proposals x JOIN LATERAL(SELECT * FROM core.adaptation_proposal_revisions WHERE tenant_id=x.tenant_id AND proposal_id=x.id ORDER BY revision DESC LIMIT 1)p ON true WHERE x.tenant_id=$1 AND x.id=$2::uuid`

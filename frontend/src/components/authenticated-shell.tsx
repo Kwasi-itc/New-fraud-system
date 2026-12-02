@@ -12,7 +12,7 @@ import {
   List,
   Route,
   Scale,
-  Sparkles,
+  Bot,
   // ScanSearch,
   UserCircle2,
 } from "lucide-react";
@@ -233,7 +233,7 @@ export function AuthenticatedShell({ children, capabilities = [] }: Authenticate
                 <Suspense fallback={null}>
                   <DetectionNavigation collapsed={collapsed} />
                 </Suspense>
-                {capabilities.includes("adaptation:read") ? <NavLink href="/ai-assist" label="AI Assist" icon={Sparkles} collapsed={collapsed} /> : null}
+                {capabilities.includes("adaptation:read") ? <NavLink href="/ai-assist" label="AI Assist" icon={Bot} collapsed={collapsed} /> : null}
                 {/* {workspaceLinks.map((link) => (
                   <NavLink key={link.href} collapsed={collapsed} {...link} />
                 ))} */}

@@ -70,6 +70,8 @@ enabled.
 
 ## Addresses
 
+For invitation email capture in local or EC2 gateway deployments, see [Mailpit setup](MAILPIT.md). The opt-in capture overlay provides the `mailpit:1025` service, enables invitation delivery, and exposes a password-protected inbox without configuring real email delivery.
+
 | Purpose | Default address |
 | --- | --- |
 | Frontend | http://localhost:8088 |

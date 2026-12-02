@@ -12,7 +12,7 @@ import {
   Info,
   MoreHorizontal,
   Save,
-  Sparkles,
+  Bot,
   Trash2,
 } from "lucide-react";
 
@@ -334,7 +334,7 @@ function RuleEditorContent({
                       : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                   )}
                 >
-                  <Sparkles className="size-4" />
+                  <Bot className="size-4" />
                   Rule Assistant
                 </Button>
               ) : null}

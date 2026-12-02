@@ -22,11 +22,26 @@ type Filter struct {
 	Cursor                                             *Cursor
 }
 type Cursor struct {
-	At          time.Time `json:"at"`
-	ID          string    `json:"id"`
-	Observation string    `json:"observation,omitempty"`
-	Scope       string    `json:"scope"`
+	At             time.Time `json:"at"`
+	ID             string    `json:"id"`
+	Observation    string    `json:"observation,omitempty"`
+	Scope          string    `json:"scope"`
+	ConfidenceRank *int      `json:"confidence_rank,omitempty"`
 }
+
+func ConfidenceRank(confidence string) int {
+	switch confidence {
+	case "high":
+		return 3
+	case "medium":
+		return 2
+	case "low":
+		return 1
+	default:
+		return 0
+	}
+}
+
 type Page struct {
 	Items      []json.RawMessage `json:"items"`
 	Pagination Pagination        `json:"pagination"`
@@ -56,6 +71,9 @@ func Scope(tenant, kind string, v url.Values) string {
 }
 func ParseFilter(tenant, kind string, v url.Values) (Filter, error) {
 	f := Filter{Kind: kind, Values: v, Limit: 25}
+	if kind == "observations" && v.Get("order") != "" && v.Get("order") != "confidence_desc" {
+		return f, Invalid("Invalid observation order.")
+	}
 	if (v.Get("entity_id") == "") != (v.Get("entity_type") == "") {
 		return f, Invalid("Entity type and ID must be provided together.")
 	}
@@ -101,6 +119,10 @@ func ParseFilter(tenant, kind string, v url.Values) (Filter, error) {
 		}
 		if _, e := uuid.Parse(c.ID); e != nil {
 			return f, Invalid("Invalid cursor identity.")
+		}
+		if kind == "observations" && v.Get("order") == "confidence_desc" &&
+			(c.ConfidenceRank == nil || *c.ConfidenceRank < 0 || *c.ConfidenceRank > 3 || c.Observation == "") {
+			return f, Invalid("Invalid observation confidence cursor.")
 		}
 		f.Cursor = &c
 	}

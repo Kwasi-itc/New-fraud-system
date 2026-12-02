@@ -2,149 +2,59 @@
 import {
   type AssistProposal,
   type AssistRun,
-  type AssistSummary,
   type Observation,
 } from "@/lib/adaptation-api";
-import { ArrowRight } from "lucide-react";
-import Link from "next/link";
+import { RefreshCw } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
-  actionClass,
   Badge,
-  Card,
   date,
   Empty,
   ErrorState,
   Filters,
-  label,
   Loading,
-  Notice,
+  NavigationRow,
   ObservationRows,
   Pages,
   ProposalRows,
-  root,
+  RowTitle,
+  runPath,
   useFilters,
   useRead,
   type Pagination,
 } from "./shared";
 
-export function Overview() {
-  const summary = useRead<AssistSummary>("summary", undefined, true, true);
-  const observations = useRead<{ observations: Observation[] }>(
-    "observations",
-    new URLSearchParams({ limit: "5" }),
-  );
-  const proposals = useRead<{ proposals: AssistProposal[] }>(
-    "proposals",
-    new URLSearchParams({ limit: "5", status: "pending" }),
-  );
-  if (summary.isPending) return <Loading />;
-  if (summary.error)
-    return (
-      <ErrorState error={summary.error} retry={() => void summary.refetch()} />
-    );
-  const s = summary.data!;
-  return (
-    <div className="space-y-[22px]">
-      {s.unprojected_runs > 0 ? (
-        <Notice>
-          {s.unprojected_runs} completed runs await projection backfill. Finding
-          counts may be incomplete.
-        </Notice>
-      ) : null}
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[
-          ["Pending proposals", s.pending_proposals],
-          ["Findings in selected period", s.observation_count],
-          [
-            "Latest completed hour",
-            s.latest_completed
-              ? `${date(s.latest_completed.window_start)} – ${date(s.latest_completed.window_end)}`
-              : "No completed review",
-          ],
-        ].map(([name, value]) => (
-          <div
-            key={String(name)}
-            className="rounded-[14px] border border-slate-200 bg-white p-6"
-          >
-            <p className="text-xs text-slate-500">{name}</p>
-            <p className="mt-3 text-xl font-semibold tracking-tight">{value}</p>
-          </div>
-        ))}
-      </div>
-      <p className="text-xs text-slate-500">
-        Finding period: {date(s.from)} – {date(s.to)}. Pending proposals
-        includes all pending proposals.
-      </p>
-      {s.latest_run ? (
-        <Card
-          title="Latest review"
-          subtitle={`${date(s.latest_run.window_start)} – ${date(s.latest_run.window_end)}`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2"><Badge value={s.latest_run.trigger_source ?? "source_not_recorded"} /><Badge value={s.latest_run.status} /></div>
-            <Link
-              className={actionClass}
-              href={`${root}/runs/${s.latest_run.id}`}
-            >
-              View run <ArrowRight className="size-4" />
-            </Link>
-          </div>
-          {s.latest_run.stage ? (
-            <p className="mt-3 text-sm text-slate-500">
-              {label(s.latest_run.stage)} · Last update{" "}
-              {date(s.latest_run.stage_updated_at)}
-            </p>
-          ) : null}
-        </Card>
-      ) : (
-        <Notice>
-          No review jobs have run yet. Configure the hourly worker before
-          results can appear here.
-        </Notice>
-      )}
-      <Card
-        title="Recent observations"
-        subtitle="Findings and the evidence behind them"
-      >
-        {observations.error ? (
-          <ErrorState
-            error={observations.error}
-            retry={() => void observations.refetch()}
-          />
-        ) : (
-          <ObservationRows items={observations.data?.observations ?? []} />
-        )}
-        <Link className={`${actionClass} mt-4`} href={`${root}/observations`}>
-          All observations
-        </Link>
-      </Card>
-      <Card title="Awaiting your review">
-        {proposals.error ? (
-          <ErrorState
-            error={proposals.error}
-            retry={() => void proposals.refetch()}
-          />
-        ) : (
-          <ProposalRows items={proposals.data?.proposals ?? []} />
-        )}
-        <Link
-          className={`${actionClass} mt-4`}
-          href={`${root}/proposals?status=pending`}
-        >
-          Review proposals
-        </Link>
-      </Card>
-    </div>
-  );
+function utcDay(value: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(value));
+}
+function utcTime(value: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "UTC",
+  }).format(new Date(value));
 }
 
 export function ListPage({
   kind,
+  runId,
 }: {
   kind: "runs" | "proposals" | "observations";
+  runId?: string;
 }) {
-  const { search } = useFilters();
+  const router = useRouter();
+  const { search, set } = useFilters();
   const params = new URLSearchParams(search.toString());
+  params.delete("evidence");
+  params.set("limit", "25");
+  if (runId) params.set("run_id", runId);
+  if (kind === "observations") params.set("order", "confidence_desc");
   const query = useRead<{
     runs?: AssistRun[];
     proposals?: AssistProposal[];
@@ -152,48 +62,118 @@ export function ListPage({
     pagination: Pagination;
   }>(kind, params, true, kind === "runs");
   return (
-    <Card
-      title={kind === "runs" ? "Run history" : label(kind)}
-      subtitle="Select an item to inspect its saved details"
+    <section
+      className="ai-frame"
+      aria-label={
+        kind === "runs" ? "Review run history" : `Selected run ${kind}`
+      }
     >
-      <Filters kind={kind} />
+      <div className="ai-toolbar">
+        <Filters kind={kind} />
+        <button
+          type="button"
+          className="ai-button"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          <RefreshCw className="size-4" />
+          Refresh
+        </button>
+      </div>
       {query.isPending ? (
-        <Loading />
+        <div className="ai-panel-body">
+          <Loading />
+        </div>
       ) : query.error ? (
-        <ErrorState error={query.error} retry={() => void query.refetch()} />
+        <div className="ai-panel-body">
+          <ErrorState error={query.error} retry={() => void query.refetch()} />
+          {search.has("cursor") ? <button type="button" className="ai-button mt-3" onClick={() => set("cursor", "")}>Start from first page</button> : null}
+        </div>
       ) : (
         <>
           {kind === "observations" ? (
             <ObservationRows items={query.data.observations ?? []} />
           ) : kind === "proposals" ? (
-            <ProposalRows items={query.data.proposals ?? []} />
+            <ProposalRows items={query.data.proposals ?? []} runId={runId} />
           ) : query.data.runs?.length ? (
-            <div className="divide-y divide-slate-100">
-              {query.data.runs.map((r) => (
-                <Link
-                  key={r.id}
-                  href={`${root}/runs/${r.id}`}
-                  className="flex flex-wrap justify-between gap-3 rounded-lg px-2 py-4 hover:bg-slate-50"
-                >
-                  <div>
-                    <p className="font-semibold">
-                      {date(r.window_start)} – {date(r.window_end)}
-                    </p>
-                    <p className="mt-2 text-xs text-slate-500">
-                      {r.observation_count} findings · {r.proposal_count}{" "}
-                      proposed changes · {date(r.created_at)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2"><Badge value={r.trigger_source ?? "source_not_recorded"} /><Badge value={r.status} /></div>
-                </Link>
-              ))}
-            </div>
+            <table className="ai-table" aria-label="AI Assist run history">
+              <thead>
+                <tr>
+                  <th>Run</th>
+                  <th>Review window</th>
+                  <th>Source</th>
+                  <th>Status</th>
+                  <th className="ai-num">Observations</th>
+                  <th className="ai-num">Proposals</th>
+                </tr>
+              </thead>
+              <tbody>
+                {query.data.runs.map((r) => {
+                  const open = () => router.push(runPath(r.id));
+                  return (
+                    <NavigationRow key={r.id} onOpen={open}>
+                      <td>
+                        <RowTitle
+                          onOpen={open}
+                          name={`Open review run ${date(r.window_start)}`}
+                        >
+                          {utcDay(r.window_start)}
+                        </RowTitle>
+                        <span className="ai-cell-sub">
+                          Created {date(r.created_at)}
+                        </span>
+                        <span className="ai-cell-sub ai-mono">
+                          {r.id.slice(0, 8)}
+                        </span>
+                      </td>
+                      <td data-label="Review window">
+                        <span className="ai-range">
+                          {utcTime(r.window_start)} – {utcTime(r.window_end)}
+                        </span>
+                        <span className="ai-cell-sub">
+                          {utcDay(r.window_start)}
+                          {utcDay(r.window_start) !== utcDay(r.window_end)
+                            ? ` – ${utcDay(r.window_end)}`
+                            : ""}{" "}
+                          · UTC
+                        </span>
+                      </td>
+                      <td data-label="Source">
+                        <Badge
+                          value={r.trigger_source ?? "source_not_recorded"}
+                        />
+                      </td>
+                      <td data-label="Status">
+                        <Badge value={r.status} />
+                        {r.status === "running" && r.stage ? (
+                          <span className="ai-cell-sub">
+                            {r.stage.replaceAll(".", " · ")}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td data-label="Observations" className="ai-num">
+                        {r.status === "running" || r.projection_version === 0 ? "—" : r.observation_count}
+                      </td>
+                      <td data-label="Proposals" className="ai-num">
+                        {r.status === "running" || r.projection_version === 0 ? "—" : r.proposal_count}
+                        {r.status === "completed" && r.projection_version > 0 && r.proposal_count === 0 ? (
+                          <span className="ai-zero-note">No new proposal</span>
+                        ) : null}
+                      </td>
+                    </NavigationRow>
+                  );
+                })}
+              </tbody>
+            </table>
           ) : (
-            <Empty>No review jobs match these filters.</Empty>
+            <Empty>
+              No review jobs match these filters. Choose another date range,
+              status, or source.
+            </Empty>
           )}
-          <Pages pagination={query.data.pagination} />
+          <Pages pagination={query.data.pagination} count={query.data[kind]?.length ?? 0} />
         </>
       )}
-    </Card>
+    </section>
   );
 }

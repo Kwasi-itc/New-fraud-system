@@ -42,6 +42,7 @@ export default async function AiAssistRoute({
       tenant={session.tenant_id}
       scope={`${session.id}:${session.version}`}
       capabilities={session.capabilities}
+      actorId={session.user_id}
       path={path}
     />
   );

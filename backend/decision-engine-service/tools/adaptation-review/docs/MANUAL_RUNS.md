@@ -125,17 +125,44 @@ apply when scaling the managed service.
 
 ## UI
 
-Authorized users see **Run review** in AI Assist, with latest eligible hour,
-last 6 completed hours, last 24 completed hours and custom date/time selections.
-Custom bounds use UTC and whole hours. Presets calculate explicit timestamps in
-the browser using a five-minute allowance; actual ingestion readiness follows
-the service configuration. Invalid, incomplete or oversized ranges cannot submit.
-Clicking the button immediately retains the accepted request in the browser
-cache and shows a queued status card with its selected period and elapsed wait.
-It does not claim that a queued request is already running. Active request/run
-details refresh every two seconds while visible. Once the user's own request
-has a run ID, the browser opens its run details automatically. Opening an old
-request on page load does not trigger automatic navigation.
+AI Assist opens **Run history**, without a global tab bar. Each run opens its
+own **Overview**, **Observations** and **Proposals** navigation. Date, status and
+source filters apply to the paginated history; observation and proposal requests
+always retain the selected run ID. Entire table rows open their records, with a
+native title button providing the same action from the keyboard. Observation
+views request `order=confidence_desc`: high, medium, low, then any unrecognized
+legacy confidence. The database applies this order before pagination; equal
+confidence is ordered by creation time, run ID and observation ID descending.
+The overview uses the same order before selecting its three findings. Category
+labels such as Coverage gap appear as tags beneath each observation title.
+Chronological API ordering remains available when `order` is omitted. Cursors
+are bound to their ordering and filters; use Start from first page for an older
+cursor. The two additive confidence-order indexes are built concurrently in
+separate service migrations to avoid blocking writes during index creation. Existing
+`/ai-assist/runs` and proposal links remain usable.
+
+Users with `adaptation:run` see **Run review**, which opens a dialog with latest
+eligible hour, last 6 completed hours, last 24 completed hours and custom
+date/time selections. **Queue review** submits the request. Custom bounds use UTC
+and whole hours. Presets calculate explicit timestamps in the browser using a
+five-minute allowance; actual ingestion readiness follows the service
+configuration. Invalid, incomplete or oversized ranges cannot submit.
+
+The accepted request stays in the recent manual requests table. Queued requests
+do not pretend to have an associated run. Active request details refresh every
+two seconds while visible. When a run ID becomes available, selecting that row
+opens the run; the browser does not navigate away automatically. Read-only
+reviewers can inspect requests and saved runs without seeing mutation actions.
+Ambiguous failures retain the original command and idempotency key across dialog
+close/reopen, so retrying cannot silently create another review.
+
+Evidence rows open their source scenario, exact rule iteration, or decision when
+the user has the relevant capability. The evidence list exposes a small `source`
+identifier projection, derived from the saved snapshot; rule ownership uses an
+exact tenant-scoped iteration lookup. Source payloads remain in the individual
+evidence endpoint. Snapshot inspection remains available, including for source
+types without a native destination. Completed runs with no proposals retain the
+full saved explanation, supporting observations and reported limitations.
 
 Running reviews show a spinner, elapsed time and labelled stages: preparation,
 evidence gathering, analysis, validation and saving. Stage indicators describe

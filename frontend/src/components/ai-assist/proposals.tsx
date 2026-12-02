@@ -7,10 +7,10 @@ import {
 } from "@/lib/adaptation-api";
 import { DecisionEngineApiError } from "@/lib/decision-engine-api";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { ArrowLeft, Check, Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   actionClass,
   AssistContext,
@@ -26,6 +26,9 @@ import {
   Loading,
   Modal,
   Notice,
+  observationPath,
+  proposalPath,
+  runPath,
   parseFormula,
   pretty,
   root,
@@ -232,7 +235,7 @@ export function ReviewDialog({
           Cancel
         </button>
         <button
-          className={`${actionClass} border-blue-700 bg-blue-700 text-white hover:bg-blue-800`}
+          className={`${actionClass} primary`}
           disabled={
             pending ||
             (action !== "approve" && (!reason || !explanation.trim())) ||
@@ -254,8 +257,31 @@ export function ReviewDialog({
   );
 }
 
-export function ProposalDetail({ id }: { id: string }) {
+export function ProposalEntry({ id }: { id: string }) {
   const query = useRead<AssistProposal>(`proposals/${enc(id)}`);
+  const router = useRouter();
+  useEffect(() => {
+    if (query.data) router.replace(proposalPath(query.data.run_id, id));
+  }, [query.data, id, router]);
+  return query.error ? (
+    <ErrorState error={query.error} retry={() => void query.refetch()} />
+  ) : (
+    <Loading />
+  );
+}
+
+export function ProposalDetail({
+  id,
+  contextRunId,
+}: {
+  id: string;
+  contextRunId: string;
+}) {
+  const router = useRouter();
+  const query = useRead<AssistProposal>(`proposals/${enc(id)}`);
+  const occurrence = useRead<{ proposal_id: string }[]>(
+    `runs/${enc(contextRunId)}/proposals`,
+  );
   const feedback = useRead<{
     feedback: AssistFeedback[];
     pagination: Pagination;
@@ -265,26 +291,32 @@ export function ProposalDetail({ id }: { id: string }) {
     "approve" | "reject" | "request_revision" | null
   >(null);
   const { search, set } = useFilters();
-  const tab = search.get("tab") ?? "assessment";
-  if (query.isPending) return <Loading />;
+  const tab = search.get("tab") ?? "rules";
+  const [technicalOpen, setTechnicalOpen] = useState(false);
+  if (query.isPending || occurrence.isPending) return <Loading />;
   if (query.error)
     return (
       <ErrorState error={query.error} retry={() => void query.refetch()} />
     );
   const p = query.data;
+  if (occurrence.error) return <ErrorState error={occurrence.error} retry={() => void occurrence.refetch()} />;
+  if (!occurrence.data.some(item => item.proposal_id === id)) return <Empty>This proposal was not recorded in the selected run.</Empty>;
   const content = p.content;
   const d = content?.definition;
   return (
-    <div className="space-y-[22px]">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="ai-stack">
+      <Link className="ai-link" href={`${runPath(contextRunId)}/proposals`}>
+        <ArrowLeft className="size-4" />
+        All proposals in this run
+      </Link>
+      <div className="ai-row">
         <Badge value={p.status} />
         <Badge value={p.kind} />
-        <Link
-          href={`${root}/runs/${p.run_id}`}
-          className="ml-auto text-sm text-[#1f4f96]"
-        >
-          Source run →
-        </Link>
+        {p.run_id !== contextRunId ? (
+          <Link className="ai-link ml-auto" href={runPath(p.run_id)}>
+            Originally proposed in run {p.run_id.slice(0, 8)}
+          </Link>
+        ) : null}
       </div>
       {p.baseline_current === false ? (
         <Notice>
@@ -292,9 +324,9 @@ export function ProposalDetail({ id }: { id: string }) {
           fresh proposal before approving.
         </Notice>
       ) : null}
-      <section className="grid overflow-hidden rounded-[14px] border border-slate-200 bg-white lg:grid-cols-[minmax(0,1fr)_350px]">
+      <section className="ai-frame">
         <div className="p-6">
-          <h2 className="text-2xl font-semibold tracking-tight">
+          <h2 className="text-lg font-semibold tracking-tight">
             {p.title || "Proposal details"}
           </h2>
           <p className="mt-3 text-sm leading-7 text-slate-600">
@@ -303,321 +335,425 @@ export function ProposalDetail({ id }: { id: string }) {
           <p className="mt-3 text-xs text-slate-500">
             Revision {p.revision} · {p.object_type} · {date(p.created_at)}
           </p>
-          <div className="mt-5 flex flex-wrap gap-2">
-            {p.draft?.available === false ? (
-              <Notice>
-                The created draft is no longer available. Its approval history
-                is preserved.
-              </Notice>
-            ) : p.draft ? (
-              <Link className={actionClass} href={p.draft.editor_path}>
-                Open created draft
-              </Link>
-            ) : p.status === "pending" ? (
-              <>
-                {capabilities.includes("adaptation:approve") &&
-                capabilities.includes("scenarios:write") ? (
-                  <button
-                    className={`${actionClass} border-blue-700 bg-blue-700 text-white hover:bg-blue-800`}
-                    disabled={p.baseline_current === false}
-                    onClick={() => setAction("approve")}
-                  >
-                    Approve and create draft
-                  </button>
-                ) : null}
-                {capabilities.includes("adaptation:review") ? (
-                  <>
-                    <button
-                      className={actionClass}
-                      onClick={() => setAction("request_revision")}
-                    >
-                      Request revision
-                    </button>
-                    <button
-                      className={actionClass}
-                      onClick={() => setAction("reject")}
-                    >
-                      Reject
-                    </button>
-                  </>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        </div>
-        <div className="border-t border-slate-200 bg-[#fafcff] p-6 lg:border-l lg:border-t-0">
-          <h3 className="mb-4 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Proposed score boundaries
-          </h3>
-          <ScoreBands proposal={p} />
         </div>
       </section>
-      <nav aria-label="Proposal sections" className="flex flex-wrap gap-2">
-        {[
-          "assessment",
-          "rules",
-          "comparison",
-          "scoring",
-          "validation",
-          "history",
-        ].map((t) => (
-          <button
-            key={t}
-            className={`${actionClass} ${tab === t ? "border-blue-200 bg-blue-50" : ""}`}
-            aria-current={tab === t ? "page" : undefined}
-            onClick={() => set("tab", t)}
-          >
-            {label(t)}
-          </button>
-        ))}
-      </nav>
-      {tab === "assessment" ? (
-        <>
-          <Card title="Supporting observations">
-            {content?.observation_ids?.length ? (
-              <div className="space-y-3">
-                {content.observation_ids.map((o) => (
-                  <Link
-                    key={o}
-                    href={`${root}/runs/${p.run_id}/observations/${enc(o)}`}
-                    className="block text-sm font-semibold text-[#1f4f96]"
-                  >
-                    {o} →
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <Empty>No linked findings were recorded.</Empty>
-            )}
-          </Card>
-          <Card title="Expected effect and limitations">
-            <p className="mb-4 text-sm leading-7">{content?.expected_impact}</p>
-            <TextList items={content?.limitations} />
-            <h3 className="mb-2 mt-5 font-semibold">
-              Suggested validation plan
-            </h3>
-            <TextList items={content?.validation_plan} />
-          </Card>
-        </>
-      ) : null}
-      {tab === "rules" ? (
-        <>
-          <Card title="Scenario trigger">
-            <Formula value={d?.trigger_formula_json ?? "Unavailable"} />
-          </Card>
-          {d?.rules.map((r, i) => (
-            <Card
-              key={i}
-              title={r.name}
-              subtitle={`${r.score_modifier > 0 ? "+" : ""}${r.score_modifier} points`}
-            >
-              <p className="mb-3 text-sm leading-6">{r.description}</p>
-              <Formula value={r.formula_json} />
-              <p className="mt-4 text-sm leading-7">
-                {r.score_justification?.rationale}
-              </p>
-              <p className="mt-3 text-sm leading-7 text-slate-600">
-                {r.score_justification?.relative_weight_explanation}
-              </p>
-              <p className="mt-3 text-xs text-slate-500">
-                Alone:{" "}
-                {label(
-                  r.score_justification?.standalone_outcome ?? "unavailable",
-                )}
-              </p>
-              <Json
-                value={parseFormula(r.formula_json)}
-                title="View rule AST"
-              />
-            </Card>
-          ))}
-        </>
-      ) : null}
-      {tab === "comparison" ? (
-        <Card
-          title="Captured baseline compared with proposal"
-          subtitle="The baseline is the version captured for this review, not today's mutable configuration"
-        >
-          {p.kind === "new_scenario" ? (
-            <Notice>
-              This proposal creates a new scenario. There is no existing
-              baseline to replace.
-            </Notice>
-          ) : (
-            <>
-              <Fields
-                value={{
-                  baseline_iteration: p.baseline_iteration_id,
-                  live_baseline_unchanged: p.baseline_current,
-                }}
-              />
-              <div className="mt-5 grid gap-5 lg:grid-cols-2">
-                <div>
-                  <h3 className="mb-3 font-semibold">Captured configuration</h3>
-                  <Fields value={p.baseline?.scenario ?? {}} />
-                  <Json value={p.baseline?.rules} title="Captured rules" />
-                </div>
-                <div>
-                  <h3 className="mb-3 font-semibold">Proposed configuration</h3>
-                  <Fields
-                    value={{
-                      review_threshold: d?.score_review_threshold,
-                      block_and_review_threshold:
-                        d?.score_block_and_review_threshold,
-                      decline_threshold: d?.score_decline_threshold,
-                    }}
-                  />
-                  {d?.rules.map((r, i) => {
-                    const baseline = p.baseline?.rules?.find(
-                      (b) => (b.stable_rule_id || b.id) === r.stable_rule_id,
-                    );
-                    return (
-                      <div
-                        key={i}
-                        className="mt-3 rounded-lg border border-slate-200 p-3"
-                      >
-                        <span className="text-sm font-semibold">{r.name}</span>
-                        <div className="mt-2">
-                          <Badge
-                            value={
-                              p.comparison?.rules.find(
-                                (item) => item.index === i,
-                              )?.change ?? (baseline ? "changed" : "added")
-                            }
-                          />
-                        </div>
-                        <p className="mt-2 text-xs text-slate-500">
-                          Points:{" "}
-                          {baseline ? String(baseline.score_modifier) : "new"} →{" "}
-                          {r.score_modifier}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <Notice>
-                Schedule, evaluation semantics and supported unrelated rule
-                configuration are inherited. Scenarios with side configurations
-                not covered by this proposal require manual conversion.
-              </Notice>
-            </>
-          )}
-        </Card>
-      ) : null}
-      {tab === "scoring" ? (
-        <>
-          <Card title="Why these outcome boundaries?">
-            <div className="grid gap-5 md:grid-cols-2">
-              {Object.entries(d?.outcome_justifications ?? {}).map(
-                ([name, j]) => (
-                  <div
-                    key={name}
-                    className="rounded-lg border border-slate-200 p-4"
-                  >
-                    <Badge value={name} />
-                    <p className="mt-3 text-sm leading-7">{j.rationale}</p>
-                    <p className="mt-2 text-xs leading-6 text-slate-500">
-                      {j.operational_effect}
+      <Card title="Proposed rule change">
+        {d?.rules.length ? (
+          d.rules.map((rule, index) => {
+            const before = p.baseline?.rules?.find(
+              (item) =>
+                (item.stable_rule_id || item.id) === rule.stable_rule_id &&
+                rule.stable_rule_id,
+            );
+            return (
+              <div key={index} className={index ? "mt-6" : ""}>
+                <h3>{rule.name}</h3>
+                <p className="ai-copy mt-2">{rule.description}</p>
+                <div className="ai-change">
+                  <div>
+                    <small>
+                      {p.kind === "new_scenario"
+                        ? "New rule"
+                        : "Current · captured baseline"}
+                    </small>
+                    {before?.formula ? (
+                      <Formula
+                        value={
+                          typeof before.formula === "string"
+                            ? before.formula
+                            : JSON.stringify(before.formula)
+                        }
+                      />
+                    ) : (
+                      <p className="ai-copy">
+                        {p.kind === "new_scenario"
+                          ? "No existing rule"
+                          : "Baseline rule was not captured."}
+                      </p>
+                    )}
+                  </div>
+                  <ArrowLeft className="size-4 rotate-180" />
+                  <div>
+                    <small>Proposed · unpublished</small>
+                    <Formula value={rule.formula_json} />
+                    <p className="ai-cell-sub">
+                      {rule.score_modifier > 0 ? "+" : ""}
+                      {rule.score_modifier} points
                     </p>
                   </div>
+                </div>
+                <p className="ai-copy">{rule.score_justification?.rationale}</p>
+              </div>
+            );
+          })
+        ) : (
+          <Empty>No structured rule definition was recorded.</Empty>
+        )}
+      </Card>
+      <Card title="Supporting observations" flush>
+        {content?.observation_ids?.length ? (
+          <div className="ai-findings">
+            {content.observation_ids.map((o) => (
+              <div
+                className="ai-click-row"
+                key={o}
+                onClick={() => router.push(observationPath(p.run_id, o))}
+              >
+                <button type="button" className="ai-row-title">
+                  {o}
+                </button>
+                <Badge value="observation" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <Empty>No linked findings were recorded.</Empty>
+        )}
+      </Card>
+      {p.scenario_id ? (
+        <Card title="Source scenario">
+          <Link className="ai-link" href={`/detection/${enc(p.scenario_id)}`}>
+            Open the scenario behind this proposal
+          </Link>
+          {p.baseline_iteration_id ? (
+            <p className="ai-cell-sub">
+              Captured iteration {p.baseline_iteration_id.slice(0, 8)}.
+              Comparisons use this saved version.
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
+      <Card title="Validation before publishing">
+        <p className="ai-copy mb-3">{content?.expected_impact}</p>
+        <TextList items={content?.validation_plan} />
+        {content?.limitations?.length ? (
+          <>
+            <h3 className="mt-5 mb-3">Limitations</h3>
+            <TextList items={content.limitations} />
+          </>
+        ) : null}
+      </Card>
+      <div className="ai-note amber">
+        <Info className="size-4 shrink-0" />
+        <span>
+          Approval creates an editable draft. It does not publish the scenario
+          or change live decisions.
+        </span>
+      </div>
+      <div className="ai-dialog-actions">
+        {p.draft?.available === false ? (
+          <Notice>
+            The created draft is no longer available. Its approval history is
+            preserved.
+          </Notice>
+        ) : p.draft ? (
+          <Link className={actionClass} href={p.draft.editor_path}>
+            Open created draft
+          </Link>
+        ) : p.status === "pending" ? (
+          <>
+            {capabilities.includes("adaptation:approve") &&
+            capabilities.includes("scenarios:write") ? (
+              <button
+                className={`${actionClass} primary`}
+                disabled={p.baseline_current === false}
+                onClick={() => setAction("approve")}
+              >
+                Approve and create draft
+              </button>
+            ) : null}
+            {capabilities.includes("adaptation:review") ? (
+              <>
+                <button
+                  className={actionClass}
+                  onClick={() => setAction("request_revision")}
+                >
+                  Request revision
+                </button>
+                <button
+                  className={actionClass}
+                  onClick={() => setAction("reject")}
+                >
+                  Reject
+                </button>
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      <details
+        className="ai-frame ai-details"
+        open={technicalOpen}
+        onToggle={(event) => setTechnicalOpen(event.currentTarget.open)}
+      >
+        <summary>Scoring, validation, comparison, and review history</summary>
+        {technicalOpen ? (
+          <div className="ai-panel-body ai-stack">
+            <nav
+              aria-label="Proposal sections"
+              className="flex flex-wrap gap-2"
+            >
+              {["rules", "comparison", "scoring", "validation", "history"].map(
+                (t) => (
+                  <button
+                    key={t}
+                    className={`${actionClass} ${tab === t ? "border-blue-200 bg-blue-50" : ""}`}
+                    aria-current={tab === t ? "page" : undefined}
+                    onClick={() => set("tab", t)}
+                  >
+                    {label(t)}
+                  </button>
                 ),
               )}
-            </div>
-          </Card>
-          <Card title="Declared outcome examples">
-            <div className="divide-y">
-              {d?.outcome_examples?.map((e, i) => (
-                <div key={i} className="py-3">
-                  <div className="flex justify-between">
-                    <span className="text-sm font-semibold">
-                      {e.total_score} points
-                    </span>
-                    <Badge value={e.expected_outcome} />
-                  </div>
-                  <p className="mt-2 text-sm text-slate-600">{e.explanation}</p>
-                  <p className="mt-2 text-xs text-slate-500">
-                    Matched rules:{" "}
-                    {e.matched_rule_indexes
-                      .map((n) => d.rules[n]?.name ?? n)
-                      .join(", ") || "None"}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <TextList items={d?.scoring_calibration?.limitations} />
-            <Json
-              value={p.validation?.scoring_analysis}
-              title="Independently computed scoring analysis"
-            />
-          </Card>
-        </>
-      ) : null}
-      {tab === "validation" ? (
-        <Card
-          title="Saved validation"
-          subtitle="AST validation establishes compatibility; it is not a historical fraud backtest"
-        >
-          <Json value={p.validation} title="Validation results and warnings" />
-          <TextList items={content?.validation_plan} />
-        </Card>
-      ) : null}
-      {tab === "history" ? (
-        <Card title="Review history">
-          {feedback.error ? (
-            <ErrorState
-              error={feedback.error}
-              retry={() => void feedback.refetch()}
-            />
-          ) : feedback.isPending ? (
-            <Loading />
-          ) : feedback.data.feedback.length ? (
-            <div className="divide-y">
-              {feedback.data.feedback.map((f) => (
-                <div key={f.id} className="space-y-2 py-4">
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <Badge value={f.action} />
-                    <span className="text-xs text-slate-500">
-                      {date(f.created_at)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    Actor {f.actor_id} · Revision {f.revision} ·{" "}
-                    {label(f.reason_code)}
-                  </p>
-                  <p className="whitespace-pre-wrap text-sm leading-7">
-                    {f.explanation || "Approved into a scenario draft."}
-                  </p>
-                  {f.revision_outcome ? (
+            </nav>
+            {tab === "rules" ? (
+              <>
+                <Card title="Scenario trigger">
+                  <Formula value={d?.trigger_formula_json ?? "Unavailable"} />
+                </Card>
+                {d?.rules.map((r, i) => (
+                  <Card
+                    key={i}
+                    title={r.name}
+                    subtitle={`${r.score_modifier > 0 ? "+" : ""}${r.score_modifier} points`}
+                  >
+                    <p className="mb-3 text-sm leading-6">{r.description}</p>
+                    <Formula value={r.formula_json} />
+                    <p className="mt-4 text-sm leading-7">
+                      {r.score_justification?.rationale}
+                    </p>
+                    <p className="mt-3 text-sm leading-7 text-slate-600">
+                      {r.score_justification?.relative_weight_explanation}
+                    </p>
+                    <p className="mt-3 text-xs text-slate-500">
+                      Alone:{" "}
+                      {label(
+                        r.score_justification?.standalone_outcome ??
+                          "unavailable",
+                      )}
+                    </p>
+                    <Json
+                      value={parseFormula(r.formula_json)}
+                      title="View rule AST"
+                    />
+                  </Card>
+                ))}
+              </>
+            ) : null}
+            {tab === "comparison" ? (
+              <Card
+                title="Captured baseline compared with proposal"
+                subtitle="The baseline is the version captured for this review, not today's mutable configuration"
+              >
+                {p.kind === "new_scenario" ? (
+                  <Notice>
+                    This proposal creates a new scenario. There is no existing
+                    baseline to replace.
+                  </Notice>
+                ) : (
+                  <>
+                    <Fields
+                      value={{
+                        baseline_iteration: p.baseline_iteration_id,
+                        live_baseline_unchanged: p.baseline_current,
+                      }}
+                    />
+                    <div className="mt-5 grid gap-5 lg:grid-cols-2">
+                      <div>
+                        <h3 className="mb-3 font-semibold">
+                          Captured configuration
+                        </h3>
+                        <Fields value={p.baseline?.scenario ?? {}} />
+                        <Json
+                          value={p.baseline?.rules}
+                          title="Captured rules"
+                        />
+                      </div>
+                      <div>
+                        <h3 className="mb-3 font-semibold">
+                          Proposed configuration
+                        </h3>
+                        <Fields
+                          value={{
+                            review_threshold: d?.score_review_threshold,
+                            block_and_review_threshold:
+                              d?.score_block_and_review_threshold,
+                            decline_threshold: d?.score_decline_threshold,
+                          }}
+                        />
+                        {d?.rules.map((r, i) => {
+                          const baseline = p.baseline?.rules?.find(
+                            (b) =>
+                              (b.stable_rule_id || b.id) === r.stable_rule_id,
+                          );
+                          return (
+                            <div
+                              key={i}
+                              className="mt-3 rounded-lg border border-slate-200 p-3"
+                            >
+                              <span className="text-sm font-semibold">
+                                {r.name}
+                              </span>
+                              <div className="mt-2">
+                                <Badge
+                                  value={
+                                    p.comparison?.rules.find(
+                                      (item) => item.index === i,
+                                    )?.change ??
+                                    (baseline ? "changed" : "added")
+                                  }
+                                />
+                              </div>
+                              <p className="mt-2 text-xs text-slate-500">
+                                Points:{" "}
+                                {baseline
+                                  ? String(baseline.score_modifier)
+                                  : "new"}{" "}
+                                → {r.score_modifier}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <Notice>
-                      {label(f.revision_outcome)}: {f.revision_explanation}
+                      Schedule, evaluation semantics and supported unrelated
+                      rule configuration are inherited. Scenarios with side
+                      configurations not covered by this proposal require manual
+                      conversion.
                     </Notice>
-                  ) : null}
-                  {f.updated_proposal_id ? (
-                    <Link
-                      className="text-sm text-[#1f4f96]"
-                      href={`${root}/proposals/${f.updated_proposal_id}`}
-                    >
-                      Open related proposal →
-                    </Link>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Empty>No review action has been recorded.</Empty>
-          )}
-          {p.lineage?.map((l, i) => (
-            <Link
-              key={i}
-              className={`${actionClass} mr-2 mt-3`}
-              href={`${root}/proposals/${l.proposal_id === id ? l.parent_proposal_id : l.proposal_id}`}
-            >
-              Related proposal
-            </Link>
-          ))}
-        </Card>
-      ) : null}
+                  </>
+                )}
+              </Card>
+            ) : null}
+            {tab === "scoring" ? (
+              <>
+                <Card title="Why these outcome boundaries?">
+                  <div className="mb-5">
+                    <ScoreBands proposal={p} />
+                  </div>
+                  <div className="grid gap-5 md:grid-cols-2">
+                    {Object.entries(d?.outcome_justifications ?? {}).map(
+                      ([name, j]) => (
+                        <div
+                          key={name}
+                          className="rounded-lg border border-slate-200 p-4"
+                        >
+                          <Badge value={name} />
+                          <p className="mt-3 text-sm leading-7">
+                            {j.rationale}
+                          </p>
+                          <p className="mt-2 text-xs leading-6 text-slate-500">
+                            {j.operational_effect}
+                          </p>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                </Card>
+                <Card title="Declared outcome examples">
+                  <div className="divide-y">
+                    {d?.outcome_examples?.map((e, i) => (
+                      <div key={i} className="py-3">
+                        <div className="flex justify-between">
+                          <span className="text-sm font-semibold">
+                            {e.total_score} points
+                          </span>
+                          <Badge value={e.expected_outcome} />
+                        </div>
+                        <p className="mt-2 text-sm text-slate-600">
+                          {e.explanation}
+                        </p>
+                        <p className="mt-2 text-xs text-slate-500">
+                          Matched rules:{" "}
+                          {e.matched_rule_indexes
+                            .map((n) => d.rules[n]?.name ?? n)
+                            .join(", ") || "None"}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <TextList items={d?.scoring_calibration?.limitations} />
+                  <Json
+                    value={p.validation?.scoring_analysis}
+                    title="Independently computed scoring analysis"
+                  />
+                </Card>
+              </>
+            ) : null}
+            {tab === "validation" ? (
+              <Card
+                title="Saved validation"
+                subtitle="AST validation establishes compatibility; it is not a historical fraud backtest"
+              >
+                <Json
+                  value={p.validation}
+                  title="Validation results and warnings"
+                />
+                <TextList items={content?.validation_plan} />
+              </Card>
+            ) : null}
+            {tab === "history" ? (
+              <Card title="Review history">
+                {feedback.error ? (
+                  <ErrorState
+                    error={feedback.error}
+                    retry={() => void feedback.refetch()}
+                  />
+                ) : feedback.isPending ? (
+                  <Loading />
+                ) : feedback.data.feedback.length ? (
+                  <div className="divide-y">
+                    {feedback.data.feedback.map((f) => (
+                      <div key={f.id} className="space-y-2 py-4">
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <Badge value={f.action} />
+                          <span className="text-xs text-slate-500">
+                            {date(f.created_at)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500">
+                          Actor {f.actor_id} · Revision {f.revision} ·{" "}
+                          {label(f.reason_code)}
+                        </p>
+                        <p className="whitespace-pre-wrap text-sm leading-7">
+                          {f.explanation || "Approved into a scenario draft."}
+                        </p>
+                        {f.revision_outcome ? (
+                          <Notice>
+                            {label(f.revision_outcome)}:{" "}
+                            {f.revision_explanation}
+                          </Notice>
+                        ) : null}
+                        {f.updated_proposal_id ? (
+                          <Link
+                            className="text-sm text-[#1f4f96]"
+                            href={`${root}/proposals/${f.updated_proposal_id}`}
+                          >
+                            Open related proposal →
+                          </Link>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <Empty>No review action has been recorded.</Empty>
+                )}
+                {p.lineage?.map((l, i) => (
+                  <Link
+                    key={i}
+                    className={`${actionClass} mr-2 mt-3`}
+                    href={`${root}/proposals/${l.proposal_id === id ? l.parent_proposal_id : l.proposal_id}`}
+                  >
+                    Related proposal
+                  </Link>
+                ))}
+              </Card>
+            ) : null}
+          </div>
+        ) : null}
+      </details>
       {action ? (
         <ReviewDialog
           proposal={p}

@@ -391,3 +391,261 @@ func TestAdaptationRevisionPreservesMetadataAndRejectsStaleBaseline(t *testing.T
 		t.Fatal("unsupported side configuration ignored")
 	}
 }
+
+func TestAdaptationEvidenceNavigationUsesExactTenantIteration(t *testing.T) {
+	db := assistTestDB(t)
+	tenant, run, proposal, ctx := assistSeed(t, db)
+	repo := store.NewAdaptationRepository(db)
+	review := AdaptationReviewService{Reader: repo, Tx: store.NewTransactionManager(db), Validator: NewValidationService(assistTestModel{}, nil, nil, nil)}
+	raw, _, err := review.Execute(ctx, tenant, proposal, uuid.NewString(), a.Command{Revision: 1}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var approved struct {
+		Draft struct {
+			Scenario  string `json:"scenario_id"`
+			Iteration string `json:"iteration_id"`
+		} `json:"draft"`
+	}
+	if err := json.Unmarshal(raw, &approved); err != nil {
+		t.Fatal(err)
+	}
+	var rule string
+	if err := db.QueryRow(ctx, `SELECT id::text FROM core.rules WHERE tenant_id=$1 AND iteration_id=$2`, tenant, approved.Draft.Iteration).Scan(&rule); err != nil {
+		t.Fatal(err)
+	}
+	foreignTenant, foreignRun, foreignProposal, foreignContext := assistSeed(t, db)
+	foreignRaw, _, err := review.Execute(foreignContext, foreignTenant, foreignProposal, uuid.NewString(), a.Command{Revision: 1}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foreignApproved struct {
+		Draft struct {
+			Iteration string `json:"iteration_id"`
+		} `json:"draft"`
+	}
+	if err := json.Unmarshal(foreignRaw, &foreignApproved); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		id     string
+		record map[string]any
+	}{
+		{"scenario:fixture", map[string]any{"source_type": "scenario", "details": map[string]any{"id": approved.Draft.Scenario, "name": "Captured scenario", "live_iteration_id": approved.Draft.Iteration}}},
+		{"rule:fixture", map[string]any{"source_type": "rule", "details": map[string]any{"id": rule, "name": "Captured rule", "iteration_id": approved.Draft.Iteration}}},
+		{"historical_rule:fixture", map[string]any{"source_type": "historical_rule", "details": map[string]any{"id": rule, "iteration_id": approved.Draft.Iteration}}},
+		{"rule:foreign", map[string]any{"source_type": "rule", "details": map[string]any{"id": rule, "iteration_id": foreignApproved.Draft.Iteration}}},
+		{"rule:legacy", map[string]any{"source_type": "rule", "details": map[string]any{"id": "legacy", "iteration_id": "not-a-uuid"}}},
+	} {
+		encoded, err := json.Marshal(row.record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, `INSERT INTO core.adaptation_observation_evidence(tenant_id,run_id,observation_id,evidence_id,explanation,record) VALUES($1,$2,'obs-one',$3,'Captured evidence',$4)`, tenant, run, row.id, encoded); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := repo.Detail(ctx, tenant, a.Filter{Kind: "evidence", RunID: run, ObservationID: "obs-one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evidence []struct {
+		ID     string            `json:"evidence_id"`
+		Source map[string]string `json:"source"`
+		Record any               `json:"record"`
+	}
+	if err := json.Unmarshal(list, &evidence); err != nil {
+		t.Fatal(err)
+	}
+	if len(evidence) != 6 {
+		t.Fatalf("evidence count: %d", len(evidence))
+	}
+	for _, item := range evidence {
+		if item.Record != nil {
+			t.Fatal("evidence list loaded source payloads")
+		}
+		if item.ID == "rule:fixture" || item.ID == "historical_rule:fixture" {
+			if item.Source["scenario_id"] != approved.Draft.Scenario || item.Source["iteration_id"] != approved.Draft.Iteration || item.Source["rule_id"] != rule {
+				t.Fatalf("wrong captured rule target: %+v", item.Source)
+			}
+		}
+		if item.ID == "scenario:fixture" && item.Source["scenario_id"] != approved.Draft.Scenario {
+			t.Fatalf("wrong scenario target: %+v", item.Source)
+		}
+		if item.ID == "rule:foreign" && item.Source["scenario_id"] != "" {
+			t.Fatal("foreign tenant iteration relationship exposed")
+		}
+	}
+	detail, err := repo.Detail(ctx, tenant, a.Filter{Kind: "evidence_record", RunID: run, ObservationID: "obs-one", EvidenceID: "rule:fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var item struct {
+		Source map[string]string `json:"source"`
+	}
+	if err := json.Unmarshal(detail, &item); err != nil {
+		t.Fatal(err)
+	}
+	if item.Source["scenario_id"] != approved.Draft.Scenario || item.Source["rule_id"] != rule {
+		t.Fatalf("detail target mismatch: %s", detail)
+	}
+	if _, err := repo.Detail(ctx, foreignTenant, a.Filter{Kind: "evidence", RunID: run, ObservationID: "obs-one"}); err == nil {
+		t.Fatal("cross-tenant evidence exposed")
+	}
+	if _, err := repo.Detail(ctx, tenant, a.Filter{Kind: "evidence_record", RunID: foreignRun, ObservationID: "obs-one", EvidenceID: "decision:sample"}); err == nil {
+		t.Fatal("cross-tenant snapshot exposed")
+	}
+}
+
+func TestAdaptationConfidenceOrderingAndPagination(t *testing.T) {
+	db := assistTestDB(t)
+	tenant, run, _, ctx := assistSeed(t, db)
+	foreign, _, _, _ := assistSeed(t, db)
+	secondRun := uuid.NewString()
+	if _, err := db.Exec(ctx, `INSERT INTO core.adaptation_runs(tenant_id,id,window_start,window_end,status) VALUES($1,$2,now()-interval '1 hour',now(),'collected')`, tenant, secondRun); err != nil {
+		t.Fatal(err)
+	}
+	// The newest records have lower confidence. High confidence must still win,
+	// and equal rank/time rows must survive boundaries between two-row pages.
+
+	for _, item := range []struct{ id, confidence, run string }{
+		{"high-b", "high", run}, {"high-a", "high", run}, {"high-c", "high", secondRun},
+		{"medium-b", "medium", run}, {"medium-a", "medium", run},
+		{"low-b", "low", run}, {"low-a", "low", secondRun}, {"unknown", "legacy", run},
+	} {
+		if _, err := db.Exec(ctx, `INSERT INTO core.adaptation_observations(tenant_id,run_id,observation_id,created_at,category,confidence,title,content) VALUES($1,$2,$3,'2026-12-01T12:00:00Z'::timestamptz + CASE $4 WHEN 'high' THEN interval '0 hour' WHEN 'medium' THEN interval '1 hour' ELSE interval '2 hour' END,'coverage_gap',$4,$3,'{}')`, tenant, item.run, item.id, item.confidence); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := store.NewAdaptationRepository(db)
+	values := url.Values{"limit": {"2"}, "order": {"confidence_desc"}}
+	type observationRow struct {
+		ID         string `json:"observation_id"`
+		Run        string `json:"run_id"`
+		Confidence string `json:"confidence"`
+	}
+	var collected []observationRow
+	for pageNumber := 0; pageNumber < 10; pageNumber++ {
+		filter, err := a.ParseFilter(tenant, "observations", values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := repo.List(ctx, tenant, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range page.Items {
+			var row observationRow
+			if err := json.Unmarshal(raw, &row); err != nil {
+				t.Fatal(err)
+			}
+			collected = append(collected, row)
+		}
+		if !page.Pagination.HasMore {
+			break
+		}
+		values.Set("cursor", page.Pagination.NextCursor)
+	}
+	if len(collected) != 9 {
+		t.Fatalf("pagination lost or duplicated rows: %+v", collected)
+	}
+	seen := map[string]bool{}
+	previous := 4
+	for _, row := range collected {
+		rank := a.ConfidenceRank(row.Confidence)
+		if rank > previous || seen[row.ID] {
+			t.Fatalf("incorrect confidence pagination: %+v", collected)
+		}
+		previous = rank
+		seen[row.ID] = true
+	}
+	// Confirm descending stable ordering among rows with identical timestamps.
+	positions := map[string]int{}
+	for index, row := range collected {
+		positions[row.ID] = index
+	}
+	if positions["high-b"] > positions["high-a"] || positions["medium-b"] > positions["medium-a"] {
+		t.Fatal("tie ordering is not deterministic")
+	}
+	values.Del("cursor")
+	values.Set("run_id", run)
+	values.Set("limit", "100")
+	filter, err := a.ParseFilter(tenant, "observations", values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := repo.List(ctx, tenant, filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scoped.Items) != 7 {
+		t.Fatalf("run filter: %d", len(scoped.Items))
+	}
+	for _, raw := range scoped.Items {
+		var row observationRow
+		_ = json.Unmarshal(raw, &row)
+		if row.Run != run {
+			t.Fatal("another run leaked")
+		}
+	}
+	foreignFilter, err := a.ParseFilter(foreign, "observations", url.Values{"order": {"confidence_desc"}, "limit": {"100"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := repo.List(ctx, foreign, foreignFilter)
+	if err != nil || len(other.Items) != 1 {
+		t.Fatalf("tenant isolation: %v %d", err, len(other.Items))
+	}
+	// Verify the ordering indexes against a thirty-day, 14,400-finding history.
+	if _, err := db.Exec(ctx, `INSERT INTO core.adaptation_runs(tenant_id,id,window_start,window_end,status) SELECT $1,md5('confidence-history-'||n)::uuid,now()-interval '1 hour',now(),'collected' FROM generate_series(0,719)n`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO core.adaptation_observations(tenant_id,run_id,observation_id,created_at,category,confidence,title,content) SELECT $1,CASE WHEN n<=20 THEN $2::uuid ELSE md5('confidence-history-'||((n-1)/20))::uuid END,'bulk-'||n,now()-n*interval '3 minutes','coverage_gap',CASE n%3 WHEN 0 THEN 'high' WHEN 1 THEN 'medium' ELSE 'low' END,'Synthetic finding','{}' FROM generate_series(1,14400)n`, tenant, run); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.Exec(ctx, `ANALYZE core.adaptation_observations`); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []struct{ name, where, index string }{
+		{"tenant", "tenant_id=$1", "adaptation_observations_confidence_page_idx"},
+		{"run", "tenant_id=$1 AND run_id=$2", "adaptation_observations_confidence_run_idx"},
+	} {
+		args := []any{tenant}
+		if query.name == "run" {
+			args = append(args, run)
+		}
+		rows, err := db.Query(ctx, `EXPLAIN (ANALYZE,BUFFERS) SELECT observation_id FROM core.adaptation_observations WHERE `+query.where+` ORDER BY (CASE confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END) DESC,created_at DESC,run_id DESC,observation_id DESC LIMIT 25`, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan strings.Builder
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintln(&plan, line)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		rows.Close()
+		t.Log(query.name + " confidence page:\n" + plan.String())
+		if !strings.Contains(plan.String(), query.index) || strings.Contains(plan.String(), "Sort") {
+			t.Fatalf("ordering did not use its index: %s", plan.String())
+		}
+	}
+	// Each concurrent-index migration can be rolled back and reapplied alone.
+	for _, number := range []string{"000032_adaptation_confidence_run", "000031_adaptation_confidence_page"} {
+		for _, direction := range []string{"down", "up"} {
+			raw, err := os.ReadFile(filepath.Join("..", "migrations", "metadata", number+"."+direction+".sql"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(ctx, string(raw)); err != nil {
+				t.Fatalf("%s %s: %v", number, direction, err)
+			}
+		}
+	}
+}

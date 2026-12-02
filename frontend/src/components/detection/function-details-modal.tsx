@@ -36,7 +36,7 @@ function FieldRow({ label, value }: { label: string; value: string | null | unde
       <div className="text-[12px] font-medium uppercase tracking-[0.04em] text-slate-500">
         {label}
       </div>
-      <div className="text-[14px] text-slate-950">{value}</div>
+      <div className="min-w-0 break-words text-[14px] text-slate-950">{value}</div>
     </div>
   );
 }
@@ -63,7 +63,7 @@ function renderFilterSummary(node: RuleAstNode) {
     .filter((item): item is string => Boolean(item));
 }
 
-function FunctionDetails({ operand }: { operand: SimpleRuleFunctionOperand }) {
+export function FunctionDetails({ operand }: { operand: SimpleRuleFunctionOperand }) {
   const node = operand.ast;
   const functionName = getNodeFunction(node);
 
@@ -100,11 +100,11 @@ function FunctionDetails({ operand }: { operand: SimpleRuleFunctionOperand }) {
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[14px] text-slate-950">
               {filters.map((filter) => (
-                <div key={filter}>{filter}</div>
+                <div key={filter} className="break-words">{filter}</div>
               ))}
             </div>
           </div>
-        ) : null}
+        ) : <FieldRow label="Filters" value="None — all records in the source table" />}
       </div>
     );
   }

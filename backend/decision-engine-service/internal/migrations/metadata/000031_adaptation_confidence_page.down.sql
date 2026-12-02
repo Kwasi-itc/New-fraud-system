@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY core.adaptation_observations_confidence_page_idx;

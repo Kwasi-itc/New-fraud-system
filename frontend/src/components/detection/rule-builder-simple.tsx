@@ -10,7 +10,7 @@ import {
   type DateFunctionDraft,
   type DateFunctionType,
 } from "@/components/detection/date-function-modal";
-import { FunctionDetailsModal } from "@/components/detection/function-details-modal";
+import { FunctionDetails, FunctionDetailsModal } from "@/components/detection/function-details-modal";
 import {
   AGGREGATOR_OPTIONS,
   FunctionVariableModal,
@@ -1097,6 +1097,9 @@ export function RuleBuilderSimple({
                                   condition.left.trim()
                                 ),
                               selectedMeta: leftSelectedMeta,
+                              selectedDetails: condition.leftMode === "function" && condition.leftFunction &&
+                                (condition.leftFunction.ast.function ?? condition.leftFunction.ast.name) === "Aggregator"
+                                ? <FunctionDetails operand={condition.leftFunction} /> : undefined,
                               prefix:
                                 condition.leftMode === "function"
                                   ? "fx"
@@ -1163,6 +1166,9 @@ export function RuleBuilderSimple({
                                           condition.right.trim()
                                         ),
                                       selectedMeta: rightSelectedMeta,
+                                      selectedDetails: condition.rightMode === "function" && condition.rightFunction &&
+                                        (condition.rightFunction.ast.function ?? condition.rightFunction.ast.name) === "Aggregator"
+                                        ? <FunctionDetails operand={condition.rightFunction} /> : undefined,
                                       prefix:
                                         condition.rightExpression
                                           ? "()"

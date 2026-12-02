@@ -35,6 +35,7 @@ type SelectorConfig = {
   invalid?: boolean;
   prefix?: ReactNode;
   selectedMeta?: string;
+  selectedDetails?: ReactNode;
   className?: string;
   searchOptionsBuilder?: (search: string) => SelectorOption[];
   onChange: (value: string) => void;
@@ -89,6 +90,7 @@ export function ConditionSelectorRow({
         invalid={leftSelector.invalid}
         prefix={leftSelector.prefix}
         selectedMeta={leftSelector.selectedMeta}
+        selectedDetails={leftSelector.selectedDetails}
         actions={leftSelector.actions}
         panelPosition={leftSelector.panelPosition}
         searchOptionsBuilder={leftSelector.searchOptionsBuilder}
@@ -127,6 +129,7 @@ export function ConditionSelectorRow({
           invalid={rightSelector.invalid}
           prefix={rightSelector.prefix}
           selectedMeta={rightSelector.selectedMeta}
+          selectedDetails={rightSelector.selectedDetails}
           actions={rightSelector.actions}
           panelPosition={rightSelector.panelPosition}
         searchOptionsBuilder={rightSelector.searchOptionsBuilder}

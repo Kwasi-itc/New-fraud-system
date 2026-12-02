@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
+import { FunctionDetails } from "@/components/detection/function-details-modal";
 
 import {
   buildCustomListOperandSources,
@@ -337,6 +338,9 @@ function ExpressionNodeEditor({
               : !node.value.trim()
         }
         selectedMeta={selectedMeta}
+        selectedDetails={node.mode === "function" && node.functionOperand &&
+          (node.functionOperand.ast.function ?? node.functionOperand.ast.name) === "Aggregator"
+          ? <FunctionDetails operand={node.functionOperand} /> : undefined}
         options={[
           ...operandOptions,
           ...(functionSelectedOption ? [functionSelectedOption] : []),

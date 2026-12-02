@@ -2,6 +2,9 @@
 import { type Evidence, type Observation } from "@/lib/adaptation-api";
 import { type JSONValue } from "@/lib/decision-engine-api";
 import Link from "next/link";
+import { ArrowLeft, FileSearch } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { evidenceHref } from "./evidence-links";
 import { useContext } from "react";
 import {
   actionClass,
@@ -17,8 +20,11 @@ import {
   label,
   Loading,
   Modal,
+  NavigationRow,
+  RowTitle,
+  runPath,
+  proposalPath,
   Notice,
-  root,
   TextList,
   useFilters,
   useRead,
@@ -39,6 +45,7 @@ export function EvidenceInspector({
     `runs/${enc(runId)}/observations/${enc(observationId)}/evidence/${enc(evidenceId)}`,
   );
   const { capabilities } = useContext(AssistContext);
+  const sourceHref = query.data ? evidenceHref(query.data, capabilities) : null;
   const r = query.data?.record;
   const request = r?.request_body;
   const activity =
@@ -68,6 +75,11 @@ export function EvidenceInspector({
           <p className="text-sm leading-7 text-slate-700">
             {query.data.explanation}
           </p>
+          {sourceHref ? (
+            <Link className={actionClass} href={sourceHref}>
+              Open source object
+            </Link>
+          ) : null}
           <Fields
             value={{
               evidence_id: evidenceId,
@@ -130,9 +142,21 @@ export function EvidenceInspector({
                         key={i}
                         className="flex flex-wrap justify-between gap-3 py-3"
                       >
-                        <span className="font-semibold">
-                          {String(item.rule_name ?? item.rule_id)}
-                        </span>
+                        {capabilities.includes("scenarios:read") &&
+                        typeof evaluation.scenario_id === "string" &&
+                        typeof evaluation.scenario_iteration_id === "string" &&
+                        typeof item.rule_id === "string" ? (
+                          <Link
+                            className="ai-link"
+                            href={`/detection/${enc(evaluation.scenario_id)}/edit/rules/${enc(item.rule_id)}?iterationId=${enc(evaluation.scenario_iteration_id)}`}
+                          >
+                            {String(item.rule_name ?? item.rule_id)}
+                          </Link>
+                        ) : (
+                          <span className="font-medium">
+                            {String(item.rule_name ?? item.rule_id)}
+                          </span>
+                        )}
                         <Badge value={String(item.outcome)} />
                         <span className="text-sm">
                           {String(item.score_modifier ?? 0)} points
@@ -158,7 +182,8 @@ export function EvidenceInspector({
               linked evaluation is assumed.
             </Notice>
           ) : null}
-          {capabilities.includes("decisions:read") &&
+          {!sourceHref &&
+          capabilities.includes("decisions:read") &&
           typeof r?.decision_id === "string" ? (
             <Link
               className={actionClass}
@@ -181,6 +206,8 @@ export function ObservationDetail({
   runId: string;
   id: string;
 }) {
+  const router = useRouter();
+  const { capabilities } = useContext(AssistContext);
   const resource = `runs/${enc(runId)}/observations/${enc(id)}`;
   const query = useRead<Observation>(resource);
   const evidence = useRead<Evidence[]>(`${resource}/evidence`);
@@ -193,15 +220,16 @@ export function ObservationDetail({
     );
   const o = query.data;
   return (
-    <div className="space-y-[22px]">
+    <div className="ai-stack">
+      <Link className="ai-link" href={`${runPath(runId)}/observations`}>
+        <ArrowLeft className="size-4" />
+        All observations in this run
+      </Link>
       <div className="flex flex-wrap gap-2">
         <Badge value={o.category} />
         <Badge value={o.confidence} />
-        <Link
-          className="ml-auto text-sm text-[#1f4f96]"
-          href={`${root}/runs/${runId}`}
-        >
-          Source run →
+        <Link className="ml-auto ai-link" href={runPath(runId)}>
+          Source run
         </Link>
       </div>
       <Card title={o.title}>
@@ -236,8 +264,9 @@ export function ObservationDetail({
         <TextList items={o.alternative_explanations} />
       </Card>
       <Card
-        title="Evidence"
-        subtitle="Inspect saved transaction and evaluation records"
+        title="Evidence and source objects"
+        subtitle="Select a row to open its source page. Saved evidence remains available for inspection."
+        flush
       >
         {evidence.error ? (
           <ErrorState
@@ -247,34 +276,64 @@ export function ObservationDetail({
         ) : evidence.isPending ? (
           <Loading />
         ) : evidence.data.length ? (
-          <div className="divide-y">
-            {evidence.data.map((e) => (
-              <button
-                key={e.evidence_id}
-                className="block w-full rounded-lg px-2 py-4 text-left hover:bg-slate-50"
-                onClick={() => set("evidence", e.evidence_id)}
-              >
-                <p className="text-sm font-semibold">
-                  {e.transaction_id ?? e.evidence_id}
-                </p>
-                <p className="mt-2 text-sm leading-6 text-slate-600">
-                  {e.explanation}
-                </p>
-                <p className="mt-2 text-xs text-[#1f4f96]">View evidence →</p>
-              </button>
-            ))}
-          </div>
+          <table className="ai-table" aria-label="Observation evidence">
+            <thead>
+              <tr>
+                <th>Evidence</th>
+                <th>Source</th>
+                <th>
+                  <span className="sr-only">Saved snapshot</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {evidence.data.map((e) => {
+                const href = evidenceHref(e, capabilities);
+                const name =
+                  e.source?.name ?? e.transaction_id ?? e.evidence_id;
+                const open = () =>
+                  href ? router.push(href) : set("evidence", e.evidence_id);
+                return (
+                  <NavigationRow key={e.evidence_id} onOpen={open}>
+                    <td>
+                      <RowTitle onOpen={open}>{name}</RowTitle>
+                      <span className="ai-cell-sub">{e.explanation}</span>
+                    </td>
+                    <td data-label="Source">
+                      <Badge value={e.source_type ?? "saved_evidence"} />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="ai-button"
+                        aria-label={`Inspect saved evidence ${name}`}
+                        onClick={() => set("evidence", e.evidence_id)}
+                      >
+                        <FileSearch className="size-4" />
+                      </button>
+                    </td>
+                  </NavigationRow>
+                );
+              })}
+            </tbody>
+          </table>
         ) : (
           <Empty>No source snapshots were recorded.</Empty>
         )}
       </Card>
       <Card title="Recommended next step">
         <p className="text-sm leading-7">{o.recommended_action}</p>
+        {!o.related_proposals?.length ? (
+          <p className="ai-copy mt-3">
+            No proposal is linked to this observation. Review the run summary
+            for the explanation and follow-up evidence needs.
+          </p>
+        ) : null}
         {o.related_proposals?.map((p, i) => (
           <Link
             key={i}
             className={`${actionClass} mr-2 mt-4`}
-            href={`${root}/proposals/${p.proposal_id}`}
+            href={proposalPath(runId, p.proposal_id)}
           >
             View proposal {p.duplicate ? "(already proposed)" : ""}
           </Link>

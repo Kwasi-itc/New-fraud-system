@@ -1,125 +1,106 @@
 "use client";
-import { ArrowLeft, Lightbulb, Sparkles } from "lucide-react";
+import { Info, Lightbulb } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode } from "react";
-import { ObservationDetail } from "./observations";
-import { ListPage, Overview } from "./overview";
-import { ProposalDetail } from "./proposals";
+import { ListPage } from "./overview";
+import { ProposalEntry } from "./proposals";
 import { RunDetail } from "./runs";
-import { ManualRunControl, ManualRunRequests } from "./manual-runs";
-import { actionClass, AssistContext, Empty, root } from "./shared";
+import { ManualReviews } from "./manual-runs";
+import { AssistContext, Empty, root } from "./shared";
+import styles from "./ai-assist.module.css";
 
 export function AiAssistWorkspace({
   tenant,
   scope,
   capabilities,
+  actorId,
   path,
 }: {
   tenant: string;
   scope: string;
   capabilities: string[];
+  actorId: string;
   path: string[];
 }) {
-  const section = path[0] ?? "overview";
+  const section = path[0] ?? "runs";
   let body: ReactNode;
-  let title = "AI Assist";
-  if (section === "overview") body = <Overview />;
-  else if (section === "observations") {
-    title = "Observations";
-    body = <ListPage kind="observations" />;
-  } else if (section === "proposals") {
-    title = path[1] ? "Proposal details" : "Proposals";
-    body = path[1] ? (
-      <ProposalDetail id={path[1]} />
-    ) : (
-      <ListPage kind="proposals" />
-    );
-  } else if (
-    section === "runs" &&
-    path[1] &&
-    path[2] === "observations" &&
-    path[3]
-  ) {
-    title = "Observation details";
+  const history =
+    !path.length || section === "overview" || (section === "runs" && !path[1]);
+  if (history)
     body = (
-      <ObservationDetail
-        key={`${path[1]}:${path[3]}`}
-        runId={path[1]}
-        id={path[3]}
+      <>
+        <ManualReviews />
+        <ListPage kind="runs" />
+        <div className="ai-note mt-[18px]">
+          <Info className="size-4 shrink-0" />
+          <span>
+            Select a run to review its overview, observations, and proposals.
+            Running and failed reviews retain their own progress details.
+          </span>
+        </div>
+      </>
+    );
+  else if (section === "runs" && path[1])
+    body = (
+      <RunDetail
+        key={path[1]}
+        id={path[1]}
+        section={path[2] ?? "overview"}
+        detailId={path[3]}
       />
     );
-  } else if (section === "runs") {
-    title = path[1] ? "Run details" : "Run history";
-    body = path[1] ? (
-      <RunDetail key={path[1]} id={path[1]} />
-    ) : (
-      <><ManualRunRequests /><ListPage kind="runs" /></>
-    );
-  } else body = <Empty>AI Assist page not found.</Empty>;
-  return (
-    <AssistContext.Provider value={{ tenant, scope, capabilities }}>
-      <div className="mx-auto w-full max-w-[1280px] space-y-[22px]">
-        <nav
-          aria-label="Breadcrumb"
-          className="flex items-center gap-2 text-[13px] text-slate-500"
-        >
-          <Link href={root} className="text-[#1f4f96]">
-            AI Assist
-          </Link>
-          {section !== "overview" ? (
-            <>
-              <span>/</span>
-              <span>{title}</span>
-            </>
-          ) : null}
-        </nav>
-        <header>
-          <div className="flex items-center gap-3">
-            <Sparkles className="size-6 text-[#1f4f96]" />
-            <h1 className="text-[30px] font-semibold leading-tight tracking-[-0.045em] text-slate-900">
-              {title}
-            </h1>
+  else if (section === "proposals" && path[1])
+    body = <ProposalEntry id={path[1]} />;
+  else if (section === "observations" || section === "proposals")
+    body = (
+      <>
+        <header className="ai-header">
+          <div>
+            <h1>{section === "observations" ? "Observations" : "Proposals"}</h1>
+            <p>
+              Saved findings across available runs. Select an item to open its
+              source run.
+            </p>
           </div>
-          <p className="mt-2 text-[13px] text-slate-500">
-            Review findings and suggested rule changes from your transaction
-            activity.
-          </p>
-          <ManualRunControl key={`${scope}:${tenant}`} />
         </header>
-        <nav aria-label="AI Assist sections" className="flex flex-wrap gap-2">
-          {[
-            ["", "Overview"],
-            ["observations", "Observations"],
-            ["proposals", "Proposals"],
-            ["runs", "Run history"],
-          ].map(([href, name]) => (
-            <Link
-              key={name}
-              href={`${root}${href ? `/${href}` : ""}`}
-              aria-current={
-                section === (href || "overview") ? "page" : undefined
-              }
-              className={`${actionClass} ${section === (href || "overview") ? "border-blue-200 bg-[#eef4ff]" : ""}`}
-            >
-              {name}
-            </Link>
-          ))}
+        <ListPage kind={section} />
+      </>
+    );
+  else body = <Empty>AI Assist page not found.</Empty>;
+  return (
+    <AssistContext.Provider value={{ tenant, scope, capabilities, actorId }}>
+      <div
+        className={styles.workspace}
+        onClickCapture={(event) => {
+          // Safari does not focus mouse-clicked buttons by default. Set the
+          // trigger focus before a dialog opens so closing it can restore focus.
+          const button = event.target instanceof Element
+            ? event.target.closest<HTMLButtonElement>("button")
+            : null;
+          if (button && !button.disabled) button.focus({ preventScroll: true });
+        }}
+      >
+        <nav aria-label="Breadcrumb" className="ai-breadcrumb">
+          <Link href={root}>AI Assist</Link>
+          <span>/</span>
+          <span>
+            {history
+              ? "Run history"
+              : section === "runs"
+                ? `Run ${path[1].slice(0, 8)}`
+                : section === "proposals"
+                  ? "Proposals"
+                  : "Observations"}
+          </span>
         </nav>
-        {path.length > 1 ? (
-          <Link
-            href={`${root}/${section}`}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[#1f4f96]"
-          >
-            <ArrowLeft className="size-4" />
-            Back to {section === "runs" ? "run history" : section}
-          </Link>
-        ) : null}
         {body}
-        <p className="flex items-center gap-2 text-xs text-slate-500">
-          <Lightbulb className="size-4" />
-          Suggestions require human review. Approving creates a draft;
-          publishing remains a separate action.
-        </p>
+        <footer className="ai-footer">
+          <span>AI Assist</span>
+          <span className="ai-row">
+            <Lightbulb className="size-4" />
+            Human review before any rule change
+          </span>
+        </footer>
       </div>
     </AssistContext.Provider>
   );

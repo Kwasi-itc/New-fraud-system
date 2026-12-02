@@ -9,7 +9,6 @@ import {
 import { DecisionEngineApiError } from "@/lib/decision-engine-api";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, FileSearch, X } from "lucide-react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   createContext,
@@ -20,7 +19,12 @@ import {
   type ReactNode,
 } from "react";
 
-export type Scope = { tenant: string; scope: string; capabilities: string[] };
+export type Scope = {
+  tenant: string;
+  scope: string;
+  capabilities: string[];
+  actorId?: string;
+};
 
 export const AssistContext = createContext<Scope>({
   tenant: "",
@@ -66,67 +70,141 @@ export function date(value?: string) {
       }).format(d) + " UTC";
 }
 
-export const actionClass =
-  "inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#1f4f96] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+export const actionClass = "ai-button";
+
+export const runPath = (id: string) => `${root}/runs/${enc(id)}`;
+export const observationPath = (runId: string, id: string) =>
+  `${runPath(runId)}/observations/${enc(id)}`;
+export const proposalPath = (runId: string, id: string) =>
+  `${runPath(runId)}/proposals/${enc(id)}`;
+export const sourceLabel = (value?: string) =>
+  ({ scheduled: "Scheduled", manual: "Manual", cli: "CLI", legacy: "Legacy" })[
+    value ?? ""
+  ] ?? "Source not recorded";
+
+export function Actor({ id }: { id?: string }) {
+  const { actorId } = useContext(AssistContext);
+  return (
+    <span title={id}>
+      {id === actorId && id
+        ? "You"
+        : id
+          ? `User ${id.slice(0, 8)}`
+          : "Not recorded"}
+    </span>
+  );
+}
+
+// A native button in the first cell supplies keyboard navigation; the row
+// also accepts clicks anywhere without changing table semantics.
+export function NavigationRow({
+  onOpen,
+  children,
+}: {
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <tr
+      className="ai-click-row"
+      onClick={(event) => {
+        if (
+          !(event.target instanceof Element) ||
+          event.target.closest("button,a,input,select,textarea")
+        )
+          return;
+        if (window.getSelection()?.toString()) return;
+        onOpen();
+      }}
+    >
+      {children}
+    </tr>
+  );
+}
+
+export function RowTitle({
+  children,
+  onOpen,
+  name,
+}: {
+  children: ReactNode;
+  onOpen: () => void;
+  name?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="ai-row-title"
+      aria-label={name}
+      onClick={onOpen}
+    >
+      {children}
+    </button>
+  );
+}
 
 export function Card({
   title,
   subtitle,
   children,
+  action,
+  flush = false,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
+  action?: ReactNode;
+  flush?: boolean;
 }) {
   return (
-    <section className="overflow-hidden rounded-[14px] border border-slate-200 bg-white">
-      <header className="border-b border-slate-200 px-[22px] py-[19px]">
-        <h2 className="text-[17px] font-semibold tracking-tight text-slate-900">
-          {title}
-        </h2>
-        {subtitle ? (
-          <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
-        ) : null}
+    <section className="ai-frame">
+      <header className="ai-panel-head">
+        <div>
+          <h2>{title}</h2>
+          {subtitle ? (
+            <p className="mt-1 text-xs text-slate-500">{subtitle}</p>
+          ) : null}
+        </div>
+        {action}
       </header>
-      <div className="p-[22px]">{children}</div>
+      <div className={flush ? undefined : "ai-panel-body"}>{children}</div>
     </section>
   );
 }
 
 export function Badge({ value }: { value: string }) {
   const color = ["approve", "approved", "completed", "high"].includes(value)
-    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    ? "positive"
     : ["failed", "validation_failed", "rejected", "decline"].includes(value)
-      ? "border-red-200 bg-red-50 text-red-800"
+      ? "negative"
       : [
             "pending",
             "review",
             "running",
+            "queued",
             "revision_requested",
             "medium",
           ].includes(value)
-        ? "border-amber-200 bg-amber-50 text-amber-800"
-        : "border-slate-200 bg-slate-50 text-slate-600";
+        ? "amber"
+        : value === "manual"
+          ? "blue"
+          : "";
   return (
-    <span
-      className={`inline-flex rounded-md border px-2 py-1 text-[11px] font-semibold ${color}`}
-    >
-      {label(value)}
+    <span className={`ai-badge ${color}`}>
+      {value === "cli"
+        ? "CLI"
+        : label(value).replace(/^./, (c) => c.toUpperCase())}
     </span>
   );
 }
 
 export function Notice({ children }: { children: ReactNode }) {
-  return (
-    <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
-      {children}
-    </p>
-  );
+  return <div className="ai-note amber">{children}</div>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 py-5 text-sm leading-6 text-slate-500">
+    <div className="ai-empty">
       <FileSearch className="mt-1 size-5 shrink-0" />
       {children}
     </div>
@@ -225,7 +303,7 @@ export function useRead<T>(
   resource: string,
   params?: URLSearchParams,
   enabled = true,
-  poll: boolean | number = false,
+  poll: boolean | number | ((data: T | undefined) => number | false) = false,
   shouldPoll?: (data: T | undefined) => boolean,
 ) {
   const { tenant, scope } = useContext(AssistContext);
@@ -248,7 +326,11 @@ export function useRead<T>(
       [401, 403, 404].includes(query.state.error.status)
         ? false
         : poll && (!shouldPoll || shouldPoll(query.state.data))
-          ? typeof poll === "number" ? poll : 15000
+          ? typeof poll === "function"
+            ? poll(query.state.data)
+            : typeof poll === "number"
+              ? poll
+              : 15000
           : false,
     refetchIntervalInBackground: false,
   });
@@ -335,6 +417,12 @@ export function Filters({
   const { search, set, apply } = useFilters();
   const [entityType, setEntityType] = useState(search.get("entity_type") ?? "");
   const [entityId, setEntityId] = useState(search.get("entity_id") ?? "");
+  function dateValue(key: string) {
+    const value = Date.parse(search.get(key) ?? "");
+    return Number.isFinite(value)
+      ? new Date(value - (key === "to" ? 1 : 0)).toISOString().slice(0, 10)
+      : "";
+  }
   const selects =
     kind === "observations"
       ? [
@@ -368,22 +456,62 @@ export function Filters({
   if (kind === "proposals")
     selects.push({ key: "kind", options: ["new_scenario", "revise_scenario"] });
   if (kind === "runs")
-    selects.push({ key: "trigger_source", options: ["scheduled", "manual", "cli", "legacy"] });
+    selects.push({
+      key: "trigger_source",
+      options: ["scheduled", "manual", "cli", "legacy"],
+    });
   return (
-    <div className="mb-5 flex flex-wrap items-end gap-3">
+    <div className="ai-filters">
+      {["from", "to"].map((k) => (
+        <label key={k} className="ai-field">
+          {k === "from" ? "From" : "To"}
+          <input
+            type="date"
+            aria-label={`${k} date`}
+            className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            value={dateValue(k)}
+            onChange={(e) => {
+              const value = e.target.value;
+              // API upper bounds are exclusive; the visible To date includes
+              // that entire UTC day, including when From and To are equal.
+              set(
+                k,
+                value
+                  ? new Date(
+                      Date.parse(`${value}T00:00:00Z`) +
+                        (k === "to" ? 86400000 : 0),
+                    ).toISOString()
+                  : "",
+              );
+            }}
+          />
+        </label>
+      ))}
       {selects.map((s) => (
-        <label key={s.key} className="text-xs text-slate-500">
-          {label(s.key)}
+        <label key={s.key} className="ai-field">
+          {s.key === "trigger_source"
+            ? "Source"
+            : label(s.key).replace(/^./, (c) => c.toUpperCase())}
           <select
-            aria-label={label(s.key)}
+            aria-label={
+              s.key === "trigger_source" ? "Run source" : label(s.key)
+            }
             className="mt-1 block rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
             value={search.get(s.key) ?? ""}
             onChange={(e) => set(s.key, e.target.value)}
           >
-            <option value="">All</option>
+            <option value="">
+              {s.key === "trigger_source"
+                ? "All sources"
+                : s.key === "status"
+                  ? "All statuses"
+                  : "All"}
+            </option>
             {s.options.map((v) => (
               <option key={v} value={v}>
-                {label(v)}
+                {v === "cli"
+                  ? "CLI"
+                  : label(v).replace(/^./, (c) => c.toUpperCase())}
               </option>
             ))}
           </select>
@@ -411,20 +539,6 @@ export function Filters({
           />
         </label>
       ) : null}
-      {["from", "to"].map((k) => (
-        <label key={k} className="text-xs text-slate-500">
-          {k} (UTC)
-          <input
-            type="date"
-            aria-label={`${k} date`}
-            className="mt-1 block rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            value={search.get(k)?.slice(0, 10) ?? ""}
-            onChange={(e) =>
-              set(k, e.target.value ? `${e.target.value}T00:00:00Z` : "")
-            }
-          />
-        </label>
-      ))}
       {kind === "observations" ? (
         <>
           <button
@@ -471,23 +585,32 @@ export function Filters({
 
 export type Pagination = { has_more: boolean; next_cursor?: string };
 
-export function Pages({ pagination }: { pagination?: Pagination }) {
+export function Pages({ pagination, count = 0 }: { pagination?: Pagination; count?: number }) {
   const { search, set } = useFilters();
+  const previous = useRef<{ filter: string; cursors: string[] }>({filter:"",cursors:[]});
+  const filter = new URLSearchParams(search.toString());
+  filter.delete("cursor");
+  const scope = filter.toString();
   if (!pagination) return null;
   return (
-    <div className="mt-5 flex justify-end gap-2">
-      {search.has("cursor") ? (
-        <button className={actionClass} onClick={() => set("cursor", "")}>
-          First page
-        </button>
-      ) : null}
+    <div className="ai-pagination">
+      <span>{count} {count === 1 ? "result" : "results"} on this page</span><div className="ai-row">
+      <button className={actionClass} disabled={!search.has("cursor")} onClick={() => {
+        const cursor = previous.current.filter === scope ? previous.current.cursors.pop() : "";
+        set("cursor",cursor ?? "");
+      }}>Previous</button>
       <button
-        disabled={!pagination.has_more}
+        disabled={!pagination.has_more || !pagination.next_cursor}
         className={actionClass}
-        onClick={() => set("cursor", pagination.next_cursor ?? "")}
+        onClick={() => {
+          if (previous.current.filter !== scope) previous.current = {filter:scope,cursors:[]};
+          previous.current.cursors.push(search.get("cursor") ?? "");
+          set("cursor", pagination.next_cursor ?? "");
+        }}
       >
-        Next page <ArrowRight className="size-4" />
+        Next <ArrowRight className="size-4" />
       </button>
+      </div>
     </div>
   );
 }
@@ -509,67 +632,126 @@ export function Coverage({ run }: { run?: AssistRun }) {
   );
 }
 
-export function ObservationRows({ items }: { items: Observation[] }) {
-  return items.length ? (
-    <div className="divide-y divide-slate-100">
-      {items.map((o) => (
-        <Link
-          key={`${o.run_id}:${o.observation_id}`}
-          href={`${root}/runs/${enc(o.run_id)}/observations/${enc(o.observation_id)}`}
-          className="block rounded-lg px-2 py-4 hover:bg-slate-50"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h3 className="text-base font-semibold text-slate-900">
-              {o.title}
-            </h3>
-            <div className="flex gap-2">
-              <Badge value={o.category} />
-              <Badge value={o.confidence} />
-            </div>
-          </div>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-            {o.analysis_preview ?? o.analysis}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
-            <span>{date(o.created_at)}</span>
-            {o.evidence_count != null ? (
-              <span>{o.evidence_count} evidence records</span>
-            ) : null}
-            {o.relevant_entities?.slice(0, 3).map((e, i) => (
-              <span key={i} className="break-all">
-                {label(e.entity_type)}: {e.id}
+const observationConfidence: ReadonlyMap<string, number> = new Map([
+  ["high", 3], ["medium", 2], ["low", 1],
+]);
+
+export function ObservationRows({
+  items,
+  compact = false,
+}: {
+  items: Observation[];
+  compact?: boolean;
+}) {
+  const router = useRouter();
+  const open = (o: Observation) =>
+    router.push(observationPath(o.run_id, o.observation_id));
+  const observations = [...items].sort(
+    (a, b) => (observationConfidence.get(b.confidence) ?? 0) - (observationConfidence.get(a.confidence) ?? 0),
+  );
+  if (!items.length)
+    return <Empty>No observations match this period and filters.</Empty>;
+  if (compact)
+    return (
+      <div className="ai-findings">
+        {observations.map((o) => (
+          <div
+            key={`${o.run_id}:${o.observation_id}`}
+            className="ai-click-row"
+            onClick={(event) => {
+              if (
+                !(event.target instanceof Element) ||
+                !event.target.closest("button")
+              )
+                open(o);
+            }}
+          >
+            <div>
+              <RowTitle onOpen={() => open(o)}>{o.title}</RowTitle>
+              <span className="ai-cell-sub">
+                {label(o.category)}
+                {o.evidence_count != null
+                  ? ` · ${o.evidence_count} evidence records`
+                  : ""}
               </span>
-            ))}
+            </div>
+            <Badge value={o.confidence} />
           </div>
-        </Link>
-      ))}
-    </div>
-  ) : (
-    <Empty>No observations match this period and filters.</Empty>
+        ))}
+      </div>
+    );
+  return (
+    <table className="ai-table" aria-label="Selected run observations">
+      <thead>
+        <tr>
+          <th>Finding</th>
+          <th>Confidence</th>
+          <th className="ai-num">Evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        {observations.map((o) => (
+          <NavigationRow
+            key={`${o.run_id}:${o.observation_id}`}
+            onOpen={() => open(o)}
+          >
+            <td>
+              <RowTitle onOpen={() => open(o)}>{o.title}</RowTitle>
+              <span className="ai-cell-sub"><Badge value={o.category} /></span>
+            </td>
+            <td data-label="Confidence">
+              <Badge value={o.confidence} />
+            </td>
+            <td className="ai-num" data-label="Evidence">
+              {o.evidence_count ?? "—"}
+              {o.evidence_count != null ? " records" : ""}
+            </td>
+          </NavigationRow>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
-export function ProposalRows({ items }: { items: AssistProposal[] }) {
+export function ProposalRows({
+  items,
+  runId,
+}: {
+  items: AssistProposal[];
+  runId?: string;
+}) {
+  const router = useRouter();
   return items.length ? (
-    <div className="divide-y divide-slate-100">
-      {items.map((p) => (
-        <Link
-          key={p.id}
-          href={`${root}/proposals/${enc(p.id)}`}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg px-2 py-4 hover:bg-slate-50"
-        >
-          <div>
-            <h3 className="font-semibold text-slate-900">
-              {p.title || "Legacy proposal"}
-            </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              {label(p.kind)} · {p.object_type} · {date(p.created_at)}
-            </p>
-          </div>
-          <Badge value={p.status} />
-        </Link>
-      ))}
-    </div>
+    <table className="ai-table" aria-label="Selected run proposals">
+      <thead>
+        <tr>
+          <th>Proposed change</th>
+          <th>Type</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((p) => {
+          const open = () => router.push(proposalPath(runId ?? p.run_id, p.id));
+          return (
+            <NavigationRow key={p.id} onOpen={open}>
+              <td>
+                <RowTitle onOpen={open}>
+                  {p.title || "Legacy proposal"}
+                </RowTitle>
+                <span className="ai-cell-sub">
+                  {p.object_type} · {date(p.created_at)}
+                </span>
+              </td>
+              <td data-label="Type">{label(p.kind)}</td>
+              <td data-label="Status">
+                <Badge value={p.status} />
+              </td>
+            </NavigationRow>
+          );
+        })}
+      </tbody>
+    </table>
   ) : (
     <Empty>No proposals match these filters.</Empty>
   );
@@ -579,10 +761,12 @@ export function Modal({
   title,
   onClose,
   children,
+  narrow = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  narrow?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -600,9 +784,9 @@ export function Modal({
         e.preventDefault();
         onClose();
       }}
-      className="m-auto max-h-[90vh] w-[min(900px,94vw)] overflow-auto rounded-2xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/30"
+      className={`ai-dialog${narrow ? " ai-manual-dialog" : ""}`}
     >
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4">
+      <header className="ai-panel-head">
         <h2 className="text-lg font-semibold">{title}</h2>
         <button
           aria-label="Close details"
@@ -612,7 +796,7 @@ export function Modal({
           <X className="size-4" />
         </button>
       </header>
-      <div className="space-y-5 p-6">{children}</div>
+      <div className="ai-panel-body space-y-5">{children}</div>
     </dialog>
   );
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { OperandDetailsTooltip } from "@/components/detection/operand-details-tooltip";
 
 export type OperandOption = {
   value: string;
@@ -97,6 +98,7 @@ export function RuleOperandSelector({
   prefix,
   invalid = false,
   selectedMeta,
+  selectedDetails,
   groups,
   actions = [],
   panelPosition = "bottom",
@@ -113,6 +115,7 @@ export function RuleOperandSelector({
   prefix?: ReactNode;
   invalid?: boolean;
   selectedMeta?: string;
+  selectedDetails?: ReactNode;
   groups?: OperandOptionGroup[];
   actions?: OperandAction[];
   panelPosition?: "bottom" | "top";
@@ -123,6 +126,42 @@ export function RuleOperandSelector({
   const [search, setSearch] = useState("");
   const [activeGroupPath, setActiveGroupPath] = useState<string[]>([]);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const detailsId = useId();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const closeDetailsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showDetails = () => {
+    if (closeDetailsTimer.current) clearTimeout(closeDetailsTimer.current);
+    setDetailsOpen(true);
+  };
+  const hideDetails = () => {
+    if (closeDetailsTimer.current) clearTimeout(closeDetailsTimer.current);
+    closeDetailsTimer.current = setTimeout(() => setDetailsOpen(false), 150);
+  };
+  const showTooltip = Boolean(selectedDetails) && detailsOpen && !open;
+
+  useEffect(() => () => {
+    if (closeDetailsTimer.current) clearTimeout(closeDetailsTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (!showTooltip) return;
+    const dismiss = () => setDetailsOpen(false);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismiss();
+    };
+    // Keep the tooltip aligned by closing it when its surrounding page moves.
+    const onScroll = (event: Event) => {
+      if (!(event.target instanceof Node) || !document.getElementById(detailsId)?.contains(event.target)) dismiss();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [showTooltip, detailsId]);
 
   const selectedOption = useMemo(
     () => options.find((option) => option.value === value) ?? null,
@@ -210,11 +249,18 @@ export function RuleOperandSelector({
   }, [activeGroupPath.length, open, search]);
 
   return (
-    <div ref={rootRef} className={cn("relative", className)}>
+    <div ref={rootRef} className={cn("relative", className)}
+      onMouseEnter={selectedDetails ? showDetails : undefined}
+      onMouseLeave={selectedDetails ? hideDetails : undefined}
+      onFocus={selectedDetails ? showDetails : undefined}
+      onBlur={selectedDetails ? hideDetails : undefined}
+      tabIndex={disabled && selectedDetails ? 0 : undefined}
+      aria-describedby={disabled && showTooltip ? detailsId : undefined}>
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => { setDetailsOpen(false); setOpen((current) => !current); }}
+        aria-describedby={!disabled && showTooltip ? detailsId : undefined}
         className={cn(
           "group flex min-h-10 w-full items-center justify-between gap-2 rounded-sm border bg-white px-2 text-left text-[13px] outline-none transition",
           invalid
@@ -249,6 +295,10 @@ export function RuleOperandSelector({
         </span>
         <ChevronDown className="size-4 shrink-0 text-slate-400" />
       </button>
+
+      {showTooltip ? <OperandDetailsTooltip id={detailsId} anchor={rootRef} onMouseEnter={showDetails} onMouseLeave={hideDetails}>
+        {selectedDetails}
+      </OperandDetailsTooltip> : null}
 
       {open ? (
         <div

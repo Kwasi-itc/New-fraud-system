@@ -1,160 +1,481 @@
 "use client";
-import { adaptationApi, type AssistRun, type AssistRunRequest, type RunReviewCommand } from "@/lib/adaptation-api";
+import {
+  adaptationApi,
+  type AssistRunRequest,
+  type RunReviewCommand,
+} from "@/lib/adaptation-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, Play, TriangleAlert } from "lucide-react";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useContext, useEffect, useRef, useState } from "react";
-import { actionClass, AssistContext, Badge, Card, date, Empty, enc, ErrorState, Loading, Notice, root, useRead } from "./shared";
-import { Elapsed, RunProgress } from "./run-progress";
+import {
+  ChevronDown,
+  Clock3,
+  History,
+  Info,
+  Loader2,
+  Play,
+  Bot,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useContext, useRef, useState } from "react";
+import {
+  Actor,
+  AssistContext,
+  Badge,
+  date,
+  Empty,
+  enc,
+  ErrorState,
+  Loading,
+  Modal,
+  NavigationRow,
+  Notice,
+  RowTitle,
+  runPath,
+  useRead,
+} from "./shared";
 
-function isActive(request?: AssistRunRequest) {
-  return request?.status === "queued" || request?.status === "running";
+const hour = 3600000;
+const isActive = (request?: AssistRunRequest) =>
+  request?.status === "queued" || request?.status === "running";
+function periodLabel(request: AssistRunRequest) {
+  return request.window_start && request.window_end
+    ? `${date(request.window_start)} – ${date(request.window_end)} (end exclusive)`
+    : "Latest eligible completed hour";
+}
+function validate(period: string, start: string, end: string) {
+  if (period === "latest") return "";
+  const from = Date.parse(`${start}Z`),
+    until = Date.parse(`${end}Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(until))
+    return "Choose both the start and end of the review period.";
+  if (from % hour || until % hour)
+    return "Choose exact UTC hours, with minutes set to 00.";
+  if (until <= from || until - from > 24 * hour)
+    return "Choose a review period from 1 to 24 hours.";
+  if (until > Math.floor(Date.now() / hour) * hour)
+    return "The review cannot include a future or incomplete hour.";
+  return "";
 }
 
-function ManualRequestProgress({ request }: { request: AssistRunRequest }) {
-  const run = useRead<AssistRun>(`runs/${enc(request.run_id ?? "")}`, undefined, !!request.run_id, 2000, data => data?.status === "running");
-  const active = isActive(request);
-  return <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-4">
-    <div role="status" className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
-      {active ? <Loader2 aria-hidden="true" className="size-4 animate-spin text-blue-600" /> : request.status === "completed" ? <CheckCircle2 aria-hidden="true" className="size-4 text-emerald-600" /> : <TriangleAlert aria-hidden="true" className="size-4 text-amber-700" />}
-      <span>{request.status === "queued" ? "Manual review queued" : request.status === "running" ? "Manual review is running" : request.status === "completed" ? "Manual review completed" : "Manual review failed"}</span>
-      <span className="font-normal text-slate-500">· <Elapsed start={request.started_at ?? request.created_at} end={request.finished_at} active={active} /></span>
-    </div>
-    <p className="mt-2 text-xs text-slate-600">{request.window_start && request.window_end ? <>Selected period: {date(request.window_start)} – {date(request.window_end)} (end exclusive)</> : "Latest eligible completed hour at request time"}</p>
-    {request.status === "queued" ? <p className="mt-2 text-sm text-slate-600">Waiting to start. The reviewer is notified now; it starts as soon as worker capacity and the selected data period are ready, without waiting for the hourly schedule.</p> : null}
-    {run.data && request.status !== "queued" ? <RunProgress run={run.data} /> : null}
-    {run.error ? <ErrorState error={run.error} retry={() => void run.refetch()} /> : null}
-    {request.failure_code ? <Notice>The review could not complete: {request.failure_code.replaceAll("_", " ")}. You can request a new review.</Notice> : null}
-    {request.run_id ? <Link className={`${actionClass} mt-3`} href={`${root}/runs/${enc(request.run_id)}`}>{active ? "View live progress" : "View review results"}</Link> : <Link className={`${actionClass} mt-3`} href={`${root}/runs`}>View request history</Link>}
-    {request.status === "queued" ? <p className="mt-3 text-xs text-slate-500">If it stays queued, the reviewer may be busy or unavailable. This request stays saved; leaving this page does not cancel it.</p> : null}
-  </div>;
-}
-
-export function ManualRunControl() {
+export function ManualReviews() {
   const { tenant, scope, capabilities } = useContext(AssistContext);
   const canRun = capabilities.includes("adaptation:run");
   const router = useRouter();
-  const pathname = usePathname();
   const client = useQueryClient();
-  const key = useRef<{ id: string; command: RunReviewCommand } | null>(null);
-  const follow = useRef<string | null>(null);
-  const [requested, setRequested] = useState<AssistRunRequest | null>(null);
+  // Kept outside the dialog so closing it never discards an ambiguous command.
+  const commandRef = useRef<{ id: string; command: RunReviewCommand } | null>(
+    null,
+  );
+  const [modal, setModal] = useState<"new" | string | null>(null);
   const [period, setPeriod] = useState("latest");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [currentHour, setCurrentHour] = useState(() => Math.floor(Date.now() / 3600000) * 3600000);
-  const utcTimestamp = (value: string) => {
-    const timestamp = Date.parse(`${value}Z`);
-    return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : undefined;
-  };
-  const command: RunReviewCommand = period === "latest" ? {} : {
-    window_start: utcTimestamp(start),
-    window_end: utcTimestamp(end),
-  };
-  const startTime = Date.parse(command.window_start ?? "");
-  const endTime = Date.parse(command.window_end ?? "");
-  const hour = 3600000;
-  const invalid = period !== "latest" && (
-    !Number.isFinite(startTime) || !Number.isFinite(endTime) ||
-    startTime % hour !== 0 || endTime % hour !== 0 || endTime <= startTime ||
-    endTime - startTime > 24 * hour || endTime > currentHour
+  const [accepted, setAccepted] = useState<AssistRunRequest>();
+  const [expanded, setExpanded] = useState(false);
+  const requests = useRead<{ run_requests: AssistRunRequest[] }>(
+    "run-requests",
+    new URLSearchParams({ limit: "10" }),
+    true,
+    data => data?.run_requests.some(isActive) ? 2000 : 15000,
   );
-  const requests = useRead<{ run_requests: AssistRunRequest[] }>("run-requests", new URLSearchParams({ limit: "1" }), canRun, true);
-  const latest = requests.data?.run_requests[0];
-  const target = isActive(latest) && latest?.id !== requested?.id ? latest : requested ?? latest;
-  const detail = useRead<AssistRunRequest>(`run-requests/${enc(target?.id ?? "")}`, undefined, canRun && !!target?.id, 2000, isActive);
-  const current = detail.data ?? target;
-  const active = isActive(current) || (latest?.id !== current?.id && isActive(latest));
+  const saved = requests.data?.run_requests ?? [];
+  const current = saved.find((r) => r.id === accepted?.id) ?? accepted;
+  const rows =
+    current && !saved.some((r) => r.id === current.id)
+      ? [current, ...saved]
+      : saved;
+  const active = rows.find(isActive);
+  const selected = rows.find((r) => r.id === modal);
+  const detail = useRead<AssistRunRequest>(
+    `run-requests/${enc(selected?.id ?? "")}`,
+    undefined,
+    !!selected,
+    2000,
+    isActive,
+  );
+  const selectedRequest = detail.data ?? selected;
+  const invalid = validate(period, start, end);
   const mutation = useMutation({
     mutationFn: () => {
-      key.current ??= { id: crypto.randomUUID(), command };
-      return adaptationApi.requestRun(tenant, key.current.id, key.current.command);
+      commandRef.current ??= {
+        id: crypto.randomUUID(),
+        command:
+          period === "latest"
+            ? {}
+            : {
+                window_start: new Date(`${start}Z`).toISOString(),
+                window_end: new Date(`${end}Z`).toISOString(),
+              },
+      };
+      return adaptationApi.requestRun(
+        tenant,
+        commandRef.current.id,
+        commandRef.current.command,
+      );
     },
-    onSuccess: async (accepted) => {
-      key.current = null;
-      follow.current = accepted.id;
-      setRequested(accepted);
-      client.setQueryData(["adaptation", scope, tenant, `run-requests/${enc(accepted.id)}`, ""], accepted);
-      client.setQueryData(["adaptation", scope, tenant, "run-requests", "limit=1"], { run_requests: [accepted], pagination: { has_more: false } });
-      await client.invalidateQueries({ queryKey: ["adaptation", scope, tenant] });
+    onSuccess: async (request) => {
+      commandRef.current = null;
+      setAccepted(request);
+      setExpanded(true);
+      setModal(null);
+      await client.invalidateQueries({
+        queryKey: ["adaptation", scope, tenant],
+      });
     },
     onError: async () => {
-      // Preserve the key after an ambiguous network failure so retries cannot
-      // enqueue a second review after the first request already committed.
-      await client.invalidateQueries({ queryKey: ["adaptation", scope, tenant, "run-requests"] });
+      // The server may have committed before the response was lost. Retry the
+      // same key and body, and refresh history to discover an accepted request.
+      await client.invalidateQueries({
+        queryKey: ["adaptation", scope, tenant, "run-requests"],
+      });
     },
   });
-  useEffect(() => {
-    if (!current?.run_id || current.id !== follow.current) return;
-    follow.current = null;
-    const destination = `${root}/runs/${enc(current.run_id)}`;
-    if (pathname !== destination) router.push(destination);
-  }, [current, pathname, router]);
-  const locked = mutation.isPending || active || mutation.isError;
   function selectPeriod(value: string) {
-    setCurrentHour(Math.floor(Date.now() / hour) * hour);
     setPeriod(value);
     if (value === "6" || value === "24") {
-      const completedEnd = Math.floor((Date.now() - 5 * 60000) / hour) * hour;
-      setEnd(new Date(completedEnd).toISOString().slice(0, 16));
-      setStart(new Date(completedEnd - Number(value) * hour).toISOString().slice(0, 16));
+      const until = Math.floor((Date.now() - 5 * 60000) / hour) * hour;
+      setEnd(new Date(until).toISOString().slice(0, 16));
+      setStart(
+        new Date(until - Number(value) * hour).toISOString().slice(0, 16),
+      );
     }
   }
-  if (!canRun) return null;
-  return <div className="mt-4 space-y-3">
-    {!active ? <fieldset disabled={locked} className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-      <label className="space-y-1 text-xs font-medium text-slate-600">
-        <span className="block">Review period</span>
-        <select aria-label="Review period" value={period} onChange={event => selectPeriod(event.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
-          <option value="latest">Latest eligible completed hour</option>
-          <option value="6">Last 6 completed hours</option>
-          <option value="24">Last 24 completed hours</option>
-          <option value="custom">Custom date/time range</option>
-        </select>
-      </label>
-      {period !== "latest" ? <>
-        <label className="space-y-1 text-xs font-medium text-slate-600">
-          <span className="block">From (UTC)</span>
-          <input aria-label="Review from (UTC)" type="datetime-local" step="3600" value={start} onChange={event => { setStart(event.target.value); setPeriod("custom"); setCurrentHour(Math.floor(Date.now() / hour) * hour); }} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" />
-        </label>
-        <label className="space-y-1 text-xs font-medium text-slate-600">
-          <span className="block">Until (UTC, exclusive)</span>
-          <input aria-label="Review until (UTC)" type="datetime-local" step="3600" value={end} onChange={event => { setEnd(event.target.value); setPeriod("custom"); setCurrentHour(Math.floor(Date.now() / hour) * hour); }} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" />
-        </label>
-      </> : null}
-    </fieldset> : null}
-    {invalid && !active ? <p role="alert" className="text-sm text-amber-800">Choose whole UTC hours, from 1 to 24 hours total, ending before the current incomplete hour.</p> : null}
-    <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className={actionClass} disabled={mutation.isPending || requests.isPending || !!requests.error || active || invalid}
-        onClick={() => mutation.mutate()}>
-        {mutation.isPending || active ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}{mutation.isPending ? "Starting review…" : current?.status === "running" ? "Review running" : active ? "Review queued" : "Run review"}
-      </button>
-      <p className="text-xs text-slate-500">Select the transaction period to review. Scheduled reviews continue. Recent hours may wait for the configured ingestion delay.</p>
-    </div>
-    {current && (!current.run_id || pathname !== `${root}/runs/${enc(current.run_id)}`) ? <ManualRequestProgress key={current.id} request={current} /> : null}
-    {detail.error ? <ErrorState error={detail.error} retry={() => void detail.refetch()} /> : null}
-    {mutation.error ? <ErrorState error={mutation.error} retry={() => mutation.mutate()} /> : null}
-    {requests.error ? <ErrorState error={requests.error} retry={() => void requests.refetch()} /> : null}
-  </div>;
-}
-
-export function ManualRunRequests() {
-  const requests = useRead<{ run_requests: AssistRunRequest[] }>("run-requests", new URLSearchParams({ limit: "10" }), true, 2000, data => data?.run_requests.some(isActive) ?? false);
-  return <Card title="Manual review requests" subtitle="Recent requests and their execution status">
-    {requests.isPending ? <Loading /> : requests.error ? <ErrorState error={requests.error} retry={() => void requests.refetch()} /> :
-      requests.data.run_requests.length ? <div className="divide-y divide-slate-100">
-        {requests.data.run_requests.map(request => <div key={request.id} className="space-y-2 py-4 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="font-semibold">Manual review · {date(request.created_at)}</span>
-            <Badge value={request.status} />
+  function requestAnother(request: AssistRunRequest) {
+    if (active || mutation.isPending) return;
+    mutation.reset();
+    setPeriod(request.window_start && request.window_end ? "custom" : "latest");
+    setStart(request.window_start?.slice(0, 16) ?? "");
+    setEnd(request.window_end?.slice(0, 16) ?? "");
+    setModal("new");
+  }
+  function openRequest(request: AssistRunRequest) {
+    if (request.run_id) router.push(runPath(request.run_id));
+    else setModal(request.id);
+  }
+  return (
+    <>
+      <header className="ai-header">
+        <div>
+          <div className="ai-kicker">
+            <Bot className="size-4" />
+            AI ASSIST
           </div>
-          <p className="break-all text-xs text-slate-500">Requested by {request.requested_by}</p>
-          <p className="text-xs text-slate-600">{request.window_start && request.window_end ? <>Review period: {date(request.window_start)} – {date(request.window_end)} (end exclusive)</> : "Review period: latest eligible completed hour at request time"}</p>
-          {request.run_id ? <Link className={actionClass} href={`${root}/runs/${request.run_id}`}>View review run</Link> : null}
-          {request.status === "queued" ? <p className="text-xs text-slate-500">Waiting for the review service and tenant capacity.</p> : null}
-          {request.failure_code ? <Notice>Review could not complete: {request.failure_code.replaceAll("_", " ")}. You can request another review.</Notice> : null}
-        </div>)}
-      </div> : <Empty>No manual reviews have been requested.</Empty>}
-  </Card>;
+          <h1>Run history</h1>
+          <p>
+            Explore each review run, its findings, and the changes proposed from
+            your activity.
+          </p>
+        </div>
+        <div className="ai-header-right">
+          {canRun ? (
+            <button
+              type="button"
+              className="ai-button primary"
+              disabled={
+                requests.isPending ||
+                !!requests.error ||
+                !!active ||
+                mutation.isPending
+              }
+              onClick={() => setModal("new")}
+            >
+              {active || mutation.isPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Play className="size-4" />
+              )}
+              {active ? `Review ${active.status}` : "Run review"}
+            </button>
+          ) : null}
+          <small>All times in UTC</small>
+        </div>
+      </header>
+      <details
+        className="ai-frame ai-requests"
+        open={expanded || !!active}
+        onToggle={(e) => setExpanded(e.currentTarget.open)}
+      >
+        <summary>
+          <div>
+            <span className="ai-row">
+              <History className="size-4" />
+              <strong className="font-medium">Manual review requests</strong>
+              <span className="ai-badge">{rows.length}</span>
+            </span>
+            <p className="ai-request-subtitle">
+              Recent requests and execution status ·{" "}
+              {active ? "One active request" : "No active request"}
+            </p>
+          </div>
+          <ChevronDown className="size-4" />
+        </summary>
+        {active ? (
+          <div className="ai-note blue m-4" role="status">
+            <Clock3 className="size-4 shrink-0" />
+            <span>
+              Manual review {active.status}.{" "}
+              {active.run_id
+                ? "Select the request below to open its review run."
+                : "Waiting for worker and tenant capacity; a run has not started yet."}{" "}
+              Scheduled reviews keep their place. Leaving this page does not
+              cancel the request.
+            </span>
+          </div>
+        ) : null}
+        {current?.status === "failed" ? (
+          <div className="m-4">
+            <Notice>
+              Manual review failed:{" "}
+              {current.failure_code?.replaceAll("_", " ") ??
+                "Review could not complete"}
+              . You can request another review.
+            </Notice>
+          </div>
+        ) : null}
+        {requests.isPending ? (
+          <div className="ai-panel-body">
+            <Loading />
+          </div>
+        ) : requests.error ? (
+          <div className="ai-panel-body">
+            <ErrorState
+              error={requests.error}
+              retry={() => void requests.refetch()}
+            />
+          </div>
+        ) : rows.length ? (
+          <table className="ai-table" aria-label="Manual review requests">
+            <thead>
+              <tr>
+                <th>Requested</th>
+                <th>Review period</th>
+                <th>Requested by</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((request) => (
+                <NavigationRow
+                  key={request.id}
+                  onOpen={() => openRequest(request)}
+                >
+                  <td>
+                    <RowTitle onOpen={() => openRequest(request)}>
+                      {date(request.created_at)}
+                    </RowTitle>
+                    <span className="ai-cell-sub ai-mono">
+                      {request.id.slice(0, 8)}
+                    </span>
+                  </td>
+                  <td data-label="Review period">{periodLabel(request)}</td>
+                  <td data-label="Requested by">
+                    <Actor id={request.requested_by} />
+                  </td>
+                  <td data-label="Status">
+                    <Badge value={request.status} />
+                    {!request.run_id ? (
+                      <span className="ai-cell-sub">
+                        No run {request.status === "queued" ? "yet" : "created"}
+                      </span>
+                    ) : null}
+                  </td>
+                </NavigationRow>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty>No manual reviews have been requested.</Empty>
+        )}
+      </details>
+      {requests.error && !expanded ? (
+        <ErrorState
+          error={requests.error}
+          retry={() => void requests.refetch()}
+        />
+      ) : null}
+      {modal === "new" && canRun ? (
+        <Modal
+          title="Run a manual review"
+          narrow
+          onClose={() => {
+            if (!mutation.isPending) setModal(null);
+          }}
+        >
+          <p className="ai-copy">
+            Choose the transaction period to analyse. This queues a background
+            review; it does not change scheduled reviews.
+          </p>
+          <div className="ai-form-stack">
+            <fieldset disabled={mutation.isPending || mutation.isError}>
+              <label className="ai-field">
+                Review period
+                <select
+                  aria-label="Review period"
+                  value={period}
+                  onChange={(e) => selectPeriod(e.target.value)}
+                >
+                  <option value="latest">Latest eligible completed hour</option>
+                  <option value="6">Last 6 completed hours</option>
+                  <option value="24">Last 24 completed hours</option>
+                  <option value="custom">Custom date/time range</option>
+                </select>
+              </label>
+              {period !== "latest" ? (
+                <div className="ai-date-grid">
+                  <label className="ai-field">
+                    From (UTC)
+                    <input
+                      aria-label="Review from (UTC)"
+                      type="datetime-local"
+                      step="3600"
+                      value={start}
+                      onChange={(e) => {
+                        setStart(e.target.value);
+                        setPeriod("custom");
+                      }}
+                    />
+                  </label>
+                  <label className="ai-field">
+                    Until (UTC, exclusive)
+                    <input
+                      aria-label="Review until (UTC)"
+                      type="datetime-local"
+                      step="3600"
+                      value={end}
+                      onChange={(e) => {
+                        setEnd(e.target.value);
+                        setPeriod("custom");
+                      }}
+                    />
+                  </label>
+                </div>
+              ) : null}
+            </fieldset>
+            <p className="ai-copy text-xs">
+              Use whole UTC hours, from 1 to 24 hours total. The end is
+              excluded. Recent completed hours may wait for the configured
+              ingestion delay.
+            </p>
+            {invalid ? (
+              <p role="alert" className="ai-validation">
+                {invalid}
+              </p>
+            ) : null}
+            <div className="ai-note">
+              <Info className="size-4 shrink-0" />
+              <span>
+                {period === "latest"
+                  ? "The worker chooses the latest eligible completed hour as of this request. "
+                  : ""}
+                Manual requests leave the scheduled review checkpoint unchanged.
+              </span>
+            </div>
+            {mutation.error ? (
+              <ErrorState
+                error={mutation.error}
+                retry={() => mutation.mutate()}
+              />
+            ) : null}
+            {active ? (
+              <Notice>
+                A manual request is already active. Close this dialog to follow
+                its status.
+              </Notice>
+            ) : null}
+          </div>
+          <div className="ai-dialog-actions">
+            <button
+              type="button"
+              className="ai-button"
+              disabled={mutation.isPending}
+              onClick={() => setModal(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ai-button primary"
+              disabled={
+                mutation.isPending || mutation.isError || !!active || !!invalid
+              }
+              onClick={() => {
+                if (!validate(period, start, end)) mutation.mutate();
+              }}
+            >
+              <Play className="size-4" />
+              {mutation.isPending ? "Queuing…" : "Queue review"}
+            </button>
+          </div>
+        </Modal>
+      ) : selectedRequest ? (
+        <Modal
+          title="Manual request details"
+          narrow
+          onClose={() => setModal(null)}
+        >
+          <Badge value={selectedRequest.status} />
+          <dl className="ai-facts">
+            <div className="ai-fact">
+              <dt>Requested</dt>
+              <dd>{date(selectedRequest.created_at)}</dd>
+            </div>
+            <div className="ai-fact">
+              <dt>Requested by</dt>
+              <dd>
+                <Actor id={selectedRequest.requested_by} />
+              </dd>
+            </div>
+            <div className="ai-fact">
+              <dt>Review period</dt>
+              <dd>{periodLabel(selectedRequest)}</dd>
+            </div>
+          </dl>
+          {detail.error ? (
+            <ErrorState
+              error={detail.error}
+              retry={() => void detail.refetch()}
+            />
+          ) : null}
+          <div
+            className={`ai-note ${selectedRequest.status === "failed" ? "amber" : "blue"}`}
+          >
+            <Info className="size-4 shrink-0" />
+            <span>
+              {selectedRequest.status === "failed"
+                ? `The review could not complete: ${selectedRequest.failure_code?.replaceAll("_", " ") ?? "Unknown failure"}. ${selectedRequest.run_id ? "A run was recorded." : "No review run was created."} You can request another review.`
+                : selectedRequest.run_id
+                  ? "A review run is now available."
+                  : "This request is queued. A run will be linked when the review starts; no completion time is promised."}
+            </span>
+          </div>
+          <div className="ai-dialog-actions">
+            <button
+              type="button"
+              className="ai-button"
+              onClick={() => setModal(null)}
+            >
+              Close
+            </button>
+            {selectedRequest.run_id ? (
+              <button
+                type="button"
+                className="ai-button primary"
+                onClick={() => router.push(runPath(selectedRequest.run_id!))}
+              >
+                Open review
+              </button>
+            ) : selectedRequest.status === "failed" && canRun ? (
+              <button
+                type="button"
+                className="ai-button primary"
+                disabled={!!active}
+                onClick={() => requestAnother(selectedRequest)}
+              >
+                Request another review
+              </button>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
+    </>
+  );
 }

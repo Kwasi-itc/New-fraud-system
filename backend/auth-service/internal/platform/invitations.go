@@ -41,9 +41,21 @@ type deliveryPayload struct {
 	Token string
 }
 
+type InvitationOptions struct {
+	LocalCapture     bool
+	AllowHTTPCapture bool
+}
+
 func NewInvitations(s Store, issuer, origin, key string) (*InvitationService, error) {
+	return NewInvitationsWithOptions(s, issuer, origin, key, InvitationOptions{})
+}
+
+func NewInvitationsWithOptions(s Store, issuer, origin, key string, options InvitationOptions) (*InvitationService, error) {
+	if options.AllowHTTPCapture && !options.LocalCapture {
+		return nil, errors.New("HTTP invitation links require explicit local mail capture")
+	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) || issuer == "" {
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || options.AllowHTTPCapture))) || issuer == "" {
 		return nil, errors.New("invalid invitation origin or issuer")
 	}
 	b, err := base64.StdEncoding.DecodeString(key)

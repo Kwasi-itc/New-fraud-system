@@ -55,6 +55,13 @@ export type Evidence = {
   source_type?: string;
   transaction_id?: string;
   object_type?: string;
+  source?: {
+    name?: string;
+    scenario_id?: string;
+    iteration_id?: string;
+    rule_id?: string;
+    decision_id?: string;
+  };
   record?: Record<string, JSONValue>;
 };
 export type Justification = {

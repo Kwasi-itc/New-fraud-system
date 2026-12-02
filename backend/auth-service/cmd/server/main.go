@@ -72,11 +72,13 @@ func run() error {
 	app := platform.Server{Store: platform.Store{DB: db}, Provider: provider, Verifier: verifier, Replay: auth.NewReplayCache(100000), TokenEndpointURL: tokenEndpoint, Key: key, KeyID: os.Getenv("PLATFORM_JWT_KEY_ID"), Issuer: os.Getenv("PLATFORM_JWT_ISSUER"), Audience: os.Getenv("PLATFORM_JWT_AUDIENCE"), Logger: logger, DebugLoginErrors: os.Getenv("AUTH_DEBUG_LOGIN_ERRORS") == "true"}
 	app.DefaultTenantID = defaultTenant
 	if os.Getenv("AUTH_INVITATIONS_ENABLED") == "true" {
-		invitations, e := platform.NewInvitations(app.Store, provider.Issuer(), os.Getenv("AUTH_APP_ORIGIN"), os.Getenv("AUTH_INVITATION_KEY"))
+		mailer, e := platform.SMTPFromEnvironment(os.Getenv)
 		if e != nil {
 			return e
 		}
-		mailer, e := platform.SMTPFromEnvironment(os.Getenv)
+		invitations, e := platform.NewInvitationsWithOptions(app.Store, provider.Issuer(), os.Getenv("AUTH_APP_ORIGIN"), os.Getenv("AUTH_INVITATION_KEY"), platform.InvitationOptions{
+			LocalCapture: mailer.LocalCapture, AllowHTTPCapture: os.Getenv("AUTH_INVITATION_ALLOW_HTTP_CAPTURE") == "true",
+		})
 		if e != nil {
 			return e
 		}

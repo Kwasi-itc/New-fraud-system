@@ -26,24 +26,41 @@ test("persisted Go API evidence and atomic native draft through the browser", as
     ]);
     await page.goto("/ai-assist");
     await expect(
-      page.getByText("Pending proposals", { exact: true }),
+      page.getByRole("heading", { name: "Run history", exact: true }),
     ).toBeVisible();
-    const queuedResponse=page.waitForResponse(response=>response.request().method()==="POST" && response.url().includes("/adaptation/run-requests"));
-    await page.getByRole("combobox",{name:"Review period",exact:true}).selectOption("6");
-    await page.getByRole("button",{name:"Run review",exact:true}).click();
-    const queued=await queuedResponse;
-    expect(queued.status()).toBe(202);
-    const queuedBody=await queued.json();
-    expect(queuedBody).toMatchObject({status:"queued"});
-    expect(Date.parse(queuedBody.window_end)-Date.parse(queuedBody.window_start)).toBe(6*3600000);
-    await expect(page.getByRole("button",{name:"Review queued"})).toBeDisabled();
-    await page.goto('/ai-assist/runs');
-    await expect(page.getByRole('heading',{name:'Manual review requests'})).toBeVisible();
-    await page.goto('/ai-assist');
+    const queuedResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/adaptation/run-requests"),
+    );
+    await page.getByRole("button", { name: "Run review", exact: true }).click();
     await page
-      .getByRole("link", { name: /Repeated 9000 USD transfers/ })
+      .getByRole("combobox", { name: "Review period", exact: true })
+      .selectOption("6");
+    await page
+      .getByRole("button", { name: "Queue review", exact: true })
       .click();
-    await page.getByRole("button", { name: /payment-1/ }).click();
+    const queued = await queuedResponse;
+    expect(queued.status()).toBe(202);
+    const queuedBody = await queued.json();
+    expect(queuedBody).toMatchObject({ status: "queued" });
+    expect(
+      Date.parse(queuedBody.window_end) - Date.parse(queuedBody.window_start),
+    ).toBe(6 * 3600000);
+    await expect(
+      page.getByRole("button", { name: "Review queued" }),
+    ).toBeDisabled();
+    await page.goto("/ai-assist/runs");
+    await expect(
+      page.getByRole("table", { name: "Manual review requests" }),
+    ).toBeVisible();
+    await page.goto(`/ai-assist/runs/${meta.run}`);
+    await page
+      .getByRole("button", { name: /Repeated 9000 USD transfers/ })
+      .click();
+    await page
+      .getByRole("button", { name: /Inspect saved evidence payment-1/ })
+      .click();
     await expect(
       page.getByRole("dialog").getByText("9000", { exact: true }),
     ).toBeVisible();

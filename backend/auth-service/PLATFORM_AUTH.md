@@ -94,13 +94,15 @@ the new auth binary. Existing memberships receive no new permissions.
    `AUTH_INVITATION_KEY`. Invitations are disabled by default; no email is sent by
    the setup script. The optional env file is mounted only into auth by Compose.
 2. Configure `AUTH_APP_ORIGIN` to the exact browser origin. HTTPS is required except
-   localhost/127.0.0.1 development. Configure `AUTH_SMTP_ADDR` as `host:port`,
+   localhost/127.0.0.1 development or the explicit Mailpit HTTP capture override
+   described below. Configure `AUTH_SMTP_ADDR` as `host:port`,
    `AUTH_SMTP_FROM`, and optional `AUTH_SMTP_USERNAME`/`AUTH_SMTP_PASSWORD`.
    Real SMTP requires STARTTLS with certificate verification. Set
    `AUTH_SMTP_LOCAL_CAPTURE=false` for real delivery. The generated `mailpit:1025`
-   value is only a placeholder for an independently configured local mail capture;
-   this stack does not create a capture server. Explicit local capture permits
-   plaintext SMTP and rejects credentials. Never use that mode for real mail.
+   value is served by the opt-in [Mailpit capture overlay](../../docker/MAILPIT.md);
+   follow that guide to start capture for local or EC2 gateway testing. Explicit
+   local capture permits plaintext SMTP and rejects credentials. Never use that
+   mode for real mail.
 3. Keep the encryption key private and backed up. There is no automatic multi-key
    rotation in this increment; rotating it requires resending outstanding invites
    to replace delivery ciphertext and invalidate previous links. Restore handling
