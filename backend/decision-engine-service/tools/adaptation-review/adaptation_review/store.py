@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from .config import cutoff, window
 from .schema import canonical, digest, fingerprint
 from .logging import NullLog, stage
-from .evidence import evidence_index
+from .evidence import evidence_index, transaction_coverage
 
 
 def json_default(value):
@@ -315,6 +315,7 @@ class Store:
             "coverage": {"analysis_from": analysis_start.isoformat(), "baseline_from": baseline_start.isoformat(),
                          "expected_history_hours": (self.config.analysis_days + self.config.baseline_days)*24,
                          "available_history_hours": len({r["hour"] for r in statistics["hourly_totals"]}), "history_truncated": history_truncated,
+                         "transaction_samples": transaction_coverage(examples, ingestion, self.config.evidence_fields),
                          "sampling": "most recent successful ingestions; most recent decisions per outcome; counts include all rows in summary buckets",
                          "limitations": ["No historical context before collected summary buckets; missing buckets are unknown, not zero.",
                              "Overlapping collection windows are intentional; summary buckets are replaced, never added twice.",

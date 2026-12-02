@@ -5,6 +5,25 @@ from copy import deepcopy
 from decimal import Decimal
 
 
+def transaction_coverage(decisions, ingestions, allowed_fields):
+    """Describe exported samples, not schema fields or unique transaction totals."""
+    result = {}
+    for source, rows in (("decision", decisions), ("ingestion", ingestions)):
+        for row in rows:
+            object_type = row["object_type"]
+            counts = result.setdefault(object_type, {
+                "object_type": object_type, "decision_samples": 0, "ingestion_samples": 0,
+                "decision_samples_with_fields": 0, "ingestion_samples_with_fields": 0,
+                "fields_available": set(), "fields_allowed": sorted(allowed_fields.get(object_type, [])),
+            })
+            fields = row.get("fields", {})
+            counts[source + "_samples"] += 1
+            counts[source + "_samples_with_fields"] += bool(fields)
+            counts["fields_available"].update(fields)
+    return [counts | {"fields_available": sorted(counts["fields_available"])}
+            for _, counts in sorted(result.items())]
+
+
 def evidence_index(bundle, annotate=False):
     result = {}
     sources = (

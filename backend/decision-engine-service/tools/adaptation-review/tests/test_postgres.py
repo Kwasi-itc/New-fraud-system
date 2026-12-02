@@ -360,6 +360,11 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_toke
         evidence = first.collect({"model": {"RevisionID": "rev"}})
         self.assertEqual(len(evidence["ingestion_examples"]), 1)
         self.assertNotIn("private_token", evidence["ingestion_examples"][0]["fields"])
+        samples = evidence["coverage"]["transaction_samples"]
+        self.assertEqual(len(samples), 1)
+        self.assertEqual(samples[0]["ingestion_samples"], 1)
+        self.assertEqual(samples[0]["ingestion_samples_with_fields"], 1)
+        self.assertEqual(samples[0]["fields_available"], ["amount", "currency"])
         from adaptation_review.evidence import materialize_response
         source = evidence["ingestion_examples"][0]
         published = materialize_response({"observations": [{"evidence": [{"evidence_id": source["evidence_id"], "explanation": "Inspect this exported transaction"}]}]}, evidence, self.config.max_published_bytes)

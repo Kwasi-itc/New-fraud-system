@@ -258,6 +258,20 @@ function RunOverview({ run }: { run: AssistRun }) {
           </div>
         </div>
       )}
+      {run.coverage?.transaction_samples ? (
+        <Card title="Transaction details reviewed" subtitle="Saved samples, not every transaction in the selected period">
+          {run.coverage.transaction_samples.length ? run.coverage.transaction_samples.map((s) => (
+            <div key={s.object_type} className="space-y-2 border-b border-slate-100 py-3 text-sm last:border-0">
+              <h3 className="font-semibold">{label(s.object_type)}</h3>
+              <p>{s.decision_samples_with_fields} of {s.decision_samples} decision samples include transaction fields.</p>
+              <p>{s.ingestion_samples_with_fields} of {s.ingestion_samples} received transaction samples include fields.</p>
+              <p>Fields available: {s.fields_available.join(", ") || "None"}.</p>
+              {!s.fields_available.length ? <Notice>No transaction field values were available for these samples. Check the fields enabled in the review settings.</Notice> : null}
+            </div>
+          )) : <Empty>No transaction samples were collected for this review.</Empty>}
+          <p className="mt-3 text-xs leading-6 text-slate-500">A transaction can appear in more than one sample. Received records may contain partial updates.</p>
+        </Card>
+      ) : null}
       <Card title="Coverage and limitations">
         <Coverage run={run} />
         {!run.coverage ? (

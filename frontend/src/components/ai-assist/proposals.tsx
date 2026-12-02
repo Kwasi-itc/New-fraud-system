@@ -91,13 +91,68 @@ export function ScoreBands({ proposal }: { proposal: AssistProposal }) {
         <p>Decline ≥ {d.score_decline_threshold}</p>
       </div>
       <p className="mt-4 text-xs text-slate-500">
-        Points are additive contributions, not a fraud probability. Band lengths
-        are illustrative.
+        Matching rules add points. These points decide the action; they are not
+        the chance of fraud. The colours do not show the size of each score range.
       </p>
       <div className="mt-4">
         <Badge value={d.scoring_calibration?.status ?? "unavailable"} />
       </div>
     </div>
+  );
+}
+
+function ProposedChanges({ proposal: p }: { proposal: AssistProposal }) {
+  const rules = p.content?.definition.rules ?? [];
+  const preserved = p.comparison?.rules.filter((r) => r.change === "preserved").length ?? 0;
+  return (
+    <Card title="What will change">
+      <p className="text-sm leading-7">{p.content?.expected_impact}</p>
+      <div className="mt-4 divide-y divide-slate-100">
+        {rules.map((rule, index) => {
+          const change = p.comparison?.rules.find((r) => r.index === index);
+          if (change?.change === "preserved") return null;
+          const baseline = p.baseline?.rules?.find(
+            (r) => (r.stable_rule_id || r.id) === rule.stable_rule_id,
+          );
+          const oldDescription = baseline?.description;
+          return (
+            <div key={index} className="space-y-2 py-4">
+              <h3 className="text-sm font-semibold">
+                {p.kind === "new_scenario" || change?.change === "added"
+                  ? "New rule"
+                  : change?.change === "changed" ? "Update rule" : "Proposed rule"}: {rule.name}
+              </h3>
+              {typeof oldDescription === "string" && oldDescription && oldDescription !== rule.description ? (
+                <p className="text-sm leading-6 text-slate-600">
+                  <strong>Currently: </strong>{oldDescription}
+                </p>
+              ) : null}
+              <p className="text-sm leading-6"><strong>Proposed: </strong>{rule.description || "A description was not recorded."}</p>
+              <p className="text-sm text-slate-600">
+                {change?.before_score != null
+                  ? change.before_score === rule.score_modifier
+                    ? `Keeps the existing ${rule.score_modifier} points.`
+                    : `Points change from ${change.before_score} to ${rule.score_modifier}.`
+                  : `${rule.score_modifier} points when this rule matches.`}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+      {preserved > 0 ? <p className="mt-3 text-sm text-slate-600">{preserved} existing {preserved === 1 ? "rule stays" : "rules stay"} the same.</p> : null}
+      {p.comparison?.trigger_changed ? <p className="mt-3 text-sm">The condition for running this scenario will also change. See Rules for the exact condition.</p> : null}
+      {p.comparison?.thresholds.length ? (
+        <div className="mt-4 space-y-2 text-sm">
+          {p.comparison.thresholds.map((t) => (
+            <p key={t.name}>
+              {({score_review_threshold: "Review", score_block_and_review_threshold: "Block and review", score_decline_threshold: "Decline"} as Record<string, string>)[t.name] ?? label(t.name)}:
+              {" "}{t.before == null ? `${t.after} points` : t.before === t.after ? `stays at ${t.after} points` : `${t.before} → ${t.after} points`}.
+            </p>
+          ))}
+        </div>
+      ) : null}
+      <p className="mt-4 text-xs leading-6 text-slate-500">Approval creates a draft for you to check and test. It does not switch on these changes.</p>
+    </Card>
   );
 }
 
@@ -337,7 +392,10 @@ export function ProposalDetail({
           </p>
         </div>
       </section>
+      <ProposedChanges proposal={p} />
       <Card title="Proposed rule change">
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">View technical rule details</summary>
         {d?.rules.length ? (
           d.rules.map((rule, index) => {
             const before = p.baseline?.rules?.find(
@@ -389,6 +447,7 @@ export function ProposalDetail({
         ) : (
           <Empty>No structured rule definition was recorded.</Empty>
         )}
+        </details>
       </Card>
       <Card title="Supporting observations" flush>
         {content?.observation_ids?.length ? (
@@ -424,7 +483,6 @@ export function ProposalDetail({
         </Card>
       ) : null}
       <Card title="Validation before publishing">
-        <p className="ai-copy mb-3">{content?.expected_impact}</p>
         <TextList items={content?.validation_plan} />
         {content?.limitations?.length ? (
           <>

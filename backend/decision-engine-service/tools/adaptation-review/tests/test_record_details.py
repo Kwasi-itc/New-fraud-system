@@ -4,12 +4,37 @@ import unittest
 
 from jsonschema import Draft202012Validator, ValidationError
 
-from adaptation_review.evidence import materialize_response
+from adaptation_review.evidence import materialize_response, transaction_coverage
 from adaptation_review.schema import candidates, PUBLISHED_RESPONSE_SCHEMA, RESPONSE_SCHEMA
 from test_review import response, bundle
 
 
 class RecordDetailsTests(unittest.TestCase):
+    def test_sample_coverage_reports_exported_values_not_model_fields_or_unique_objects(self):
+        decisions = [
+            {"object_type": "transactions", "object_id": "same", "fields": {"amount": 0, "currency": None}},
+            {"object_type": "transactions", "object_id": "same", "fields": {}},
+        ]
+        ingestions = [
+            {"object_type": "transactions", "object_id": "same", "fields": {"date": "2026-12-01"}},
+            {"object_type": "accounts", "fields": {}},
+        ]
+        original = deepcopy(decisions)
+        counts = transaction_coverage(decisions, ingestions, {
+            "transactions": ["currency", "date", "amount", "customer_id"], "accounts": ["account_id"],
+        })
+        self.assertEqual([s["object_type"] for s in counts], ["accounts", "transactions"])
+        self.assertEqual(counts[0]["fields_available"], [])
+        sample = counts[1]
+        self.assertEqual(sample["decision_samples"], 2)
+        self.assertEqual(sample["decision_samples_with_fields"], 1)
+        self.assertEqual(sample["ingestion_samples_with_fields"], 1)
+        self.assertEqual(sample["fields_available"], ["amount", "currency", "date"])
+        self.assertIn("customer_id", sample["fields_allowed"])
+        self.assertEqual(decisions, original)
+        self.assertEqual(transaction_coverage([], [], {"transactions": ["amount"]}), [])
+        json.dumps(counts)  # Saved metadata must contain no sets or source values.
+
     def test_decision_details_include_exported_body_and_historical_evaluation(self):
         value, evidence = response(), bundle()
         evidence["decisions"][0].update(model_revision="model-old", outcome="approve", score=0,

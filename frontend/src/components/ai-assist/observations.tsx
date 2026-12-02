@@ -102,14 +102,12 @@ export function EvidenceInspector({
             <>
               <Card
                 title="Saved transaction fields"
-                subtitle="Allowlisted values captured for this review"
+                subtitle="Transaction details saved for this review"
               >
                 <Fields value={fields} />
-                {r?.request_body_scope ? (
-                  <p className="mt-3 text-xs leading-6 text-slate-500">
-                    {String(r.request_body_scope)}
-                  </p>
-                ) : null}
+                <p className="mt-3 text-xs leading-6 text-slate-500">
+                  Only fields enabled in the review settings are shown.
+                </p>
               </Card>
             </>
           ) : (
@@ -172,14 +170,15 @@ export function EvidenceInspector({
                 </div>
               ) : null}
               <p className="mt-3 text-xs text-slate-500">
-                Only exported rule results are shown. Full evaluation operand
-                trees are unavailable.
+                These are the saved rule results. The full calculation is not
+                included in this review.
               </p>
             </Card>
           ) : r?.source_type === "ingestion" ? (
             <Notice>
-              This is an ingestion snapshot. PATCH data may be partial; no
-              linked evaluation is assumed.
+              These details were saved when the transaction was received or
+              updated. An update may contain only some fields. A decision is
+              not included with this record.
             </Notice>
           ) : null}
           {!sourceHref &&
@@ -251,15 +250,15 @@ export function ObservationDetail({
         </div>
       </Card>
       <Card
-        title="AI assessment"
-        subtitle="Evidence-based interpretation; confidence is not a fraud probability"
+        title="Why this matters"
+        subtitle="The AI's assessment of the saved records, not proof of fraud"
       >
         <p className="whitespace-pre-wrap text-sm leading-7">
           {o.analysis ??
             "Analyst assessment was not recorded for this legacy result."}
         </p>
         <h3 className="mb-2 mt-5 text-sm font-semibold">
-          Possible alternative explanations
+          Other possible explanations
         </h3>
         <TextList items={o.alternative_explanations} />
       </Card>
@@ -339,7 +338,7 @@ export function ObservationDetail({
           </Link>
         ))}
       </Card>
-      <Card title="Limitations">
+      <Card title="What we could not confirm">
         <TextList items={o.limitations} />
       </Card>
       {selected ? (

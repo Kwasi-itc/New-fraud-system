@@ -24,6 +24,15 @@ export type AssistRun = {
     expected_history_hours: number;
     limitations: string[];
     history_truncated?: Record<string, boolean>;
+    transaction_samples?: {
+      object_type: string;
+      decision_samples: number;
+      ingestion_samples: number;
+      decision_samples_with_fields: number;
+      ingestion_samples_with_fields: number;
+      fields_available: string[];
+      fields_allowed: string[];
+    }[];
   };
   window?: { from: string; to: string; collection_from: string };
   sample_counts?: Record<string, number>;

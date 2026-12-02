@@ -9,6 +9,8 @@ For automatic all-tenant scheduling and managed deployment, use the
 [reviewer service](RUN_AS_A_SERVICE.md).
 For the frontend **Run review** button, queue endpoint and trigger history, see
 [manual review requests](MANUAL_RUNS.md).
+For transaction samples, short explanations and proposal change summaries, see
+[clear review output](CLEAR_REVIEW_OUTPUT.md).
 
 ## Screens
 

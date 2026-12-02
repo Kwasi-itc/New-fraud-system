@@ -36,6 +36,11 @@ const job = {
     available_history_hours: 3,
     expected_history_hours: 840,
     limitations: ["Recency-biased sample"],
+    transaction_samples: [{
+      object_type: "transactions", decision_samples: 30, decision_samples_with_fields: 28,
+      ingestion_samples: 10, ingestion_samples_with_fields: 9,
+      fields_available: ["amount", "currency"], fields_allowed: ["amount", "currency", "date"],
+    }],
   },
 };
 const content = {
@@ -240,7 +245,7 @@ test("history-first navigation, scoped overview and saved transaction evidence",
     .first()
     .click({ position: { x: 300, y: 30 } });
   await expect(
-    page.getByRole("heading", { name: "AI assessment" }),
+    page.getByRole("heading", { name: "Why this matters" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "payment-1", exact: true }).click();
   const dialog = page.getByRole("dialog");
@@ -323,12 +328,52 @@ test("approval navigates to the existing draft editor", async ({ page }) => {
     new RegExp(`/detection/${proposal}/edit\\?iterationId=${run}`),
   );
 });
+test("new rules are explained before technical formulas", async ({ page }) => {
+  await page.goto(`/ai-assist/proposals/${proposal}`);
+  await expect(page.getByRole("heading", { name: "What will change" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New rule: Repeated transfer pattern" })).toBeVisible();
+  await expect(page.getByText("50 points when this rule matches.", { exact: true })).toBeVisible();
+  const details = page.locator("details").filter({ hasText: "View technical rule details" }).first();
+  await expect(details).not.toHaveAttribute("open", "");
+  await details.getByText("View technical rule details", { exact: true }).click();
+  await expect(details).toHaveAttribute("open", "");
+  await expect(details.getByText("Review repeated transfers", { exact: true })).toBeVisible();
+});
+
+test("revisions describe updates and preserved rules without claiming score changes", async ({ page }) => {
+  await page.route(`**/adaptation/proposals/${proposal}`, (route) => route.fulfill({ json: {
+    ...proposed, kind: "revise_scenario",
+    baseline: { rules: [{ id: "stable-a", description: "Count all recent payments", score_modifier: 50 }] },
+    comparison: {
+      trigger_changed: false,
+      rules: [{index: 0, change: "changed", before_score: 50, after_score: 50}, {index: 1, change: "preserved", before_score: 25, after_score: 25}],
+      thresholds: [{name: "score_review_threshold", before: 50, after: 50}, {name: "score_decline_threshold", before: 100, after: 125}],
+    },
+    content: {...content, rationale: "Only count payments up to the one being checked.", definition: {...content.definition, rules: [
+      {...content.definition.rules[0], stable_rule_id: "stable-a", description: "Exclude payments made after the one being checked."},
+      {...content.definition.rules[0], name: "Existing amount check", stable_rule_id: "stable-b", score_modifier: 25},
+    ]}},
+  }}));
+  await page.goto(`/ai-assist/proposals/${proposal}`);
+  await expect(page.getByRole("heading", { name: "Update rule: Repeated transfer pattern" })).toBeVisible();
+  await expect(page.getByText("Currently: Count all recent payments", { exact: true })).toBeVisible();
+  await expect(page.getByText("Proposed: Exclude payments made after the one being checked.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Keeps the existing 50 points.", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 existing rule stays the same.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Review: stays at 50 points.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Decline: 100 → 125 points.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /New rule: Existing amount check/ })).toHaveCount(0);
+});
+
 test("run coverage and mobile evidence remain readable", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/ai-assist/runs/${run}`);
   await expect(
     page.getByText(/Historical context is incomplete/),
   ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Transaction details reviewed" })).toBeVisible();
+  await expect(page.getByText("28 of 30 decision samples include transaction fields.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Fields available: amount, currency.", { exact: true })).toBeVisible();
   await page
     .locator("details > summary")
     .filter({ hasText: "Progress timeline and technical details" })
