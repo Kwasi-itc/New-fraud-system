@@ -85,7 +85,8 @@ func TestManualReviewQueueAuthorityIdempotencyAndConcurrency(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := time.Now().UTC().Truncate(time.Hour).Add(-24 * time.Hour)
-	start := end.Add(-6 * time.Hour)
+	end = end.Add(-30 * time.Minute)
+	start := end.Add(-20 * time.Minute)
 	selected := a.RunRequestCommand{WindowStart: &start, WindowEnd: &end}
 	if _, err = service.Request(ctx, tenant.String(), key, selected); err == nil {
 		t.Fatal("idempotency key accepted a different range")

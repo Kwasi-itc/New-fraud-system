@@ -16,14 +16,14 @@ func (c RunRequestCommand) Validate(now time.Time) error {
 		return Invalid("Provide both window_start and window_end.")
 	}
 	start, end := c.WindowStart.UTC(), c.WindowEnd.UTC()
-	if !start.Equal(start.Truncate(time.Hour)) || !end.Equal(end.Truncate(time.Hour)) {
-		return Invalid("Review boundaries must be exact UTC hours.")
+	if !start.Equal(start.Truncate(time.Minute)) || !end.Equal(end.Truncate(time.Minute)) {
+		return Invalid("Review boundaries must use whole-minute UTC precision.")
 	}
-	if !end.After(start) || end.Sub(start) > 24*time.Hour {
-		return Invalid("Select a review range between 1 and 24 hours.")
+	if end.Sub(start) < time.Minute || end.Sub(start) > 24*time.Hour {
+		return Invalid("Select a review range between 1 minute and 24 hours.")
 	}
-	if end.After(now.UTC().Truncate(time.Hour)) {
-		return Invalid("Review ranges cannot include future or incomplete hours.")
+	if end.After(now.UTC().Truncate(time.Minute)) {
+		return Invalid("Review ranges cannot include future or incomplete minutes.")
 	}
 	return nil
 }

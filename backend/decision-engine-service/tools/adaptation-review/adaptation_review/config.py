@@ -74,6 +74,12 @@ def cutoff(now: datetime, delay_minutes: int) -> datetime:
     return (now.astimezone(timezone.utc) - timedelta(minutes=delay_minutes)).replace(minute=0, second=0, microsecond=0)
 
 
+def manual_cutoff(now: datetime, delay_minutes: int) -> datetime:
+    if now.tzinfo is None:
+        raise ValueError("time must include a timezone")
+    return (now.astimezone(timezone.utc) - timedelta(minutes=delay_minutes)).replace(second=0, microsecond=0)
+
+
 def window(now: datetime, previous: datetime | None, delay_minutes: int) -> tuple[datetime, datetime] | None:
     end = cutoff(now, delay_minutes)
     if previous is not None and previous.tzinfo is None:

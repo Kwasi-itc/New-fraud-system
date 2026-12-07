@@ -33,10 +33,10 @@ class PostgresTests(unittest.TestCase):
                 for migration in sorted((backend / service / "internal/migrations/metadata").glob("*.up.sql")):
                     cls.db.execute(migration.read_text(encoding="utf-8"))
             # Exercise clean owner rollback/reapply before inserting any data.
-            for service, version in (("decision-engine-service", "000030_adaptation_review_range"),("decision-engine-service", "000029_adaptation_manual_runs"),("decision-engine-service", "000028_ai_assist"), ("decision-engine-service", "000027_adaptation_review"), ("ingestion-service", "000004_adaptation_audit_window")):
+            for service, version in (("decision-engine-service", "000033_adaptation_minute_ranges"),("decision-engine-service", "000030_adaptation_review_range"),("decision-engine-service", "000029_adaptation_manual_runs"),("decision-engine-service", "000028_ai_assist"), ("decision-engine-service", "000027_adaptation_review"), ("ingestion-service", "000004_adaptation_audit_window")):
                 directory = backend / service / "internal/migrations/metadata"
                 cls.db.execute((directory / (version + ".down.sql")).read_text(encoding="utf-8"))
-            for service, version in (("ingestion-service", "000004_adaptation_audit_window"), ("decision-engine-service", "000027_adaptation_review"), ("decision-engine-service", "000028_ai_assist"),("decision-engine-service", "000029_adaptation_manual_runs"),("decision-engine-service", "000030_adaptation_review_range")):
+            for service, version in (("ingestion-service", "000004_adaptation_audit_window"), ("decision-engine-service", "000027_adaptation_review"), ("decision-engine-service", "000028_ai_assist"),("decision-engine-service", "000029_adaptation_manual_runs"),("decision-engine-service", "000030_adaptation_review_range"),("decision-engine-service", "000033_adaptation_minute_ranges")):
                 cls.db.execute((backend / service / "internal/migrations/metadata" / (version + ".up.sql")).read_text(encoding="utf-8"))
         except Exception:
             cls.tearDownClass()
@@ -81,8 +81,9 @@ class PostgresTests(unittest.TestCase):
         from adaptation_review.service import Scheduler, ServiceConfig
         scheduled=self.store(trigger_source='scheduled');scheduled.claim();scheduled.finish({'proposals':[]},[])
         checkpoint=scheduled.end
-        requested_start=checkpoint-timedelta(hours=6)
-        request=self.manual_request(created=checkpoint+timedelta(minutes=10),start=requested_start,end=checkpoint)
+        requested_end=checkpoint-timedelta(minutes=30)
+        requested_start=requested_end-timedelta(minutes=20)
+        request=self.manual_request(created=checkpoint+timedelta(minutes=10),start=requested_start,end=requested_end)
         root=Path(self.directory.name)
         contract=root/'fixture_contract.py'
         contract.write_text('import json; print(json.dumps({"model":{"RevisionID":"fixture","Tables":{}},"aggregate_policy":{"mode":"enabled"},"rule_functions":[],"validations":[]}))',encoding='utf-8')
@@ -115,7 +116,9 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_toke
         self.assertEqual(report['trigger_source'],'manual')
         self.assertEqual(report['request_id'],request)
         self.assertEqual(report['input']['window']['from'],requested_start.isoformat())
-        self.assertEqual(report['input']['window']['to'],checkpoint.isoformat())
+        self.assertEqual(report['input']['window']['to'],requested_end.isoformat())
+        self.assertEqual(report['input']['statistics']['requested_window']['from'],requested_start.isoformat())
+        self.assertEqual(report['run_summary']['agent_attempts'],{'observations':1,'proposals':1})
         self.assertFalse(report['run_summary']['checkpoint_advanced'])
         self.assertEqual(self.db.execute('SELECT last_completed_end FROM core.adaptation_state WHERE tenant_id=%s',(self.tenant,)).fetchone()[0],checkpoint)
 
@@ -157,7 +160,7 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_toke
     def test_requested_range_constraints_and_rollback_preserve_audit(self):
         import psycopg
         end=cutoff(datetime.now(timezone.utc),5)
-        for start,stop in ((None,end),(end,None),(end,end),(end,end-timedelta(hours=1)),(end-timedelta(hours=25),end),(end-timedelta(minutes=30),end)):
+        for start,stop in ((None,end),(end,None),(end,end),(end,end-timedelta(hours=1)),(end-timedelta(hours=25),end),(end-timedelta(seconds=30),end)):
             with self.assertRaises(psycopg.Error):
                 self.manual_request(start=start,end=stop)
         request=self.manual_request(start=end-timedelta(hours=24),end=end)
@@ -168,6 +171,70 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_toke
         with self.assertRaisesRegex(psycopg.Error,'Preserve requested review ranges'):
             self.db.execute(down.read_text(encoding='utf-8'))
         self.assertEqual(self.db.execute('SELECT window_end FROM core.adaptation_run_requests WHERE tenant_id=%s AND id=%s',(self.tenant,request)).fetchone()[0],end)
+
+    def test_minute_range_samples_and_statistics_exclude_outside_events_and_other_tenants(self):
+        from adaptation_review.evidence import evidence_index
+        end=cutoff(datetime.now(timezone.utc),5)-timedelta(minutes=30)
+        start=end-timedelta(minutes=20)
+        scenario,iteration,rule=str(uuid4()),str(uuid4()),str(uuid4())
+        self.db.execute("INSERT INTO core.scenarios(id,tenant_id,name,trigger_object_type,created_at,updated_at) VALUES(%s,%s,'minute range','transactions',now(),now())",(scenario,self.tenant))
+        self.db.execute("INSERT INTO core.scenario_iterations(id,scenario_id,tenant_id,version,status,created_at) VALUES(%s,%s,%s,1,'committed',now())",(iteration,scenario,self.tenant))
+        self.db.execute("INSERT INTO core.rules(id,iteration_id,tenant_id,name,created_at,updated_at) VALUES(%s,%s,%s,'minute rule',now(),now())",(rule,iteration,self.tenant))
+        for stamp,amount in ((start-timedelta(seconds=1),999),(start,10),
+                             (end-timedelta(microseconds=1),20),(end,999),(end+timedelta(minutes=1),999)):
+            self.audit(self.tenant,stamp,amount)
+            decision=str(uuid4())
+            self.db.execute("INSERT INTO core.decisions(id,tenant_id,scenario_id,scenario_iteration_id,object_id,object_type,outcome,created_at) VALUES(%s,%s,%s,%s,%s,'transactions','approve',%s)",(decision,self.tenant,scenario,iteration,decision,stamp))
+            self.db.execute("INSERT INTO core.rule_executions(id,decision_id,rule_id,rule_name,outcome,created_at) VALUES(%s,%s,%s,'minute rule','no_hit',%s)",(str(uuid4()),decision,rule,stamp))
+        self.audit(self.other,start,999)
+        hour=end.replace(minute=0)
+        self.db.execute("INSERT INTO core.adaptation_hourly_summaries(tenant_id,source,hour,summary) VALUES(%s,'ingestion',%s,'[{\"record_kind\":\"events\",\"object_type\":\"transactions\",\"count\":99999}]')",(self.tenant,hour))
+        request=self.manual_request(start=start,end=end)
+        manual=self.store(request_id=request)
+        self.assertEqual(manual.claim(),(start,end))
+        evidence=manual.collect({})
+        self.assertEqual(sorted(row['fields']['amount'] for row in evidence['ingestion_examples']),[10,20])
+        requested=evidence['statistics']['requested_window']
+        self.assertEqual(requested['totals']['ingestion'],2)
+        self.assertEqual(requested['totals']['decisions'],2)
+        self.assertEqual(requested['totals']['rules'],2)
+        self.assertEqual(len(evidence['decisions']),2)
+        self.assertEqual(len(evidence['rule_executions']),2)
+        numbers=[row for row in requested['groups'] if row.get('record_kind')=='numeric_observations']
+        self.assertEqual(numbers[0]['numeric_sum'],'30')
+        self.assertEqual(numbers[0]['count'],2)
+        self.assertIn(numbers[0]['evidence_id'],evidence_index(evidence))
+        self.assertTrue(all(datetime.fromisoformat(row['hour'])<hour for row in evidence['statistics']['hourly_totals']))
+        self.assertEqual(evidence['coverage']['history_to'],hour.isoformat())
+        self.assertEqual(evidence['window']['samples_from'],start.isoformat())
+        cached=self.db.execute("SELECT hour,summary FROM core.adaptation_hourly_summaries WHERE tenant_id=%s",(self.tenant,)).fetchall()
+        self.assertTrue(all(stamp.minute==0 for stamp,_ in cached))
+        self.assertEqual([summary[0]['count'] for stamp,summary in cached if stamp==hour],[99999])
+        manual.finish({'proposals':[]},[])
+        self.assertIsNone(self.db.execute('SELECT last_completed_end FROM core.adaptation_state WHERE tenant_id=%s',(self.tenant,)).fetchone()[0])
+        down=Path(__file__).resolve().parents[3]/'internal/migrations/metadata/000033_adaptation_minute_ranges.down.sql'
+        import psycopg
+        with self.assertRaisesRegex(psycopg.Error,'Preserve minute-precision'):
+            self.db.execute(down.read_text(encoding='utf-8'))
+
+    def test_recent_minute_range_is_ready_without_waiting_for_an_hour_boundary(self):
+        from adaptation_review.manual_queue import reserve_request
+        from adaptation_review.config import manual_cutoff
+        from dataclasses import replace
+        end=manual_cutoff(datetime.now(timezone.utc),0)
+        # This end is after the hourly cutoff except at the exact hour; keep the
+        # fixture a minute earlier in that case while remaining ready.
+        if end.minute==0:end-=timedelta(minutes=1)
+        start=end-timedelta(minutes=20)
+        request=self.manual_request(start=start,end=end)
+        # The dispatcher is global; earlier cases intentionally retain queued
+        # audit rows. Keep those fixtures out of this readiness assertion.
+        self.db.execute("UPDATE core.adaptation_run_requests SET available_at=clock_timestamp()+interval '1 day' WHERE tenant_id<>%s AND status IN ('queued','running')",(self.tenant,))
+        self.assertEqual(reserve_request(self.dsn,30,0)['request_id'],request)
+        ready=Store(self.dsn,replace(self.config,ingestion_delay_minutes=0),self.tenant,request_id=request)
+        self.stores.append(ready)
+        self.assertEqual(ready.claim(),(start,end))
+        ready.finish({'proposals':[]},[])
 
     def test_manual_rerun_is_auditable_and_preserves_current_schedule_checkpoint(self):
         scheduled=self.store(trigger_source='scheduled');scheduled.claim()

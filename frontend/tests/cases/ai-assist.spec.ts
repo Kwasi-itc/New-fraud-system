@@ -601,13 +601,14 @@ test("manual review retries keep the idempotency key after an ambiguous failure"
   expect(keys[1]).toBe(keys[0]);
 });
 
-test("manual review sends the selected UTC range and retains it on retry", async ({
+test("manual review sends a 12:10 to 12:30 UTC range and retains it on retry", async ({
   page,
 }) => {
   const end = new Date(
     Math.floor(Date.now() / 3600000) * 3600000 - 24 * 3600000,
   );
-  const start = new Date(end.getTime() - 6 * 3600000);
+  end.setUTCHours(12, 30, 0, 0);
+  const start = new Date(end.getTime() - 20 * 60000);
   const commands: unknown[] = [];
   const keys: string[] = [];
   await page.route(
@@ -689,7 +690,7 @@ test("manual review rejects incomplete and oversized ranges before enqueue", asy
   await page
     .getByLabel("Review until (UTC)", { exact: true })
     .fill(end.toISOString().slice(0, 16));
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("1 to 24 hours");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("1 minute to 24 hours");
   await expect(
     page.getByRole("button", { name: "Queue review", exact: true }),
   ).toBeDisabled();
@@ -699,6 +700,32 @@ test("manual review rejects incomplete and oversized ranges before enqueue", asy
   await expect(
     page.getByRole("button", { name: "Queue review", exact: true }),
   ).toBeEnabled();
+});
+
+test("manual review accepts a completed minute and rejects reversed, future and subminute bounds", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-07T12:30:45Z"));
+  await page.goto("/ai-assist");
+  await page.getByRole("button", { name: "Run review", exact: true }).click();
+  await page.getByRole("combobox", { name: "Review period", exact: true }).selectOption("custom");
+  const from = page.getByLabel("Review from (UTC)", { exact: true });
+  const until = page.getByLabel("Review until (UTC)", { exact: true });
+  const queue = page.getByRole("button", { name: "Queue review", exact: true });
+  await from.fill("2026-12-07T12:29");
+  await until.fill("2026-12-07T12:30");
+  await expect(queue).toBeEnabled();
+  await expect(from).toHaveAttribute("step", "60");
+  await expect(until).toHaveAttribute("step", "60");
+  await until.fill("2026-12-07T12:31");
+  await expect(queue).toBeDisabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("future or incomplete minute");
+  await until.fill("2026-12-07T12:28");
+  await expect(queue).toBeDisabled();
+  await until.fill("2026-12-07T12:29");
+  await expect(queue).toBeDisabled();
+  await from.fill("2026-12-07T12:29:30");
+  await until.fill("2026-12-07T12:30");
+  await expect(queue).toBeDisabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("whole-minute precision");
 });
 
 test("manual review waits for an explicit row click before opening run progress", async ({

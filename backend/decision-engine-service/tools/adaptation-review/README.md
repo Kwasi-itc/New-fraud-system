@@ -112,7 +112,7 @@ paths in JSON. Executable configuration values are argument arrays, never shell
 command strings. The Python package is run from this directory.
 
 Apply ingestion migrations through `000004_adaptation_audit_window` and
-decision-engine migrations through `000030_adaptation_review_range` using their
+decision-engine migrations through `000033_adaptation_minute_ranges` using their
 existing migration commands, after data-model migrations. Do this through the
 normal deployment workflow; the Python worker never applies migrations.
 
@@ -146,7 +146,11 @@ transaction volume.
 
 The human-only queue endpoint and **Run review** button are described in
 [Manual review requests](docs/MANUAL_RUNS.md). They retain the automatic timer
-and checkpoint and record manual/scheduled/command-line trigger sources.
+and checkpoint and record manual/scheduled/command-line trigger sources. Custom UTC ranges use
+whole-minute precision from 1 minute to 24 hours, such as 12:10?12:30. Manual
+samples and `statistics.requested_window` use the exact selected bounds; historical
+summaries remain full aligned hours, excluding a partial final hour. Automatic
+scheduling and its checkpoint remain hourly.
 
 ## Tenant job launcher
 

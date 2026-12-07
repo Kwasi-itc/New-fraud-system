@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from adaptation_review.config import Config, window
+from adaptation_review.config import Config, window, cutoff, manual_cutoff
 from adaptation_review.process import codex_environment, run_process, ProcessFailure
 from adaptation_review.runner import run_review, ValidationExhausted
 from adaptation_review.schema import ast, candidates, fingerprint
@@ -131,6 +131,13 @@ class ReviewTests(unittest.TestCase):
         earlier = start - timedelta(days=2)
         self.assertEqual(window(now, earlier, 5), (earlier, earlier + timedelta(hours=1)))
         self.assertIsNone(window(now, end, 5))
+
+    def test_minute_readiness_is_separate_from_scheduled_hour_cutoff(self):
+        now = datetime(2026, 12, 7, 12, 35, 45, tzinfo=timezone.utc)
+        self.assertEqual(manual_cutoff(now, 5), datetime(2026, 12, 7, 12, 30, tzinfo=timezone.utc))
+        self.assertEqual(cutoff(now, 5), datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc))
+        self.assertEqual(manual_cutoff(now, 60), datetime(2026, 12, 7, 11, 35, tzinfo=timezone.utc))
+        with self.assertRaises(ValueError): manual_cutoff(now.replace(tzinfo=None), 5)
 
     def test_ast_bounds_and_evidence_references(self):
         valid = response()

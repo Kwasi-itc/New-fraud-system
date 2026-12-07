@@ -67,7 +67,7 @@ paths:
       tags: [AI Assist]
       summary: Queue a manual review without advancing the automatic checkpoint
       security: [{adaptationJWT: []}]
-      description: Requires current human adaptation:run and adaptation:read. Returns promptly. With an empty object the Python service reviews the latest eligible completed hour as of request time. Provide both window_start and window_end to select 1–24 completed UTC hours (end exclusive). Recent ranges wait for the configured ingestion delay. One queued/running manual request per tenant. The automatic schedule and checkpoint remain intact. Identical actor/key/body retries return the same request, including after completion; a changed range with the same key conflicts.
+      description: Requires current human adaptation:run and adaptation:read. Returns promptly. An empty object reviews the latest eligible completed hour as of request time. Provide window_start and window_end at whole-minute UTC precision to select from 1 minute to 24 hours, end exclusive. Recent ranges wait for the ingestion delay. One active manual request per tenant. The automatic schedule and checkpoint remain intact. Identical actor/key/body retries return the same request; a changed range with the same key conflicts.
       parameters:
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -77,7 +77,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              description: Omit both timestamps for the default hour, or provide both with exact UTC-hour boundaries and a maximum span of 24 hours. These select evidence time, not a future execution schedule.
+              description: Omit both timestamps for the default hour, or provide both with whole-minute UTC boundaries and a span of 1 minute to 24 hours. These select evidence time, not a future execution schedule.
               properties:
                 window_start: {type: string, format: date-time, nullable: true}
                 window_end: {type: string, format: date-time, nullable: true}

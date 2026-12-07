@@ -55,3 +55,10 @@ Machine outcomes, investigator adjudication, and proposal acceptance are differe
 An absent decision does not prove that an object passed evaluation.
 Historical iteration definitions explain the recorded decisions; active definitions
 are the baseline for proposed changes. This bundle is not a historical backtest.
+
+Manual reviews may select partial hours. statistics.requested_window contains
+exact-range totals and cited groups for [window.from,window.to); manual examples
+also use exactly that range. Historical hourly summaries are separate context,
+end at coverage.history_to, and exclude the partial final hour. Do not count
+historical groups as activity inside the selected minutes, assume an uncollected
+partial hour was empty, or add overlapping history to requested-window totals.

@@ -62,7 +62,7 @@ def reserve_request(dsn, timeout, ingestion_delay_minutes=5):
                 FROM core.adaptation_run_requests q JOIN core.tenants t ON t.id=q.tenant_id
                 LEFT JOIN core.adaptation_state s ON s.tenant_id=q.tenant_id
                 WHERE q.status IN ('queued','running') AND q.available_at<=clock_timestamp() AND t.status='active'
-                  AND (q.window_end IS NULL OR q.window_end<=date_trunc('hour',clock_timestamp()-%s*interval '1 minute','UTC'))
+                  AND (q.window_end IS NULL OR q.window_end<=date_trunc('minute',clock_timestamp()-%s*interval '1 minute','UTC'))
                   AND (s.lease_until IS NULL OR s.lease_until<clock_timestamp())
                 ORDER BY q.available_at,q.created_at,q.id FOR UPDATE OF q SKIP LOCKED LIMIT 1
             """,(ingestion_delay_minutes,)).fetchone()

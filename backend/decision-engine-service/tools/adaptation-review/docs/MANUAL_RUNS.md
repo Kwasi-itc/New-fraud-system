@@ -27,17 +27,17 @@ transaction period, send both bounds:
 
 ```json
 {
-  "window_start": "2026-11-30T06:00:00Z",
-  "window_end": "2026-11-30T12:00:00Z"
+  "window_start": "2026-11-30T12:10:00Z",
+  "window_end": "2026-11-30T12:30:00Z"
 }
 ```
 
-This reviews `[06:00,12:00)` UTC on November 30: the start is included and the end
-is excluded. Bounds must be exact UTC hours, the span must be 1–24 hours and the
-end cannot extend into a future/incomplete hour. RFC3339 timezone offsets are
-normalized by the server; the frontend explicitly labels inputs as UTC. A date
-can be historical; each request covers at most one day. The fields select the
-transaction/evaluation period, not a future time to execute the review.
+This reviews `[12:10,12:30)` UTC on November 30: the start is included and the end
+is excluded. Bounds use whole-minute UTC precision (seconds must be zero), the
+span is 1 minute to 24 hours, and the end cannot extend into a future/incomplete
+minute. RFC3339 timezone offsets are normalized by the server; the frontend
+explicitly labels inputs as UTC. A date can be historical; each request covers
+at most one day. These fields select evidence time, not a future execution time.
 
 The response contains the request `id`, `status`, `requested_by`, `created_at`,
 and eventual `started_at`, `finished_at`, `run_id` and safe `failure_code`, plus
@@ -74,14 +74,18 @@ diagnostics, prompts, credentials and artifact paths are not exposed by this API
   They do not include the incomplete current hour or use transaction payload time
   as a replacement for source creation timestamps.
 - Explicit ranges retain the exact selected bounds even when dispatch is delayed.
-  A recent completed hour waits until the configured ingestion delay has elapsed;
+  A recent completed period waits until the configured ingestion delay has elapsed;
   waiting does not consume a worker startup attempt. For example, `[09:00,10:00)`
   requested at 10:02 with a five-minute delay is eligible at 10:05. This readiness
   rule does not change when the recurring automatic sweep is scheduled.
-- A selected range produces one review, using bounded examples and hourly summary
-  buckets. It does not send every transaction to Codex. The configured overlap is
-  additional context before the requested start and remains visible as
-  `collection_from`; analysis/baseline history remains separately labelled.
+- A selected range produces one review with bounded examples and source statistics
+  for exactly `[window_start,window_end)`. It does not send every transaction to
+  Codex. `statistics.requested_window` contains scoped totals and cited groups;
+  `window.samples_from` records the sample lower bound. The configured overlap
+  recomputes full historical hourly buckets and remains visible as
+  `collection_from`. History is separate context ending at `coverage.history_to`,
+  the preceding UTC hour boundary; partial hours are never stored as full buckets,
+  and an already cached bucket extending beyond the selected end is excluded.
   Current active rules are inspected alongside captured historical evaluations;
   a historical range does not claim to replay historical rule configuration.
 - Human proposal feedback for a manual review is bounded by the request creation
@@ -144,7 +148,7 @@ separate service migrations to avoid blocking writes during index creation. Exis
 Users with `adaptation:run` see **Run review**, which opens a dialog with latest
 eligible hour, last 6 completed hours, last 24 completed hours and custom
 date/time selections. **Queue review** submits the request. Custom bounds use UTC
-and whole hours. Presets calculate explicit timestamps in the browser using a
+and whole-minute precision, including ranges such as 12:10?12:30. Presets calculate explicit timestamps in the browser using a
 five-minute allowance; actual ingestion readiness follows the service
 configuration. Invalid, incomplete or oversized ranges cannot submit.
 
@@ -185,10 +189,14 @@ acceptance alone does not claim that execution has started.
 
 ## Deployment
 
-1. Apply decision-engine migrations through `000030_adaptation_review_range` using
+1. Apply decision-engine migrations through `000033_adaptation_minute_ranges` using
    the normal owner migration workflow. The down migration refuses to discard
    populated request history.
    Migration 30 also refuses rollback that would discard saved explicit ranges.
+   Migration 33 permits minute precision and refuses rollback while any saved
+   minute-level request cannot satisfy the old whole-hour constraint. Apply it
+   before deploying the minute-range frontend/API/worker. No application migrations
+   or service deployment are performed by running the test suites.
 2. Run the auth owner migration/seed workflow with the updated catalog. Tenant
    Administrator receives `adaptation:run` through its full human bundle. Existing
    custom roles need an explicit grant. Refresh/re-authenticate affected sessions

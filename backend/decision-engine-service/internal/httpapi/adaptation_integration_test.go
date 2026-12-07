@@ -99,6 +99,22 @@ func TestAdaptationHTTPAndBrowserFixture(t *testing.T) {
 	}
 	// Leave the retained browser fixture free to exercise its own manual command.
 	exec(`UPDATE core.adaptation_run_requests SET status='failed',failure_code='fixture_cleanup',finished_at=now() WHERE tenant_id=$1 AND id=$2`, tenant, queuedRequest.ID)
+	minuteEnd := time.Now().UTC().Truncate(time.Hour).Add(-24*time.Hour + 30*time.Minute)
+	minuteStart := minuteEnd.Add(-20 * time.Minute)
+	minuteBody, _ := json.Marshal(map[string]any{"window_start": minuteStart, "window_end": minuteEnd})
+	minuteResponse := request("POST", base+"run-requests", string(minuteBody), true)
+	if minuteResponse.Code != http.StatusAccepted {
+		t.Fatalf("minute range endpoint: %d %s", minuteResponse.Code, minuteResponse.Body)
+	}
+	var minuteRequest struct {
+		ID    string    `json:"id"`
+		Start time.Time `json:"window_start"`
+		End   time.Time `json:"window_end"`
+	}
+	if err := json.Unmarshal(minuteResponse.Body.Bytes(), &minuteRequest); err != nil || !minuteRequest.Start.Equal(minuteStart) || !minuteRequest.End.Equal(minuteEnd) {
+		t.Fatalf("minute range changed: %s %v", minuteResponse.Body, err)
+	}
+	exec(`UPDATE core.adaptation_run_requests SET status='failed',failure_code='fixture_cleanup',finished_at=now() WHERE tenant_id=$1 AND id=$2`, tenant, minuteRequest.ID)
 	for _, path := range []string{"summary", "runs", "runs/" + run, "runs/" + run + "/events", "runs/" + run + "/attempts", "runs/" + run + "/proposals", "observations", "runs/" + run + "/observations/repeated-transfers", "runs/" + run + "/observations/repeated-transfers/evidence", "runs/" + run + "/observations/repeated-transfers/evidence/decision:fixture", "proposals", "proposals/" + id, "proposals/" + id + "/feedback"} {
 		w := request("GET", base+path, "", true)
 		if w.Code != 200 || !json.Valid(w.Body.Bytes()) {

@@ -12,7 +12,7 @@ import re
 import time
 from uuid import UUID, uuid4
 
-from .config import cutoff, window
+from .config import cutoff, manual_cutoff, window
 from .schema import canonical, digest, fingerprint
 from .logging import NullLog, stage
 from .evidence import evidence_index, transaction_coverage
@@ -107,7 +107,7 @@ class Store:
                 elif request['window_start'] is not None:
                     # Explicit ranges wait for ingestion readiness, then retain
                     # exactly the requested bounds regardless of queue delay.
-                    period = (request['window_start'],request['window_end']) if request['window_end'] <= cutoff(state['now'],self.config.ingestion_delay_minutes) else None
+                    period = (request['window_start'],request['window_end']) if request['window_end'] <= manual_cutoff(state['now'],self.config.ingestion_delay_minutes) else None
                 else:
                     end = cutoff(request['created_at'], self.config.ingestion_delay_minutes)
                     period = (end-timedelta(hours=1), end)
@@ -148,10 +148,9 @@ class Store:
             raise ValueError("evidence query exceeded configured limit; narrow scope or raise the explicit budget")
         return json.loads(json.dumps(value, default=json_default))
 
-    def _summary(self, hour):
-        started = time.monotonic()
-        self.log.emit("hourly_summary.started", hour=hour.isoformat())
-        params = (self.tenant, hour, hour + timedelta(hours=1))
+    def _source_summaries(self, start, end):
+        """Bounded source aggregates for exactly [start,end), without cache writes."""
+        params = (self.tenant, start, end)
         c = self.config.metadata_limit + 1
         ingestion = self.rows("""
             SELECT 'events' AS record_kind, object_type,mode,status,count(*) AS count,count(DISTINCT object_id) AS distinct_objects
@@ -184,30 +183,43 @@ class Store:
             SELECT status,count(*) AS count FROM core.investigator_reviews
             WHERE tenant_id=%s AND created_at>=%s AND created_at<%s GROUP BY status ORDER BY status LIMIT %s
         """, (*params, c))
+        return {"ingestion": ingestion + numeric, "decisions": decisions,
+                "rules": rules, "investigator_reviews": reviews}
+
+    def _summary(self, hour):
+        started = time.monotonic()
+        self.log.emit("hourly_summary.started", hour=hour.isoformat())
+        summaries = self._source_summaries(hour, hour + timedelta(hours=1))
         self.renew()
         with self.conn.transaction():
             self._lock_lease()
-            for source, data in (("ingestion", ingestion + numeric), ("decisions", decisions), ("rules", rules), ("investigator_reviews", reviews)):
+            for source, data in summaries.items():
                 self.conn.execute("""
                     INSERT INTO core.adaptation_hourly_summaries(tenant_id,source,hour,summary) VALUES(%s,%s,%s,%s)
                     ON CONFLICT(tenant_id,source,hour) DO UPDATE SET summary=excluded.summary,computed_at=clock_timestamp()
                 """, (self.tenant, source, hour, self.Jsonb(data)))
         self.log.emit("hourly_summary.completed", hour=hour.isoformat(), elapsed_ms=round((time.monotonic()-started)*1000, 2),
-                      ingestion_events=sum(r["count"] for r in ingestion), decisions=sum(r["count"] for r in decisions),
-                      rule_executions=sum(r["count"] for r in rules), investigator_reviews=sum(r["count"] for r in reviews))
+                      ingestion_events=sum(r["count"] for r in summaries["ingestion"] if r.get("record_kind") != "numeric_observations"),
+                      decisions=sum(r["count"] for r in summaries["decisions"]),
+                      rule_executions=sum(r["count"] for r in summaries["rules"]),
+                      investigator_reviews=sum(r["count"] for r in summaries["investigator_reviews"]))
 
     def _lock_lease(self):
         if self.conn.execute("SELECT 1 FROM core.adaptation_state WHERE tenant_id=%s AND lease_token=%s AND lease_until>clock_timestamp() FOR UPDATE", (self.tenant, self.token)).fetchone() is None:
             raise Busy("reviewer lease was lost")
 
     def collect(self, contract):
-        scan_start = self.start - timedelta(hours=self.config.overlap_hours)
-        # Recompute overlapping buckets, replacing rather than adding counts.
+        scan_start = (self.start - timedelta(hours=self.config.overlap_hours)).replace(minute=0, second=0, microsecond=0)
+        # Shared history only contains full, aligned hours ending before the
+        # selected end. Never cache a 20-minute range as an entire hour, or read
+        # a previously cached hour containing events after that end.
+        history_end = self.end.replace(minute=0, second=0, microsecond=0)
         hour = scan_start
-        while hour < self.end:
+        while hour < history_end:
             self._summary(hour)
             hour += timedelta(hours=1)
-        analysis_start = self.end - timedelta(days=self.config.analysis_days)
+        sample_start = self.start if self.request_id else scan_start
+        analysis_start = history_end - timedelta(days=self.config.analysis_days)
         baseline_start = analysis_start - timedelta(days=self.config.baseline_days)
         self.renew()
         # Server-side cursor bounds memory even when historical buckets have
@@ -219,8 +231,17 @@ class Store:
                 cursor.execute("""
                     SELECT source,hour,summary FROM core.adaptation_hourly_summaries
                     WHERE tenant_id=%s AND hour>=%s AND hour<%s ORDER BY hour,source
-                """, (self.tenant, baseline_start, self.end))
+                """, (self.tenant, baseline_start, history_end))
                 statistics = history_statistics(cursor, analysis_start, self.config.metadata_limit)
+        if self.request_id:
+            summaries = self._source_summaries(self.start, self.end)
+            statistics["requested_window"] = {
+                "from": self.start.isoformat(), "to": self.end.isoformat(),
+                "totals": {source: sum(row["count"] for row in rows if row.get("record_kind") != "numeric_observations")
+                           for source, rows in summaries.items()},
+                "groups": [{"period": "requested", "source": source, "from": self.start.isoformat(),
+                            "to": self.end.isoformat(), **row} for source, rows in summaries.items() for row in rows],
+            }
         metadata_limit = self.config.metadata_limit + 1
         active = self.rows("""
             SELECT s.id::text,s.name,s.description,s.trigger_object_type,s.live_iteration_id::text,
@@ -243,7 +264,7 @@ class Store:
                     CASE WHEN octet_length(request_body::text)<=65536 THEN request_body ELSE '{}'::jsonb END AS request_body
                 FROM core.decisions WHERE tenant_id=%s AND created_at>=%s AND created_at<%s AND outcome=%s
                 ORDER BY created_at DESC,id DESC LIMIT %s
-            """, (self.tenant, scan_start, self.end, outcome, per_outcome), per_outcome)
+            """, (self.tenant, sample_start, self.end, outcome, per_outcome), per_outcome)
         for row in examples:
             body = row.pop("request_body")
             fields = body.get("fields", {})
@@ -257,7 +278,7 @@ class Store:
                 CASE WHEN octet_length(payload::text)<=65536 THEN payload ELSE '{}'::jsonb END AS fields
             FROM core_ingestion.ingestion_audit WHERE tenant_id=%s AND created_at>=%s AND created_at<%s AND status='succeeded'
             ORDER BY created_at DESC,id DESC LIMIT %s
-        """, (self.tenant, scan_start, self.end, self.config.sample_limit), self.config.sample_limit)
+        """, (self.tenant, sample_start, self.end, self.config.sample_limit), self.config.sample_limit)
         for row in ingestion:
             row["fields"] = {key: value for key, value in row["fields"].items() if key in self.config.evidence_fields.get(row["object_type"], [])}
             row["evidence_id"] = "ingestion:" + row["id"]
@@ -279,7 +300,7 @@ class Store:
         reviews = self.rows("""
             SELECT event_id::text AS id,resource_id,status,findings,created_at FROM core.investigator_reviews
             WHERE tenant_id=%s AND created_at>=%s AND created_at<%s ORDER BY created_at DESC,event_id DESC LIMIT %s
-        """, (self.tenant, scan_start, self.end, self.config.history_limit + 1), self.config.history_limit + 1)
+        """, (self.tenant, sample_start, self.end, self.config.history_limit + 1), self.config.history_limit + 1)
         feedback = self.rows("""
             SELECT id::text,proposal_id::text,revision,action,reason_code,explanation,created_at FROM core.adaptation_feedback
             WHERE tenant_id=%s AND created_at<%s ORDER BY created_at DESC,id DESC LIMIT %s
@@ -306,13 +327,15 @@ class Store:
             "contract_version": 4, "response_schema_version": 4, "tenant_id": self.tenant, "run_id": self.run_id,
             "revision_requests": requests,
             "scoring_policy": self.config.scoring_policy,
-            "window": {"from": self.start.isoformat(), "to": self.end.isoformat(), "collection_from": scan_start.isoformat(), "feedback_as_of": self.feedback_end.isoformat()},
+            "window": {"from": self.start.isoformat(), "to": self.end.isoformat(), "collection_from": scan_start.isoformat(),
+                       "samples_from": sample_start.isoformat(), "feedback_as_of": self.feedback_end.isoformat()},
             "contract": contract, "active_scenarios": active, "active_rules": rules,
             "historical_iterations": iterations, "historical_rules": historical_rules,
             "decisions": examples, "ingestion_examples": ingestion, "rule_executions": executions,
             "investigator_reviews": reviews[:self.config.history_limit], "feedback": feedback[:self.config.history_limit], "prior_proposals": prior[:self.config.history_limit],
             "statistics": statistics,
             "coverage": {"analysis_from": analysis_start.isoformat(), "baseline_from": baseline_start.isoformat(),
+                         "history_to": history_end.isoformat(),
                          "expected_history_hours": (self.config.analysis_days + self.config.baseline_days)*24,
                          "available_history_hours": len({r["hour"] for r in statistics["hourly_totals"]}), "history_truncated": history_truncated,
                          "transaction_samples": transaction_coverage(examples, ingestion, self.config.evidence_fields),
@@ -335,7 +358,7 @@ class Store:
                     WHERE f.tenant_id=r.tenant_id AND f.proposal_id=r.proposal_id AND f.revision=r.revision AND f.id=ANY(%s::uuid[]))
                 ORDER BY r.proposal_id,r.revision LIMIT %s
             """, (self.tenant, [r["id"] for r in bundle["feedback"] if r["proposal_id"] in missing], metadata_limit))
-        for index, row in enumerate(bundle["statistics"]["groups"]):
+        for row in bundle["statistics"]["groups"] + statistics.get("requested_window", {}).get("groups", []):
             row["evidence_id"] = "statistic:" + digest(row)
         bundle["evidence_ids"] = sorted(evidence_index(bundle, annotate=True))
         if len(canonical(bundle).encode()) > self.config.max_bundle_bytes:

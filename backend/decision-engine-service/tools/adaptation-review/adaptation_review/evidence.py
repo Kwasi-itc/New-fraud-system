@@ -41,6 +41,8 @@ def evidence_index(bundle, annotate=False):
             result[identifier] = row
     for row in bundle.get("statistics", {}).get("groups", []):
         result[row["evidence_id"]] = row
+    for row in bundle.get("statistics", {}).get("requested_window", {}).get("groups", []):
+        result[row["evidence_id"]] = row
     for row in bundle.get("feedback_proposals", []):
         identifier = f"proposal:{row['proposal_id']}:revision:{row['revision']}"
         if annotate:

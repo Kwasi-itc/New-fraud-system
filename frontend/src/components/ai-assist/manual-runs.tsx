@@ -34,6 +34,7 @@ import {
 } from "./shared";
 
 const hour = 3600000;
+const minute = 60000;
 const isActive = (request?: AssistRunRequest) =>
   request?.status === "queued" || request?.status === "running";
 function periodLabel(request: AssistRunRequest) {
@@ -47,12 +48,12 @@ function validate(period: string, start: string, end: string) {
     until = Date.parse(`${end}Z`);
   if (!Number.isFinite(from) || !Number.isFinite(until))
     return "Choose both the start and end of the review period.";
-  if (from % hour || until % hour)
-    return "Choose exact UTC hours, with minutes set to 00.";
-  if (until <= from || until - from > 24 * hour)
-    return "Choose a review period from 1 to 24 hours.";
-  if (until > Math.floor(Date.now() / hour) * hour)
-    return "The review cannot include a future or incomplete hour.";
+  if (from % minute || until % minute)
+    return "Choose UTC dates and times with whole-minute precision.";
+  if (until - from < minute || until - from > 24 * hour)
+    return "Choose a review period from 1 minute to 24 hours.";
+  if (until > Math.floor(Date.now() / minute) * minute)
+    return "The review cannot include a future or incomplete minute.";
   return "";
 }
 
@@ -326,7 +327,7 @@ export function ManualReviews() {
                     <input
                       aria-label="Review from (UTC)"
                       type="datetime-local"
-                      step="3600"
+                      step="60"
                       value={start}
                       onChange={(e) => {
                         setStart(e.target.value);
@@ -339,7 +340,7 @@ export function ManualReviews() {
                     <input
                       aria-label="Review until (UTC)"
                       type="datetime-local"
-                      step="3600"
+                      step="60"
                       value={end}
                       onChange={(e) => {
                         setEnd(e.target.value);
@@ -351,8 +352,8 @@ export function ManualReviews() {
               ) : null}
             </fieldset>
             <p className="ai-copy text-xs">
-              Use whole UTC hours, from 1 to 24 hours total. The end is
-              excluded. Recent completed hours may wait for the configured
+              Choose UTC dates and times, from 1 minute to 24 hours total. The end is
+              excluded. Recent periods may wait for the configured
               ingestion delay.
             </p>
             {invalid ? (

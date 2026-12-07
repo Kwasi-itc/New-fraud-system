@@ -22,9 +22,14 @@ func TestRequestedReviewWindowValidation(t *testing.T) {
 		{"empty", RunRequestCommand{&end, &end}, false},
 		{"reversed", RunRequestCommand{&end, stamp(end.Add(-time.Hour))}, false},
 		{"too long", RunRequestCommand{stamp(end.Add(-25 * time.Hour)), &end}, false},
-		{"partial hour", RunRequestCommand{stamp(end.Add(-90 * time.Minute)), &end}, false},
+		{"partial hour", RunRequestCommand{stamp(end.Add(-90 * time.Minute)), &end}, true},
+		{"twenty minutes", RunRequestCommand{stamp(end.Add(-50 * time.Minute)), stamp(end.Add(-30 * time.Minute))}, true},
+		{"one minute", RunRequestCommand{stamp(end.Add(-time.Minute)), &end}, true},
+		{"completed minute in current hour", RunRequestCommand{stamp(end.Add(10 * time.Minute)), stamp(end.Add(30 * time.Minute))}, true},
+		{"seconds", RunRequestCommand{stamp(end.Add(-time.Minute + time.Second)), &end}, false},
 		{"subsecond", RunRequestCommand{stamp(end.Add(-time.Hour + time.Nanosecond)), &end}, false},
 		{"current hour", RunRequestCommand{&end, stamp(end.Add(time.Hour))}, false},
+		{"future minute", RunRequestCommand{&end, stamp(now.Add(time.Minute))}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := tc.command.Validate(now); (err == nil) != tc.valid {
