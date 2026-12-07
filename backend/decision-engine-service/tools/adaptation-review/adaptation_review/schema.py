@@ -57,6 +57,15 @@ RESPONSE_SCHEMA = obj({"schema_version": {"type": "integer", "enum": [4]}, "summ
                        "revision_responses": {"type":"array", "items":obj({"feedback_id":TEXT,"explanation":TEXT,"proposal_index":{"type":["integer","null"],"minimum":0}})},
                        "proposals": {"type": "array", "items": PROPOSAL}, "observations": {"type": "array", "items": OBSERVATION}})
 
+# Separate generation contracts; the published response remains schema version 4.
+OBSERVATION_RESPONSE_SCHEMA = obj({key: deepcopy(RESPONSE_SCHEMA["properties"][key])
+                                   for key in ("schema_version", "summary", "limitations", "observations")})
+PROPOSAL_RESPONSE_SCHEMA = obj({
+    **{key: deepcopy(RESPONSE_SCHEMA["properties"][key])
+       for key in ("schema_version", "summary", "limitations", "revision_responses", "proposals")},
+    "observation_actions": {"type": "array", "items": obj({"observation_id": TEXT, "recommended_action": TEXT})},
+})
+
 # The model only supplies references and explanations. The worker attaches the
 # actual record snapshots; flexible tenant fields are never model-authored.
 PUBLISHED_RESPONSE_SCHEMA = deepcopy(RESPONSE_SCHEMA)
@@ -71,6 +80,38 @@ def canonical(value) -> str:
 
 def digest(value) -> str:
     return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+
+def observation_response(response, bundle):
+    """Validate findings before they can become input to the proposal agent."""
+    Draft202012Validator(OBSERVATION_RESPONSE_SCHEMA).validate(response)
+    if not response["summary"].strip():
+        raise ValueError("observation summary requires a nonempty explanation")
+    validate_observations(response["observations"], bundle)
+    return response
+
+
+def combine_responses(observations, proposals):
+    """Only next actions may change; the proposal agent cannot rewrite findings."""
+    Draft202012Validator(PROPOSAL_RESPONSE_SCHEMA).validate(proposals)
+    if not proposals["summary"].strip():
+        raise ValueError("proposal summary requires a nonempty explanation")
+    expected = {row["observation_id"] for row in observations["observations"]}
+    actions = {}
+    for row in proposals["observation_actions"]:
+        identifier = row["observation_id"]
+        if identifier not in expected or identifier in actions or not row["recommended_action"].strip():
+            raise ValueError("observation_actions requires unique known observation IDs and nonempty next actions")
+        actions[identifier] = row["recommended_action"]
+    if actions.keys() != expected:
+        raise ValueError("observation_actions must address every validated observation exactly once")
+    result = {key: deepcopy(proposals[key]) for key in
+              ("schema_version", "summary", "limitations", "revision_responses", "proposals")}
+    result["limitations"] = list(dict.fromkeys(observations["limitations"] + proposals["limitations"]))
+    result["observations"] = deepcopy(observations["observations"])
+    for row in result["observations"]:
+        row["recommended_action"] = actions[row["observation_id"]]
+    return result
 
 
 def ast(text):

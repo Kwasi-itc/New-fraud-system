@@ -91,7 +91,12 @@ class PostgresTests(unittest.TestCase):
 from pathlib import Path
 assert 'DATABASE_URL' not in os.environ
 sys.stdin.read()
-value={'schema_version':4,'revision_responses':[],'summary':'Fixture manual review','limitations':['Test fixture, no model call'],'observations':[],'proposals':[]}
+schema=json.loads(Path(sys.argv[sys.argv.index('--output-schema')+1]).read_text(encoding='utf-8'))
+value={'schema_version':4,'summary':'Fixture manual review','limitations':['Test fixture, no model call']}
+if 'observations' in schema['properties']:
+    value['observations']=[]
+else:
+    value.update(revision_responses=[],proposals=[],observation_actions=[])
 Path(sys.argv[sys.argv.index('--output-last-message')+1]).write_text(json.dumps(value),encoding='utf-8')
 print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_tokens':0}}))
 ''',encoding='utf-8')

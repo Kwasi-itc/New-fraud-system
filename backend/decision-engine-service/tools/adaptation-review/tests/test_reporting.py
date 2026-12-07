@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from adaptation_review.reporting import write_json
 from adaptation_review.runner import run_review, ValidationExhausted
-from test_review import FakeProcesses, FakeStore, bundle, configuration, response
+from test_review import FakeProcesses, FakeStore, bundle, configuration, response, proposal_output
 
 
 class ReportingStore(FakeStore):
@@ -32,7 +32,7 @@ class ReportingTests(unittest.TestCase):
             value = response()
             value["summary"] = "Review café transfers"
             with patch.dict(os.environ, {"DATABASE_URL": "secret-database-url", "CODEX_API_KEY": "secret-api-key"}):
-                result = run_review(store, FakeProcesses(root, [json.dumps(value)]), configuration(root))
+                result = run_review(store, FakeProcesses(root, [json.dumps(proposal_output(value))]), configuration(root))
             report = self.read(result["files"]["report"])
             saved_response, validations, _ = store.finished[0]
             self.assertEqual(report["output"], saved_response)
@@ -61,11 +61,11 @@ class ReportingTests(unittest.TestCase):
             root, store = Path(directory), ReportingStore()
             corrected = response()
             corrected["summary"] = "Corrected response"
-            processes = FakeProcesses(root, [json.dumps(response()), json.dumps(corrected)], [False, True])
+            processes = FakeProcesses(root, [json.dumps(proposal_output()), json.dumps(proposal_output(corrected))], [False, True])
             result = run_review(store, processes, configuration(root))
             report = self.read(result["files"]["report"])
             self.assertEqual(report["output"]["summary"], "Corrected response")
-            self.assertEqual(report["run_summary"]["attempts"], 2)
+            self.assertEqual(report["run_summary"]["attempts"], 3)
             self.assertTrue(report["validation"]["valid"])
 
     def test_invalid_or_uncommitted_run_never_gets_completed_export(self):
@@ -76,7 +76,7 @@ class ReportingTests(unittest.TestCase):
                     processes = FakeProcesses(root, ["invalid JSON"] * 3)
                     error = ValidationExhausted
                 else:
-                    processes = FakeProcesses(root, [json.dumps(response())])
+                    processes = FakeProcesses(root, [json.dumps(proposal_output())])
                     store.finish = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("rollback"))
                     error = RuntimeError
                 with self.assertRaises(error):
@@ -103,7 +103,7 @@ class ReportingTests(unittest.TestCase):
             root, store = Path(directory), ReportingStore()
             value = response()
             value["proposals"] = []
-            result = run_review(store, FakeProcesses(root, [json.dumps(value)]), configuration(root))
+            result = run_review(store, FakeProcesses(root, [json.dumps(proposal_output(value))]), configuration(root))
             report = self.read(result["files"]["report"])
             self.assertEqual(len(report["output"]["observations"]), 1)
             self.assertEqual(report["output"]["proposals"], [])
@@ -117,7 +117,7 @@ class ReportingTests(unittest.TestCase):
                 store.tenant, store.run_id = tenant, run
                 root = Path(directory) / tenant / run
                 root.mkdir(parents=True)
-                result = run_review(store, FakeProcesses(root, [json.dumps(response())]), configuration(root))
+                result = run_review(store, FakeProcesses(root, [json.dumps(proposal_output())]), configuration(root))
                 exported.append((tenant, run, result["files"]["report"]))
             self.assertEqual(len({row[2] for row in exported}), 3)
             for tenant, run, file in exported:
@@ -139,9 +139,9 @@ class ReportingTests(unittest.TestCase):
     def test_export_failure_after_commit_is_not_silently_ignored(self):
         with tempfile.TemporaryDirectory() as directory:
             root, store = Path(directory), ReportingStore()
-            with patch("adaptation_review.reporting.os.replace", side_effect=OSError("disk error")):
+            with patch("adaptation_review.runner.export_review", side_effect=OSError("disk error")):
                 with self.assertRaises(OSError):
-                    run_review(store, FakeProcesses(root, [json.dumps(response())]), configuration(root))
+                    run_review(store, FakeProcesses(root, [json.dumps(proposal_output())]), configuration(root))
             self.assertEqual(store.completion_status, "completed")
             self.assertEqual(len(store.finished), 1)
             self.assertFalse((root / "review-report.json").exists())

@@ -127,7 +127,7 @@ as described in section 10.
 
 The verified full run `smoke-20261130T143828Z` returned two observations and one
 proposal, passed validation on its first attempt, and took about 111 seconds for
-the Codex call. These are results from one synthetic run; future output, timing,
+the Codex call in the earlier single-agent workflow. These are results from one synthetic run; future output, timing,
 and token usage can differ. The regression suite also passed 40 tests.
 
 ## 3. How the components fit together
@@ -139,15 +139,15 @@ flowchart TD
     B --> D[Go helper: fetch signed tenant model and function catalog]
     C --> E[Bounded evidence bundle]
     D --> E
-    E --> F[Codex exec: observations and candidate definitions]
-    F --> G[Python: response, evidence and scoring checks]
-    G --> H[Go helper: validate candidate ASTs]
-    G --> I[Correction context]
-    H --> I
-    I -->|Invalid output, attempts remain| F
-    H -->|Valid| J[Attach exported transaction and evaluation records]
+    E --> F[Codex observation agent]
+    F --> G[Python: validate findings and citations]
+    G -->|Invalid, attempts remain| F
+    G -->|Valid| H[Codex proposal agent: original evidence and validated findings]
+    H --> I[Python scoring and identity checks; Go AST validation]
+    I -->|Invalid, attempts remain| H
+    I -->|Valid| J[Merge next actions and attach exported source records]
     J --> K[Save pending proposals, run result and checkpoint]
-    K -. Future review API and UI .-> L[Human approval, rejection or revision request]
+    K --> L[Human approval, rejection or revision request]
     L -. Stored feedback in later evidence .-> E
 ```
 
@@ -313,11 +313,13 @@ an existing checkpoint or force a replay of previously completed windows.
    examples, sampled evaluations, relevant historical definitions, and feedback.
 6. **Save the exact evidence and manifest.** This records what the model could
    see, including coverage and sampling limitations.
-7. **Ask Codex for structured output.** Supply the instruction file, JSON evidence,
-   and response schema. Each attempt has its own artifacts and usage information.
-8. **Validate locally and through Go.** Check observations, cited facts, scoring,
-   scenario identities and ASTs. Send repairable output errors back to Codex if
-   there are attempts left.
+7. **Generate and validate observations.** Supply shared and observation-role
+   instructions, the evidence and the observation schema to a Codex session. Check
+   findings, entities and facts before the handoff. Retry this agent's output errors.
+8. **Generate and validate proposals.** Supply the original evidence and validated
+   findings to a separate Codex session with proposal-role instructions/schema.
+   Check next-action coverage, links, scoring, scenario identities and ASTs. Return
+   repairable errors only to this agent; its corrections reuse the frozen findings.
 9. **Attach authoritative evidence records.** Use the frozen exported bundle to
    add transaction/request details and available evaluation results. These values
    are attached by Python; the model authors the explanations.
@@ -405,15 +407,18 @@ Suppose the checkpoint is 08:00 and the latest eligible end is 12:00. The defaul
 ```
 
 The next invocation starts at 11:00. Each hour is its own review and can make
-up to three Codex attempts by default. Catch-up can therefore mean several model
+up to three Codex attempts per agent by default (six calls at most). Catch-up can therefore mean several model
 calls in a single invocation. No hourly model call is made if the checkpoint is
 already current.
 
 ## 7. What Codex receives and how it proposes changes
 
-The instructions in [`instructions.txt`](../adaptation_review/instructions.txt)
-define the review task. The worker supplies those instructions to `codex exec`
-along with inline JSON evidence and a strict response schema. This is a CLI
+The shared instructions in [`instructions.txt`](../adaptation_review/instructions.txt)
+are combined with [`observations.txt`](../adaptation_review/observations.txt) or
+[`proposals.txt`](../adaptation_review/proposals.txt) for two sequential agents.
+Python runs separate `codex exec` invocations with role-specific JSON schemas;
+the model does not decide which agent to spawn. Both agents receive the original
+evidence; only the proposal agent also receives validated observations. This is a CLI
 instruction block; it is not a separate API `system` message configured by Python.
 
 The bundle includes the selected window, coverage limitations, actual tenant
@@ -427,6 +432,14 @@ The worker asks for:
 - Structured observations, including evidence, relevant entities, verified facts,
   an analyst explanation, alternatives and a recommended action.
 - Up to three justified proposals, each either `new_scenario` or `revise_scenario`.
+
+The observation agent generates findings first. Python verifies citations before
+handoff. The proposal agent cannot edit those findings; it returns one final
+`recommended_action` per observation in `observation_actions`, alongside the
+proposals, summary and revision responses. Python checks complete action coverage,
+merges next actions and retains both agents' limitations. The combined published
+response remains schema version 4. Empty findings still reach the proposal stage
+so exported human revision requests receive an explicit response.
 
 A revision identifies its existing scenario and the active iteration it was based
 on. Existing rule identities must be retained; automatic removal of existing
@@ -472,16 +485,19 @@ model; the backend's validation result decides whether the candidate passes.
 A repairable failure follows this path:
 
 ```text
-Attempt 1: candidate response
-  -> schema/evidence/scoring/Go errors
-  -> save response and verdict
-Attempt 2: original evidence + previous response + authoritative error details
-  -> corrected complete response
-  -> validate again
+Observation attempt: validate schema, citations, facts and attachment size
+  -> retry observation errors with the original evidence and previous verdict
+  -> only validated findings proceed to the proposal agent
+Proposal attempt: validate merged response, scoring and Go AST contract
+  -> retry proposal errors with the SAME validated findings and original evidence
+  -> save every role-specific response and verdict under unique attempt numbers
 ```
 
-The default maximum is **three total attempts**, not three retries after the
-first call. Unresolved validation errors leave the run `validation_failed` and
+The default maximum is **three total attempts per agent**, including the first
+call. A first-pass success uses two calls; a review can use up to six. A shared
+900-second elapsed deadline limits the time available to both agents and retries;
+each subprocess also retains its 300-second cap. Prompts are explicitly bounded
+including the handoff and correction context. Unresolved validation errors leave the run `validation_failed` and
 keep the checkpoint unchanged. A later invocation can retry that hour.
 
 Database errors, authentication failures, subprocess timeouts and nonzero process
@@ -578,10 +594,11 @@ A completed review looks like this, with illustrative IDs:
 {
   "status": "completed",
   "run_id": "<run-uuid>",
-  "response_schema_version": 3,
+  "response_schema_version": 4,
   "observations_returned": 2,
   "proposals_returned": 1,
-  "attempts": 1,
+  "attempts": 2,
+  "agent_attempts": {"observations": 1, "proposals": 1},
   "validation_warning_count": 1,
   "proposals_inserted": 1,
   "duplicates_suppressed": 0,
@@ -668,7 +685,9 @@ stderr and the exit code rather than treating the presence of stderr as failure.
 | `published-response.schema.json` | Contract for the enriched published result |
 | `scoring_analysis.json` | Independently computed totals, rule impacts and outcome bands |
 | `contract-N/stdout.log` | Go model/catalog response or candidate validation response |
-| `attempt-N/stdin.txt` | Exact instructions and inline evidence sent to Codex |
+| `attempt-N/agent.json` | Role for this globally numbered attempt |
+| `attempt-N/validated-observations.json` | Frozen handoff to the proposal agent |
+| `attempt-N/stdin.txt` | Shared/role instructions, original evidence and stage context |
 | `attempt-N/stdout.log` | Codex JSONL events and available usage information |
 | `attempt-N/stderr.log` | CLI diagnostics |
 | `attempt-N/response.json` | Raw model response, before Python attaches evidence records |
@@ -769,11 +788,13 @@ requires an explicit invocation; there is no automatic all-tenant discovery.
 | `history_limit` | `50` | Limits bounded human-review/feedback/proposal histories |
 | `metadata_limit` | `2000` | Bounds definition/result rows and summary dimensions |
 | `max_bundle_bytes` | `524288` | Maximum evidence JSON size: 512 KiB |
-| `max_response_bytes` | `262144` | Maximum raw model response: 256 KiB |
+| `max_response_bytes` | `262144` | Maximum each role response and combined raw response: 256 KiB |
 | `max_published_bytes` | `1048576` | Maximum enriched response: 1 MiB |
 | `max_log_bytes` | `4194304` | Maximum configured Codex stdout/stderr log size per file: 4 MiB |
-| `max_attempts` | `3` | Total model attempts per hourly review |
+| `max_prompt_bytes` | `1572864` | Complete prompt including handoff and corrections: 1.5 MiB |
+| `max_attempts` | `3` | Total attempts per agent, at most six calls per hourly review |
 | `codex_timeout_seconds` | `300` | Timeout per Codex subprocess |
+| `codex_total_timeout_seconds` | `900` | Shared elapsed deadline for both agents and corrections |
 | `sql_timeout_seconds` | `30` | Statement timeout for the worker database connection |
 | `max_catchup_windows` | `3` | Maximum hours reviewed in one invocation |
 | `scoring_policy` | Minimum new positive score/review threshold `10` | Generated-proposal guardrails |

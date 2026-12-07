@@ -12,6 +12,15 @@ For the frontend **Run review** button, queue endpoint and trigger history, see
 For transaction samples, short explanations and proposal change summaries, see
 [clear review output](CLEAR_REVIEW_OUTPUT.md).
 
+The worker now uses two Python-coordinated Codex agents: observations first,
+then proposals based on validated findings and the original evidence. Public
+response schema 4, approval rules and database tables are unchanged. Existing
+configuration uses the new defaults: three attempts per agent, a shared
+900-second model-phase deadline and 1.5 MiB maximum complete prompts. Restart or
+redeploy the worker to load the new code; this change does not alter a running
+service automatically. Historical single-agent results remain unchanged. See the
+[agent workflow and audit fields](../README.md#observation-and-proposal-agents).
+
 ## Screens
 
 - **Overview:** latest review window, pending queue, findings and history coverage.

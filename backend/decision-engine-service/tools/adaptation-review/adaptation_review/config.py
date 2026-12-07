@@ -25,8 +25,10 @@ class Config:
     max_response_bytes: int = 262144
     max_published_bytes: int = 1048576
     max_log_bytes: int = 4194304
+    max_prompt_bytes: int = 1572864
     max_attempts: int = 3
     codex_timeout_seconds: int = 300
+    codex_total_timeout_seconds: int = 900
     sql_timeout_seconds: int = 30
     max_catchup_windows: int = 3
     evidence_fields: dict[str, list[str]] = field(default_factory=dict)
@@ -49,7 +51,7 @@ class Config:
         for name in ("codex_home", "artifact_directory"):
             if not isinstance(getattr(result, name), str) or not Path(getattr(result, name)).is_absolute():
                 raise ValueError(f"{name} must be an absolute path")
-        positive = ("interval_minutes", "analysis_days", "baseline_days", "sample_limit", "history_limit", "metadata_limit", "max_bundle_bytes", "max_response_bytes", "max_published_bytes", "max_log_bytes", "max_attempts", "codex_timeout_seconds", "sql_timeout_seconds", "max_catchup_windows")
+        positive = ("interval_minutes", "analysis_days", "baseline_days", "sample_limit", "history_limit", "metadata_limit", "max_bundle_bytes", "max_response_bytes", "max_published_bytes", "max_log_bytes", "max_prompt_bytes", "max_attempts", "codex_timeout_seconds", "codex_total_timeout_seconds", "sql_timeout_seconds", "max_catchup_windows")
         for name in positive:
             if type(getattr(result, name)) is not int or getattr(result, name) <= 0:
                 raise ValueError(f"{name} must be a positive integer")
@@ -59,7 +61,7 @@ class Config:
             raise ValueError("delay must be 0..1440 minutes and overlap 1..168 hours")
         if result.analysis_days + result.baseline_days > 90 or result.sample_limit > 1000 or result.metadata_limit > 10000 or result.history_limit > 200:
             raise ValueError("configured history or evidence limits exceed supported bounds")
-        if result.max_attempts > 5 or result.max_catchup_windows > 24 or result.codex_timeout_seconds > 1800:
+        if result.max_attempts > 5 or result.max_catchup_windows > 24 or result.codex_timeout_seconds > 1800 or result.codex_total_timeout_seconds > 9000:
             raise ValueError("attempt, catch-up or subprocess timeout limit exceeded")
         if not isinstance(result.evidence_fields, dict) or not all(isinstance(k, str) and isinstance(v, list) and all(isinstance(f, str) for f in v) for k, v in result.evidence_fields.items()):
             raise ValueError("evidence_fields must map object types to field-name lists")

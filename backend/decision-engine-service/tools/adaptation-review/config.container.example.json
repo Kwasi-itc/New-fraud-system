@@ -3,5 +3,9 @@
   "codex_command": ["/usr/local/bin/codex"],
   "codex_home": "/data/codex",
   "artifact_directory": "/data/artifacts",
+  "max_attempts": 3,
+  "codex_timeout_seconds": 300,
+  "codex_total_timeout_seconds": 900,
+  "max_prompt_bytes": 1572864,
   "evidence_fields": {"transactions": ["amount", "currency"]}
 }

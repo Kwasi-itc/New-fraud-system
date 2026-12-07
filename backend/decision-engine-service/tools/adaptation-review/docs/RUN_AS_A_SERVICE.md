@@ -6,6 +6,15 @@ configurable UTC cadence. No tenant UUID or external cron entry is required.
 Human review, AST/scoring checks, AI Assist results and readable exports use the
 same worker path as manual runs. Publishing follows the normal human workflow.
 
+Each tenant review now runs an observation agent followed by a proposal agent.
+`max_attempts` is per agent (default three each), while
+`codex_total_timeout_seconds` defaults to a shared 900-second deadline per hourly
+review. A successful first pass requires two model calls. Keep
+`tenant_timeout_seconds` large enough for `max_catchup_windows` times that deadline,
+plus collection, backend validation and persistence. These settings bound runtime,
+not spending; compare aggregate token usage before scaling tenant concurrency.
+See the [agent workflow](../README.md#observation-and-proposal-agents).
+
 ## Configuration and scheduling
 
 Worker settings remain in `config.local.json`; protected environment/signing

@@ -51,6 +51,8 @@ def main():
         log.emit("invocation.started", collect_only=args.collect_only, start_at=args.start_at.isoformat() if args.start_at else None,
                  trigger_source="manual" if args.request_id else args.trigger_source,request_id=str(args.request_id) if args.request_id else None,
                  config_path=str(args.config.resolve()), artifacts=str(invocation_directory), max_attempts=config.max_attempts,
+                 review_workflow="observations_then_proposals", codex_total_timeout_seconds=config.codex_total_timeout_seconds,
+                 max_prompt_bytes=config.max_prompt_bytes,
                  response_schema_version=4, scoring_policy=config.scoring_policy,
                  max_catchup_windows=config.max_catchup_windows, sample_limit=config.sample_limit,
                  evidence_fields=config.evidence_fields, sql_timeout_seconds=config.sql_timeout_seconds)

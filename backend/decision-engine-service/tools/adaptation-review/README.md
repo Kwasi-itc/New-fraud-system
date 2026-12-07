@@ -8,8 +8,9 @@ The endpoints, review workflow and AI Assist screens follow the
 [AI Assist API and frontend implementation plan](docs/AI_ASSIST_API_AND_FRONTEND_IMPLEMENTATION_PLAN.md).
 
 This decision-engine-owned Python worker collects bounded hourly evidence, calls
-`codex exec`, validates proposals with the existing Go AST evaluator, and sends
-validation errors back for up to three correction attempts. It stores pending
+two specialized `codex exec` sessions, validates proposals with the existing Go AST
+validator, and sends errors back to the responsible agent. Each agent has up to
+three total attempts by default. It stores pending
 proposals in the shared PostgreSQL database. It never creates live decisions,
 modifies scenarios, or publishes rules.
 
@@ -27,6 +28,52 @@ to hourly scheduling, with bounded concurrency and supervisor deployment example
 Pending: historical replay,
 automatic similarity matching for proposals, and business-specific candidate
 extraction. No scheduler is installed automatically.
+
+## Observation and proposal agents
+
+Python explicitly coordinates two sequential, independent Codex sessions:
+
+1. **Observation agent:** receives the frozen evidence bundle and returns findings,
+   cited facts, entities, limitations and preliminary next actions. Python validates
+   its schema, citations and source values before handing findings to the next agent.
+2. **Proposal agent:** receives the same original evidence plus the validated
+   observation response. It authors up to three proposals, responds to human revision
+   requests, and supplies a final next action for every observation. It cannot
+   rewrite findings or invent new observation IDs. Python merges only those next
+   actions, the overall summary, proposals and revision responses; it retains both
+   agents' limitations and checks the complete response with the existing validators.
+
+Shared language/evidence instructions are in `adaptation_review/instructions.txt`;
+role instructions are in `observations.txt` and `proposals.txt`. This uses separate
+CLI invocations controlled by Python, rather than model-selected native delegation.
+Both stages use the existing credential filtering, sandbox options and lease
+heartbeats. No agent writes application tables. Final schema version 4 and the
+human approval workflow remain unchanged; no new database migration is required.
+
+`max_attempts` now limits attempts **per agent**, including its first call: default
+three each, at most six calls per review. A successful first pass uses two calls.
+Proposal corrections reuse the validated findings and never rerun observation
+generation. Failure in either stage prevents completion and checkpoint advancement;
+the worker does not publish partial findings from an unsuccessful review. Even an
+empty observation list proceeds to the proposal stage so revision requests receive
+explicit responses.
+
+`codex_timeout_seconds` still caps each child process at 300 seconds by default.
+`codex_total_timeout_seconds`, default 900, sets one elapsed deadline from the first
+agent call; later calls and corrections share the remaining time, including time
+spent validating between calls. `max_prompt_bytes`, default 1572864 (1.5 MiB), bounds
+each complete prompt, including evidence, validated findings and correction context.
+`max_response_bytes` bounds each role's response **and** the combined raw response;
+`max_published_bytes` separately bounds source-enriched output. These operational
+bounds are not a monetary cap. Budget for two agents and inspect usage before
+enabling a deployment.
+
+Attempt numbers remain unique across the run. Each attempt's validation and safe
+progress include `agent` and `stage_attempt`; `attempt-N/agent.json` identifies its
+role. Proposal attempts additionally retain `validated-observations.json`. Run
+completion reports include `agent_attempts`, aggregate token `usage`, and validation
+`usage_by_agent`/`total_usage` including failed validation attempts. Historical
+single-agent artifacts are left intact.
 
 ## Prerequisites
 
@@ -213,9 +260,10 @@ oversized/missing payloads are labeled, and full evaluation value trees remain
 excluded. `analysis` should connect actual amounts/timing/relationships with the
 observed rule behavior and uncertainty in ordinary language.
 
-`RESPONSE_SCHEMA` is the strict model-generation contract, which excludes the
-worker-authored record field. `PUBLISHED_RESPONSE_SCHEMA` describes the enriched
-result. Raw model responses remain under `attempt-N/response.json`; the complete
+`OBSERVATION_RESPONSE_SCHEMA` and `PROPOSAL_RESPONSE_SCHEMA` are the strict
+role-specific model-generation contracts. `RESPONSE_SCHEMA` checks the merged
+result and excludes the worker-authored record field. `PUBLISHED_RESPONSE_SCHEMA`
+describes the enriched result. Raw model responses remain under `attempt-N/response.json`; the complete
 published result is saved as run-level `response.json` and in the database run
 result. `max_published_bytes` (default 1 MiB) bounds enriched output independently
 of `max_response_bytes`, which bounds the model response. Oversized published
@@ -326,11 +374,13 @@ parameters, credential values and raw transaction bodies are omitted.
 | `observations.json` | Validated structured finding list, including entity IDs and quoted facts |
 | `scoring_analysis.json` | Computed score totals, standalone outcomes and outcome boundaries |
 | `contract-N/stdout.log` | Backend model/catalog or validation response |
-| `attempt-N/stdin.txt` | Exact instruction block and inline input sent to Codex |
+| `attempt-N/agent.json` | Agent role for this globally numbered attempt |
+| `attempt-N/validated-observations.json` | Validated handoff, present for proposal attempts |
+| `attempt-N/stdin.txt` | Shared/role instructions and inline input sent to Codex |
 | `attempt-N/stdout.log` | Codex JSONL events, including reported token usage |
 | `attempt-N/stderr.log` | CLI diagnostics |
 | `attempt-N/response.json` | Raw model response, before authoritative record details are attached |
-| `attempt-N/validation.json` | Independently checked verdict and reported usage |
+| `attempt-N/validation.json` | Agent, stage attempt, independently checked verdict and reported usage |
 | `attempt-N/correction.json` | Previous response and errors supplied for correction, when applicable |
 | `result.json` | Completion status, attempt/proposal counts and checkpoint result |
 | `failure.txt` | Detailed traceback for failed runs; restricted artifact only |
@@ -394,6 +444,11 @@ history are retained for audit; configure a reviewed retention/archive policy.
 ```sh
 python -m unittest discover -s tests -v
 ```
+
+The agent tests include a two-stage simulation using real local child processes
+with scripted model/contract responses. They cover role boundaries, handoff,
+correction routing, usage, deadlines and output limits without contacting Codex or
+a database. This does not verify live generation quality or deployment isolation.
 
 Set `ADAPTATION_TEST_DATABASE_URL` to an isolated PostgreSQL administrator
 connection to enable integration tests. They create and drop a uniquely named

@@ -51,6 +51,18 @@ def bundle():
             "decisions": [{"id": "one", "evidence_id": "decision:one", "object_id": "txn-one", "object_type": "transactions", "fields": {"amount": 9000, "currency": "USD"}}]}
 
 
+def observation_output(value=None):
+    value = response() if value is None else value
+    return {key: deepcopy(value[key]) for key in ("schema_version", "summary", "limitations", "observations")}
+
+
+def proposal_output(value=None):
+    value = response() if value is None else value
+    return {**{key: deepcopy(value[key]) for key in ("schema_version", "summary", "limitations", "revision_responses", "proposals")},
+            "observation_actions": [{"observation_id": row["observation_id"], "recommended_action": row["recommended_action"]}
+                                    for row in value["observations"]]}
+
+
 def configuration(root):
     return Config([sys.executable], [sys.executable], str(root / "codex"), str(root / "runs"))
 
@@ -65,23 +77,26 @@ class FakeStore:
 
 
 class FakeProcesses:
-    def __init__(self, root, outputs, verdicts=None):
+    def __init__(self, root, outputs, verdicts=None, observation_outputs=None):
         self.root, self.outputs, self.verdicts = root, iter(outputs), iter(verdicts or [True])
         self.corrections = []
+        self.observation_outputs = iter(observation_outputs if observation_outputs is not None else [json.dumps(observation_output())])
+        self.calls = []
         self.model = {"RevisionID": "rev-one", "Tables": {}}
     def contract(self, tenant, candidates=None):
         results = [] if not candidates else [{"valid": next(self.verdicts), "errors": ["example error"]} for _ in candidates]
         return {"model": self.model, "aggregate_policy": {"mode": "enabled"}, "validations": results}
-    def codex(self, evidence, correction, attempt):
+    def codex(self, evidence, correction, attempt, *, agent, observations=None):
         self.corrections.append(correction)
-        return next(self.outputs)
+        self.calls.append({"agent": agent, "attempt": attempt, "observations": deepcopy(observations), "evidence": deepcopy(evidence)})
+        return next(self.observation_outputs if agent == "observations" else self.outputs)
 
 
 class ReviewTests(unittest.TestCase):
     def test_nonblocking_backend_warnings_are_saved_and_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             root, store = Path(directory), FakeStore()
-            processes = FakeProcesses(root, [json.dumps(response())])
+            processes = FakeProcesses(root, [json.dumps(proposal_output())])
             original = processes.contract
             def contract(tenant, candidates=None):
                 result = original(tenant, candidates)
@@ -91,8 +106,8 @@ class ReviewTests(unittest.TestCase):
             processes.contract = contract
             result = run_review(store, processes, configuration(root))
             self.assertEqual(result["validation_warning_count"], 1)
-            self.assertEqual(store.attempts[0][2]["warning_count"], 1)
-            self.assertTrue(store.attempts[0][2]["valid"])
+            self.assertEqual(store.attempts[1][2]["warning_count"], 1)
+            self.assertTrue(store.attempts[1][2]["valid"])
 
     def test_structured_logs_include_run_context_and_redact_secrets(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -149,19 +164,20 @@ class ReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             store = FakeStore()
-            processes = FakeProcesses(root, [json.dumps(response()), json.dumps(response())], [False, True])
+            processes = FakeProcesses(root, [json.dumps(proposal_output()), json.dumps(proposal_output())], [False, True])
             result = run_review(store, processes, configuration(root))
-            self.assertEqual(result["attempts"], 2)
-            self.assertFalse(processes.corrections[1]["backend_validation"]["valid"])
+            self.assertEqual(result["attempts"], 3)
+            self.assertFalse(processes.corrections[2]["backend_validation"]["valid"])
+            self.assertEqual([call["agent"] for call in processes.calls], ["observations", "proposals", "proposals"])
             self.assertEqual(len(store.finished), 1)
-            self.assertEqual(len(store.attempts), 2)
+            self.assertEqual(len(store.attempts), 3)
 
     def test_exhaustion_never_advances_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             root, store = Path(directory), FakeStore()
             processes = FakeProcesses(root, ["invalid JSON"] * 3)
             with self.assertRaises(ValidationExhausted): run_review(store, processes, configuration(root))
-            self.assertEqual(len(store.attempts), 3)
+            self.assertEqual(len(store.attempts), 4)
             self.assertEqual(store.finished, [])
 
     def test_collect_only_does_not_call_codex(self):
@@ -178,14 +194,14 @@ class ReviewTests(unittest.TestCase):
             value = response()
             value["proposals"] = []
             value["summary"] = "No new proposal is recommended: the sampled amount alone is not strong enough evidence for a new rule."
-            processes = FakeProcesses(root, [json.dumps(value)])
+            processes = FakeProcesses(root, [json.dumps(proposal_output(value))])
             result = run_review(store, processes, configuration(root))
             self.assertEqual(result["proposals_returned"], 0)
             self.assertEqual(len(store.finished), 1)
             self.assertEqual(store.finished[0][0]["summary"], value["summary"])
             report = json.loads(Path(result["files"]["report"]).read_text(encoding="utf-8"))
             self.assertEqual(report["output"]["summary"], value["summary"])
-            self.assertEqual(len(processes.corrections), 1)
+            self.assertEqual(len(processes.corrections), 2)
 
     def test_codex_environment_excludes_application_credentials(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"DATABASE_URL": "secret", "PLATFORM_AUTH_SIGNING_KEY_FILE": "secret.pem", "CODEX_API_KEY": "codex-only", "HOME": "personal"}):

@@ -60,7 +60,7 @@ class Store:
     def progress(self, event, fields):
         if not self.run_id or event.startswith(("query.", "lease.", "invocation.")):
             return
-        allowed = {"attempt", "valid", "warning_count", "elapsed_seconds", "elapsed_ms", "kind", "observations_returned", "proposals_returned", "checkpoint_advanced"}
+        allowed = {"attempt", "agent", "stage_attempt", "valid", "warning_count", "elapsed_seconds", "elapsed_ms", "kind", "observations_returned", "proposals_returned", "checkpoint_advanced"}
         metadata = {k: v for k, v in fields.items() if k in allowed and isinstance(v, (str, int, float, bool))}
         # Progress failures are explicit. No prompts, paths or exception messages
         # enter browser-visible storage. Heartbeats coalesce into run metadata.
