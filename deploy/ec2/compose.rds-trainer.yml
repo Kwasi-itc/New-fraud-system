@@ -1,0 +1,10 @@
+# Only included when rds.py is given the read-only trainer credentials.
+services:
+  anomaly-trainer:
+    volumes:
+      - type: bind
+        source: ${FRAUD_RDS_CA_FILE:?Pass the RDS CA bundle to rds.py}
+        target: /run/secrets/rds-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false

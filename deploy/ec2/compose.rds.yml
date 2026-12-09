@@ -1,0 +1,90 @@
+# RDS overlay for the EC2 deployment. Apply after deploy/ec2/compose.yml.
+x-rds-ca: &rds-ca
+  type: bind
+  source: ${FRAUD_RDS_CA_FILE:?Pass the RDS CA bundle to rds.py}
+  target: /run/secrets/rds-ca.pem
+  read_only: true
+  bind:
+    create_host_path: false
+
+services:
+  postgres:
+    profiles: !override [local-postgres-disabled-in-rds-mode]
+    volumes: !reset []
+
+  # Reuse the existing one-shot dependency, but only as a PostgreSQL client.
+  # Reuse the generated Keycloak credential and provision its role/schema in RDS.
+  keycloak-db-init:
+    depends_on: !override {}
+    environment: !override
+      PGHOST: ${FRAUD_RDS_HOST:?Use rds.py}
+      PGPORT: ${FRAUD_RDS_PORT:?Use rds.py}
+      PGDATABASE: ${FRAUD_RDS_DATABASE:?Use rds.py}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/secrets/rds-ca.pem
+      PGGSSENCMODE: disable
+      PGCONNECT_TIMEOUT: '8'
+      FRAUD_RDS_USER: ${FRAUD_RDS_USER:?Use rds.py}
+      FRAUD_RDS_PASSWORD: ${FRAUD_RDS_PASSWORD:?Use rds.py}
+      KC_DB_USERNAME: fraud_keycloak
+    entrypoint: [/bin/sh, /opt/fraud/rds-preflight.sh]
+    command: !override []
+    volumes: !override
+      - *rds-ca
+      - ./deploy/ec2/rds-preflight.sh:/opt/fraud/rds-preflight.sh:ro
+      - ./docker/keycloak/provision.sql:/provider/provision.sql:ro
+
+  keycloak:
+    environment:
+      KC_DB_URL: ${FRAUD_RDS_KEYCLOAK_JDBC_URL:?Use rds.py}
+    volumes: [*rds-ca]
+
+  auth-migrate:
+    volumes: [*rds-ca]
+  data-model-migrate:
+    depends_on: !override {}
+    volumes: [*rds-ca]
+  ingestion-migrate:
+    depends_on: !override
+      data-model-migrate: {condition: service_completed_successfully}
+    volumes: [*rds-ca]
+  decision-engine-migrate:
+    depends_on: !override
+      auth-migrate: {condition: service_completed_successfully}
+      ingestion-migrate: {condition: service_completed_successfully}
+    volumes: [*rds-ca]
+  screening-migrate:
+    depends_on: !override
+      auth-migrate: {condition: service_completed_successfully}
+      decision-engine-migrate: {condition: service_completed_successfully}
+    volumes: [*rds-ca]
+  case-manager-migrate:
+    volumes: [*rds-ca]
+
+  auth-service:
+    volumes: [*rds-ca]
+  data-model-service:
+    volumes: [*rds-ca]
+  ingestion-service:
+    volumes: [*rds-ca]
+  decision-engine-service:
+    volumes: [*rds-ca]
+  screening-service:
+    volumes: [*rds-ca]
+  case-manager-service:
+    volumes: [*rds-ca]
+  data-model-worker:
+    volumes: [*rds-ca]
+  ingestion-worker:
+    volumes: [*rds-ca]
+  decision-engine-worker:
+    volumes: [*rds-ca]
+  screening-worker:
+    volumes: [*rds-ca]
+  screening-case-delivery-worker:
+    volumes: [*rds-ca]
+  case-manager-worker:
+    volumes: [*rds-ca]
+
+volumes:
+  postgres_data: !reset null

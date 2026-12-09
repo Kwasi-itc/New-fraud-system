@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, realpathSync, copyFileSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,8 +9,9 @@ import { spawnSync } from 'node:child_process';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const runner = path.join(root, 'deploy/ec2/rds.py');
 const host = 'db.example.test';
-const args = (ca) => ['--host', host, '--database', 'fraud', '--user', 'fraud_owner',
-  '--password', 'test:$pass@word', '--keycloak-user', 'keycloak_owner', '--keycloak-password', 'test-keycloak', '--ca-file', ca];
+const password = 'fixture:$uri@characters';
+const dsn = (ca) => `postgresql://fraud_owner:${encodeURIComponent(password)}@${host}/fraud?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
+const args = (ca) => ['--database-url', dsn(ca)];
 
 function fixture(t) {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'fraud-rds-'));
@@ -26,22 +27,23 @@ function fixture(t) {
 
 test('up passes verified RDS connections to the EC2 runner without credentials in child args', t => {
   const { ca, env } = fixture(t);
-  const r = spawnSync('python3', [runner, 'up', ...args(ca), '--confirm-rds-backup', '--skip-build'], { env, encoding: 'utf8' });
+  const r = spawnSync('python3', [runner, 'up', ...args(ca), '--skip-build'], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const config = JSON.parse(r.stdout);
   assert.deepEqual(config.args.slice(1), ['up', '--skip-build']);
   assert.equal(config.host, host);
-  assert.equal(config.ca, ca);
-  assert.equal(decodeURIComponent(new URL(config.db).password), 'test:$pass@word');
+  assert.equal(config.ca, realpathSync(ca));
+  assert.equal(decodeURIComponent(new URL(config.db).password), password);
   assert.equal(new URL(config.db).searchParams.get('sslmode'), 'verify-full');
   assert.match(config.keycloak, /^jdbc:postgresql:\/\/db\.example\.test:5432\/fraud\?sslmode=verify-full&sslrootcert=/);
 });
 
-test('up refuses to start without backup confirmation', t => {
+test('an insecure connection string is rejected without printing credentials', t => {
   const { ca, env } = fixture(t);
-  const r = spawnSync('python3', [runner, 'up', ...args(ca)], { env, encoding: 'utf8' });
+  const r = spawnSync('python3', [runner, 'up', '--database-url', dsn(ca).replace('verify-full', 'disable')], { env, encoding: 'utf8' });
   assert.equal(r.status, 2);
-  assert.match(r.stderr, /confirm-rds-backup/);
+  assert.match(r.stderr, /verify-full/);
+  assert.doesNotMatch(r.stderr, /fixture/);
   assert.equal(r.stdout, '');
 });
 
@@ -50,7 +52,7 @@ test('merged configuration has no active local database and preserves ordered mi
   const env = { ...process.env, COMPOSE_PROFILES: 'local-idp,screening-worker', EC2_DOMAIN: 'fraud.example.test', EC2_ACME_EMAIL: 'ops@example.test',
     EC2_PUBLIC_ORIGIN: 'https://fraud.example.test', EC2_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full',
     EC2_POSTGRES_VOLUME: 'fraud-ec2_postgres_data', FRAUD_RDS_HOST: host, FRAUD_RDS_PORT: '5432', FRAUD_RDS_DATABASE: 'fraud',
-    FRAUD_RDS_USER: 'fraud_owner', FRAUD_RDS_PASSWORD: 'fixture', FRAUD_RDS_KEYCLOAK_USER: 'keycloak_owner', FRAUD_RDS_KEYCLOAK_PASSWORD: 'fixture2',
+    FRAUD_RDS_USER: 'fraud_owner', FRAUD_RDS_PASSWORD: 'fixture',
     FRAUD_RDS_KEYCLOAK_JDBC_URL: 'jdbc:postgresql://db.example.test:5432/fraud?sslmode=verify-full', FRAUD_RDS_CA_FILE: ca };
   const files = ['docker-compose.yml', 'docker-compose.gateway.yml', 'deploy/ec2/compose.yml', 'deploy/ec2/compose.rds.yml'];
   const r = spawnSync('docker', ['compose', '-p', 'fraud-ec2', ...files.flatMap(f => ['-f', f]), 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, env, encoding: 'utf8' });
@@ -67,6 +69,39 @@ test('merged configuration has no active local database and preserves ordered mi
   assert.equal(services['screening-migrate'].depends_on['decision-engine-migrate'].condition, 'service_completed_successfully');
   assert.equal(services.keycloak.depends_on['keycloak-db-init'].condition, 'service_completed_successfully');
   assert.equal(services.keycloak.environment.KC_DB_SCHEMA, 'keycloak');
-  assert.equal(services.keycloak.environment.KC_DB_USERNAME, 'keycloak_owner');
+  assert.equal(services.keycloak.environment.KC_DB_USERNAME, 'fraud_keycloak');
+  assert.equal(services['keycloak-db-init'].environment.KC_DB_USERNAME, 'fraud_keycloak');
+  assert.ok(services['keycloak-db-init'].env_file.some(file => file.path.endsWith('/database.env')));
+  assert.ok(services['keycloak-db-init'].volumes.some(mount => mount.target === '/provider/provision.sql'));
   assert.equal(services.keycloak.environment.KC_DB_URL, env.FRAUD_RDS_KEYCLOAK_JDBC_URL);
+});
+
+test('EC2 RDS up preflights, starts identity first and does not start or back up local PostgreSQL', t => {
+  const { ca } = fixture(t);
+  const workspace = path.dirname(ca);
+  const deploy = path.join(workspace, 'deploy/ec2');
+  const state = path.join(workspace, '.local/ec2');
+  const log = path.join(workspace, 'docker.log');
+  mkdirSync(deploy, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  writeFileSync(path.join(state, 'compose.env'), '');
+  writeFileSync(path.join(deploy, 'keycloak.sh'), '');
+  copyFileSync(path.join(root, 'deploy/ec2/run.sh'), path.join(deploy, 'run.sh'));
+  for (const [name, body] of Object.entries({ docker: 'printf "%s\\n" "$*" >>"$TEST_DOCKER_LOG"', flock: 'exit 0' })) {
+    const command = path.join(workspace, 'bin', name);
+    writeFileSync(command, `#!/bin/sh\n${body}\n`);
+    chmodSync(command, 0o700);
+  }
+  const env = { ...process.env, PATH: `${workspace}/bin:${process.env.PATH}`, TEST_DOCKER_LOG: log,
+    FRAUD_RDS_MODE: '1', FRAUD_RDS_HOST: host, FRAUD_RDS_PORT: '5432', FRAUD_RDS_DATABASE: 'fraud' };
+  const script = path.join(deploy, 'run.sh');
+  const r = spawnSync('/bin/bash', [script, 'up', '--skip-build'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const calls = readFileSync(log, 'utf8');
+  assert.match(calls, /run --rm -T --no-deps keycloak-db-init[\s\S]*up -d --wait --wait-timeout 300 keycloak api-gateway tls-edge[\s\S]*--identity-only --wait[\s\S]*up -d --wait --wait-timeout 300\n/);
+  assert.doesNotMatch(calls, /up[^\n]* postgres\n|pg_dump/);
+  assert.equal(readFileSync(path.join(state, 'rds-target'), 'utf8').trim(), `${host}:5432/fraud`);
+  const local = spawnSync('/bin/bash', [script, 'up', '--skip-build'], { env: { ...env, FRAUD_RDS_MODE: '0' }, encoding: 'utf8' });
+  assert.equal(local.status, 1);
+  assert.match(local.stderr, /refusing local PostgreSQL mode/);
 });

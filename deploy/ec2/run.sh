@@ -31,9 +31,28 @@ if [[ ! -f "$state/compose.env" ]]; then
 fi
 case "$action" in up|backup|stop|auth-admin) lock_state ;; esac
 compose=(docker compose --project-directory "$root" --env-file "$state/compose.env" -p fraud-ec2 -f "$root/docker-compose.yml" -f "$root/docker-compose.gateway.yml" -f "$root/deploy/ec2/compose.yml")
+rds=${FRAUD_RDS_MODE:-0}
+rds_binding="$state/rds-target"
+if [[ $rds == 1 ]]; then
+  export COMPOSE_PROFILES=local-idp,screening-worker
+  target="${FRAUD_RDS_HOST:?Use rds.py}:${FRAUD_RDS_PORT:?Use rds.py}/${FRAUD_RDS_DATABASE:?Use rds.py}"
+  if [[ -f "$rds_binding" && $(<"$rds_binding") != "$target" ]]; then
+    echo 'This deployment is bound to a different RDS target. An explicit migration is required.' >&2
+    exit 1
+  fi
+  compose+=(-f "$root/deploy/ec2/compose.rds.yml")
+  if [[ ${FRAUD_RDS_TRAINER:-0} == 1 ]]; then
+    compose+=(-f "$root/docker-compose.anomaly-trainer.yml" -f "$root/deploy/ec2/compose.rds-trainer.yml" --profile anomaly-trainer)
+  elif [[ $action == up ]] && grep -Eq "^ANOMALY_TRAINER_DATABASE_URL=('[^']+'|\"[^\"]+\"|[^'\"[:space:]]+)" "$state/compose.env"; then
+    echo 'This deployment configures the anomaly trainer; pass --trainer-database-url-file to rds.py.' >&2
+    exit 1
+  fi
+elif [[ -f "$rds_binding" ]]; then
+  echo 'This deployment is bound to RDS. Use deploy/ec2/rds.py; refusing local PostgreSQL mode.' >&2
+  exit 1
 # Optional anomaly trainer: enabled by a nonempty ANOMALY_TRAINER_DATABASE_URL in
 # compose.env (the read-only role; see docs/statistical-intelligence-deployment.md).
-if grep -Eq "^ANOMALY_TRAINER_DATABASE_URL=('[^']+'|\"[^\"]+\"|[^'\"[:space:]]+)" "$state/compose.env"; then
+elif grep -Eq "^ANOMALY_TRAINER_DATABASE_URL=('[^']+'|\"[^\"]+\"|[^'\"[:space:]]+)" "$state/compose.env"; then
   compose+=(-f "$root/docker-compose.anomaly-trainer.yml" --profile anomaly-trainer)
 fi
 node_task deploy/ec2/configure.mjs --check
@@ -59,12 +78,22 @@ case "$action" in
     ;;
   up)
     [[ $# == 0 || ( $# == 1 && $1 == --skip-build ) ]] || { echo 'Usage: up [--skip-build]' >&2; exit 1; }
+    if [[ $rds == 1 ]]; then
+      local_db=$(docker ps --filter label=com.docker.compose.project=fraud-ec2 --filter label=com.docker.compose.service=postgres --format '{{.ID}}')
+      [[ -z "$local_db" ]] || { echo 'Stop the local EC2 stack before switching to RDS; its data is not copied automatically.' >&2; exit 1; }
+      "${compose[@]}" run --rm -T --no-deps keycloak-db-init
+    fi
     if [[ ${1:-} != --skip-build ]]; then
       # Avoid simultaneous Go/Next builds consuming the entire EC2 memory budget.
       COMPOSE_BAKE=false "${compose[@]}" --parallel 1 build
     fi
-    "${compose[@]}" up -d --wait --wait-timeout 120 postgres
-    backup
+    if [[ $rds == 1 ]]; then
+      printf '%s\n' "$target" >"$rds_binding.tmp"
+      mv -- "$rds_binding.tmp" "$rds_binding"
+    else
+      "${compose[@]}" up -d --wait --wait-timeout 120 postgres
+      backup
+    fi
     # Router/TLS/identity precede auth's strict HTTPS OIDC discovery.
     "${compose[@]}" up -d --wait --wait-timeout 300 keycloak api-gateway tls-edge
     "${compose[@]}" exec -T keycloak /bin/bash -s <"$root/deploy/ec2/keycloak.sh"

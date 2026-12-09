@@ -2,91 +2,109 @@
 """Run the existing EC2 deployment against an external PostgreSQL database."""
 
 import argparse
-import getpass
 import os
 from pathlib import Path
 import re
 import sys
-from urllib.parse import quote, urlencode
+from typing import NoReturn
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 CA_IN_CONTAINER = '/run/secrets/rds-ca.pem'
+KEYCLOAK_ROLE = 'fraud_keycloak'
+ALLOWED_SETTINGS = {'sslmode', 'sslrootcert', 'connect_timeout', 'pool_max_conns', 'pool_min_conns'}
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        super().error(re.sub(r'postgres(?:ql)?://\S+', '[redacted database URL]', message, flags=re.I))
+
+
+def read_private_url(parser: Parser, file: Path) -> str:
+    try:
+        if not file.is_file() or file.stat().st_mode & 0o077:
+            parser.error('database URL files must be regular files with owner-only permissions')
+        return file.read_text(encoding='utf-8').removesuffix('\n')
+    except (OSError, UnicodeError):
+        parser.error('could not read the database URL file')
+
+
+def connection(parser: Parser, dsn: str, *, require_ca: bool):
+    try:
+        if any(c.isspace() or ord(c) < 32 for c in dsn) or re.search(r'%(?![0-9a-fA-F]{2})', dsn):
+            raise ValueError
+        uri = urlsplit(dsn)
+        settings_list = parse_qsl(uri.query, strict_parsing=True, keep_blank_values=True, errors='strict')
+        settings = dict(settings_list)
+        host = uri.hostname or ''
+        port = 5432 if uri.port is None else uri.port
+        user = unquote(uri.username or '', errors='strict')
+        password = unquote(uri.password or '', errors='strict')
+        database = unquote(uri.path.removeprefix('/'), errors='strict')
+        if uri.scheme not in {'postgres', 'postgresql'} or uri.fragment or not 1 <= port <= 65535:
+            raise ValueError
+        if len(settings) != len(settings_list) or set(settings) - ALLOWED_SETTINGS:
+            parser.error('database URL parameters must be unique and limited to TLS, connect_timeout and pool sizing')
+    except (ValueError, UnicodeError):
+        parser.error('supply a valid PostgreSQL URI')
+    labels = host.split('.')
+    if len(host) > 253 or len(labels) < 2 or host.endswith('.localhost') or all(x.isdigit() for x in labels) or not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', x) for x in labels):
+        parser.error('the database URL must use a single DNS endpoint')
+    if not all(re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,62}', x) for x in (user, database)) or not password or any(c in password for c in '\r\n\0'):
+        parser.error('the database URL must specify a database, role and nonempty password')
+    if settings.pop('sslmode', 'verify-full') != 'verify-full':
+        parser.error('only sslmode=verify-full is allowed')
+    ca = settings.pop('sslrootcert', '')
+    if require_ca and (not ca or any(c in ca for c in '\r\n\0') or not Path(ca).is_file()):
+        parser.error('the database URL must include sslrootcert pointing to a readable CA bundle on the Docker host')
+    for key, value in settings.items():
+        if not value.isascii() or not value.isdecimal() or len(value) > 6:
+            parser.error(f'{key} must be a nonnegative integer')
+    if user == KEYCLOAK_ROLE:
+        parser.error('use a separate application or trainer role, not the managed Keycloak role')
+    return host, port, database, user, password, ca, settings
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'up', 'verify', 'status', 'stop'])
-    parser.add_argument('--host', required=True)
-    parser.add_argument('--port', type=int, default=5432)
-    parser.add_argument('--database', required=True)
-    parser.add_argument('--user', required=True, help='Application database/migration role')
-    parser.add_argument('--keycloak-user', required=True, help='Separate owner of the keycloak schema')
-    parser.add_argument('--trainer-user', help='Optional read-only anomaly trainer role')
-    for flag in ['password', 'keycloak-password', 'trainer-password']:
-        group = parser.add_mutually_exclusive_group()
-        group.add_argument('--' + flag, help='Password in argv; prefer the password-file flag')
-        group.add_argument('--' + flag + '-file', type=Path, help='Owner-only file with one password')
-    parser.add_argument('--ca-file', required=True, type=Path)
-    parser.add_argument('--confirm-rds-backup', action='store_true', help='Confirm a recoverable RDS backup exists before migrating')
+    parser = Parser(description=__doc__)
+    parser.add_argument('action', choices=['check', 'up', 'verify', 'status', 'stop', 'auth-admin'])
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--database-url', help='PostgreSQL URI with sslrootcert; may expose its password in argv')
+    source.add_argument('--database-url-file', type=Path, help='Owner-only file containing the PostgreSQL URI')
+    parser.add_argument('--trainer-database-url-file', type=Path, help='Optional read-only trainer URI on the same database')
     parser.add_argument('--skip-build', action='store_true')
-    args = parser.parse_args()
-    if args.action == 'up' and not args.confirm_rds_backup:
-        parser.error('up requires --confirm-rds-backup')
-    if args.action != 'up' and (args.confirm_rds_backup or args.skip_build):
-        parser.error('backup confirmation and --skip-build are only for up')
-    labels = args.host.split('.')
-    if len(args.host) > 253 or len(labels) < 2 or args.host.endswith('.localhost') or all(x.isdigit() for x in labels) or not all(re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?', x) for x in labels):
-        parser.error('--host must be a DNS endpoint without a scheme or port')
-    if not 1 <= args.port <= 65535:
-        parser.error('--port must be between 1 and 65535')
-    for identifier in (args.database, args.user, args.keycloak_user, args.trainer_user):
-        if identifier is not None and not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,62}', identifier):
-            parser.error('use simple PostgreSQL database and role names (letters, numbers, underscores or hyphens)')
-    roles = [args.user, args.keycloak_user] + ([args.trainer_user] if args.trainer_user else [])
-    if len(set(roles)) != len(roles):
-        parser.error('application, Keycloak and trainer roles must be distinct')
-    if not args.ca_file.is_file():
-        parser.error('--ca-file must point to a readable CA bundle')
-    if not args.trainer_user and (args.trainer_password or args.trainer_password_file):
-        parser.error('trainer credentials require --trainer-user')
+    argv = sys.argv[1:]
+    admin_args = []
+    if '--' in argv:
+        boundary = argv.index('--')
+        argv, admin_args = argv[:boundary], argv[boundary + 1:]
+    args = parser.parse_args(argv)
+    if bool(admin_args) != (args.action == 'auth-admin'):
+        parser.error('auth-admin requires its arguments after --; other commands do not accept them')
+    if args.action != 'up' and args.skip_build:
+        parser.error('--skip-build is only for up')
 
-    def password(name):
-        value = getattr(args, name)
-        file = getattr(args, name + '_file')
-        if file is not None:
-            try:
-                if not file.is_file() or file.stat().st_mode & 0o077:
-                    parser.error('password files must be regular files with owner-only permissions')
-                value = file.read_text(encoding='utf-8').removesuffix('\n')
-            except (OSError, UnicodeError):
-                parser.error('could not read a password file')
-        if value is None and sys.stdin.isatty():
-            value = getpass.getpass(name.replace('_', ' ').capitalize() + ': ')
-        if not value or any(ch in value for ch in '\r\n\x00'):
-            parser.error('--' + name.replace('_', '-') + '-file or a nonempty single-line password is required')
-        return value
+    dsn = args.database_url if args.database_url is not None else read_private_url(parser, args.database_url_file)
+    host, port, database, user, password, ca, settings = connection(parser, dsn, require_ca=True)
+    address = f'{host}:{port}/{database}'
 
-    app_password = password('password')
-    keycloak_password = password('keycloak_password')
-    address = f'{args.host.lower()}:{args.port}/{args.database}'
-
-    def db_url(user, secret, **pool):
-        query = urlencode(dict(sslmode='verify-full', sslrootcert=CA_IN_CONTAINER, connect_timeout='8', **pool))
-        return f'postgres://{quote(user, safe="")}:{quote(secret, safe="")}@{address}?{query}'
+    def db_url(role, secret, params):
+        query = urlencode({'connect_timeout': '8', **params, 'sslmode': 'verify-full', 'sslrootcert': CA_IN_CONTAINER})
+        return f'postgres://{quote(role, safe="")}:{quote(secret, safe="")}@{address}?{query}'
 
     env = dict(os.environ)
-    env.update(FRAUD_RDS_MODE='1', FRAUD_RDS_HOST=args.host.lower(), FRAUD_RDS_PORT=str(args.port),
-               FRAUD_RDS_DATABASE=args.database, FRAUD_RDS_USER=args.user, FRAUD_RDS_PASSWORD=app_password,
-               FRAUD_RDS_KEYCLOAK_USER=args.keycloak_user, FRAUD_RDS_KEYCLOAK_PASSWORD=keycloak_password,
-               FRAUD_RDS_CA_FILE=str(args.ca_file.resolve()),
+    env.update(FRAUD_RDS_MODE='1', FRAUD_RDS_HOST=host, FRAUD_RDS_PORT=str(port), FRAUD_RDS_DATABASE=database,
+               FRAUD_RDS_USER=user, FRAUD_RDS_PASSWORD=password, FRAUD_RDS_CA_FILE=str(Path(ca).resolve()),
                FRAUD_RDS_KEYCLOAK_JDBC_URL=f'jdbc:postgresql://{address}?sslmode=verify-full&sslrootcert={CA_IN_CONTAINER}',
-               FRAUD_RDS_CONFIRMED_BACKUP='1' if args.confirm_rds_backup else '0',
-               EC2_DATABASE_URL=db_url(args.user, app_password, pool_max_conns='4', pool_min_conns='0'))
+               EC2_DATABASE_URL=db_url(user, password, {'pool_max_conns': '4', 'pool_min_conns': '0', **settings}))
     env.pop('ANOMALY_TRAINER_DATABASE_URL', None)
-    env['FRAUD_RDS_TRAINER'] = '1' if args.trainer_user else '0'
-    if args.trainer_user:
-        env['ANOMALY_TRAINER_DATABASE_URL'] = db_url(args.trainer_user, password('trainer_password'))
+    env['FRAUD_RDS_TRAINER'] = '1' if args.trainer_database_url_file else '0'
+    if args.trainer_database_url_file:
+        trainer = connection(parser, read_private_url(parser, args.trainer_database_url_file), require_ca=False)
+        if trainer[:3] != (host, port, database) or trainer[3] == user or trainer[5] and Path(trainer[5]).resolve() != Path(ca).resolve():
+            parser.error('the trainer must use the same database and CA with a distinct read-only role')
+        env['ANOMALY_TRAINER_DATABASE_URL'] = db_url(trainer[3], trainer[4], trainer[6])
     runner = str(Path(__file__).with_name('run.sh').resolve())
-    os.execvpe('bash', ['bash', runner, args.action, *(['--skip-build'] if args.skip_build else [])], env)
+    os.execvpe('bash', ['bash', runner, args.action, *(['--skip-build'] if args.skip_build else []), *admin_args], env)
 
 
 if __name__ == '__main__':
