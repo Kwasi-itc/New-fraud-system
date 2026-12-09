@@ -3,6 +3,7 @@ import { randomBytes, generateKeyPairSync, createPublicKey } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isIPv4 } from 'node:net';
 
 export const project = 'fraud-ec2';
 export const defaultVolume = 'fraud-ec2_postgres_data';
@@ -51,15 +52,32 @@ export function validateDomain(domain) {
 
 export function renderGateway(base, domain) {
   validateDomain(domain);
+  return renderFixedGateway(base, domain, 'https', '443');
+}
+
+const rfc1918 = /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/;
+
+function privateOrigin(ip, port, publicIp) {
+  if (typeof ip !== 'string' || !isIPv4(ip) || !rfc1918.test(ip)) {
+    throw new Error('Use a private IPv4 address (10/8, 172.16/12 or 192.168/16).');
+  }
+  if (publicIp && (!isIPv4(publicIp) || rfc1918.test(publicIp) || /^(0\.|127\.|169\.254\.)/.test(publicIp) || Number(publicIp.split('.')[0]) >= 224)) {
+    throw new Error('Use the EC2 public IPv4 address for --public-ip.');
+  }
+  if (port !== '80' && (!/^[1-9][0-9]{3,4}$/.test(port) || Number(port) < 1024 || Number(port) > 65535)) throw new Error('Use HTTP port 80 or a port between 1024 and 65535.');
+  return new URL(`http://${publicIp || ip}:${port}`).origin;
+}
+
+function renderFixedGateway(base, authority, scheme, port) {
   for (const marker of ['proxy_set_header Host $http_host;', 'proxy_set_header X-Forwarded-Proto $scheme;', 'proxy_set_header X-Forwarded-Port $forwarded_port;']) {
     if (!base.includes(marker)) throw new Error('Gateway template changed; review HTTPS forwarding before deployment.');
   }
   return base
     .replace('proxy_set_header Connection "";', 'proxy_set_header Connection "";\n        proxy_set_header Forwarded "";')
-    .replaceAll('proxy_set_header Host $http_host;', `proxy_set_header Host ${domain};`)
-    .replaceAll('proxy_set_header X-Forwarded-Host $http_host;', `proxy_set_header X-Forwarded-Host ${domain};`)
-    .replaceAll('proxy_set_header X-Forwarded-Proto $scheme;', 'proxy_set_header X-Forwarded-Proto https;')
-    .replaceAll('proxy_set_header X-Forwarded-Port $forwarded_port;', 'proxy_set_header X-Forwarded-Port 443;')
+    .replaceAll('proxy_set_header Host $http_host;', `proxy_set_header Host ${authority};`)
+    .replaceAll('proxy_set_header X-Forwarded-Host $http_host;', `proxy_set_header X-Forwarded-Host ${authority};`)
+    .replaceAll('proxy_set_header X-Forwarded-Proto $scheme;', `proxy_set_header X-Forwarded-Proto ${scheme};`)
+    .replaceAll('proxy_set_header X-Forwarded-Port $forwarded_port;', `proxy_set_header X-Forwarded-Port ${port};`)
     // Stock nginx diagnostic errors can include entire OAuth callback URLs.
     // Sanitized access logs still record upstream status and duration.
     .replace('error_log /dev/stderr warn;', 'error_log /dev/stderr crit;');
@@ -71,7 +89,8 @@ function validateExisting(root, values) {
   const platform = readEnv(path.join(dir, 'platform.env'));
   const provider = readEnv(path.join(dir, 'keycloak.env'));
   const db = readEnv(path.join(dir, 'database.env'));
-  if (auth.AUTH_ENV !== 'production' || auth.OIDC_ISSUER_URL !== `${values.EC2_PUBLIC_ORIGIN}/identity/realms/fraud` || auth.OIDC_REDIRECT_URL !== `${values.EC2_PUBLIC_ORIGIN}/api/auth/callback`) throw new Error('Existing identity material belongs to another origin/environment. Use a separate checkout or an explicit identity migration.');
+  const authEnv = values.EC2_ACCESS_MODE === 'private-http' ? 'development' : 'production';
+  if (auth.AUTH_ENV !== authEnv || auth.OIDC_ISSUER_URL !== `${values.EC2_PUBLIC_ORIGIN}/identity/realms/fraud` || auth.OIDC_REDIRECT_URL !== `${values.EC2_PUBLIC_ORIGIN}/api/auth/callback`) throw new Error('Existing identity material belongs to another origin/environment. Use a separate checkout or an explicit identity migration.');
   if (!auth.OIDC_CLIENT_SECRET || auth.OIDC_CLIENT_SECRET !== provider.FRAUD_OIDC_CLIENT_SECRET || db.KC_DB_PASSWORD !== provider.KC_DB_PASSWORD) throw new Error('Existing identity credentials disagree; restore matching configuration.');
   const publicKeys = JSON.parse(read(path.join(dir, 'platform-public.json')));
   const actual = createPublicKey(read(path.join(dir, 'platform-private.pem'))).export({ type: 'spki', format: 'pem' });
@@ -83,8 +102,10 @@ function validateExisting(root, values) {
 
 export function checkConfiguration(root) {
   const values = readEnv(path.join(root, '.local/ec2/compose.env'));
-  validateDomain(values.EC2_DOMAIN);
-  if (values.EC2_PUBLIC_ORIGIN !== `https://${values.EC2_DOMAIN}` || values.COMPOSE_PROJECT_NAME !== project || values.FRAUD_INTERNAL_NETWORK !== `${project}_internal`) throw new Error('Deployment origin/project/network is inconsistent.');
+  const mode = values.EC2_ACCESS_MODE ?? 'https';
+  if (!['https', 'private-http'].includes(mode)) throw new Error('Unsupported deployment access mode.');
+  const origin = mode === 'private-http' ? privateOrigin(values.EC2_PRIVATE_IP, values.EC2_HTTP_PORT, values.EC2_PUBLIC_IP) : `https://${validateDomain(values.EC2_DOMAIN)}`;
+  if (values.EC2_PUBLIC_ORIGIN !== origin || values.COMPOSE_PROJECT_NAME !== project || values.FRAUD_INTERNAL_NETWORK !== `${project}_internal`) throw new Error('Deployment origin/project/network is inconsistent.');
   const dir = path.join(root, '.local/auth-provider');
   if (identityFiles.some(file => !existsSync(path.join(dir, file)))) throw new Error('Incomplete identity material; restore the original matching files.');
   validateExisting(root, values);
@@ -92,27 +113,42 @@ export function checkConfiguration(root) {
   return values;
 }
 
-export function configure({ root, domain, email, caseTenants, volume } = {}) {
+export function configure({ root, domain, email, privateIp, publicIp, httpPort, caseTenants, volume } = {}) {
   const dir = path.join(root, '.local/auth-provider');
   const state = path.join(root, '.local/ec2');
   const previous = readEnv(path.join(state, 'compose.env'));
-  domain = validateDomain(domain ?? previous.EC2_DOMAIN);
-  email ??= previous.EC2_ACME_EMAIL;
-  if (typeof email !== 'string' || !/^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) throw new Error('Supply a certificate contact email with --email.');
+  const privateHttp = privateIp !== undefined || publicIp !== undefined || (previous.EC2_ACCESS_MODE === 'private-http' && domain === undefined);
+  let origin;
+  if (privateHttp) {
+    if (domain !== undefined || email !== undefined) throw new Error('Use --private-ip without --domain or --email.');
+    privateIp ??= previous.EC2_PRIVATE_IP;
+    publicIp ??= previous.EC2_PUBLIC_IP;
+    httpPort ??= previous.EC2_HTTP_PORT || '8088';
+    origin = privateOrigin(privateIp, httpPort, publicIp);
+    domain = '';
+    email = '';
+  } else {
+    if (httpPort !== undefined) throw new Error('--http-port requires --private-ip.');
+    domain = validateDomain(domain ?? previous.EC2_DOMAIN);
+    email ??= previous.EC2_ACME_EMAIL;
+    if (typeof email !== 'string' || !/^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) throw new Error('Supply a certificate contact email with --email.');
+    origin = `https://${domain}`;
+  }
   if (caseTenants !== undefined) throw new Error("--case-tenants was retired; each signed service request carries its tenant.");
   volume ??= previous.EC2_POSTGRES_VOLUME ?? defaultVolume;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/.test(volume)) throw new Error('Invalid PostgreSQL volume name.');
   const present = baseIdentityFiles.filter(file => existsSync(path.join(dir, file))).length;
   if ((present && present !== baseIdentityFiles.length) || (present > 0) !== (Object.keys(previous).length > 0)) throw new Error('Incomplete deployment state; restore identity files and deployment configuration together.');
-  if (present && (previous.EC2_DOMAIN !== domain || previous.EC2_POSTGRES_VOLUME !== volume)) throw new Error('Origin or data-volume change requires an explicit migration; configuration was not changed.');
+  if (present && (previous.EC2_PUBLIC_ORIGIN !== origin || previous.EC2_POSTGRES_VOLUME !== volume)) throw new Error('Origin or data-volume change requires an explicit migration; configuration was not changed.');
   if (present) validateExisting(root,previous);
 
   const values = {
     ...previous,
-    EC2_DOMAIN: domain, EC2_PUBLIC_ORIGIN: `https://${domain}`, EC2_ACME_EMAIL: email,
+    EC2_DOMAIN: domain, EC2_PUBLIC_ORIGIN: origin, EC2_ACME_EMAIL: email,
+    EC2_ACCESS_MODE: privateHttp ? 'private-http' : 'https', EC2_PRIVATE_IP: privateIp ?? '', EC2_PUBLIC_IP: publicIp ?? '', EC2_HTTP_PORT: httpPort ?? '',
     EC2_POSTGRES_VOLUME: volume, COMPOSE_PROJECT_NAME: project, FRAUD_INTERNAL_NETWORK: `${project}_internal`,
     COMPOSE_PROFILES: 'local-idp,screening-worker', PLATFORM_AUTH_DIRECTORY:'./.local/auth-provider',
-    CASE_SESSION_COOKIE: '__Host-fraud_session',
+    CASE_SESSION_COOKIE: privateHttp ? 'fraud_session' : '__Host-fraud_session',
     CASE_DB_POOL_MAX_CONNS: '4', DECISION_DATABASE_MAX_CONNS: '4',
     INGESTION_DATABASE_MAX_CONNS: '4', INGESTION_WORKER_DATABASE_MAX_CONNS: '5',
     // Decision-engine worker pool = queue workers + monitor-replay + housekeeping
@@ -124,7 +160,8 @@ export function configure({ root, domain, email, caseTenants, volume } = {}) {
   for (const key of retiredIntegrationKeys) delete values[key];
   values.EC2_POSTGRES_PASSWORD ||= secret();
   values.EC2_DATABASE_URL ||= `postgres://fraud:${values.EC2_POSTGRES_PASSWORD}@postgres:5432/fraud?sslmode=disable&pool_max_conns=4&pool_min_conns=0`;
-  const generatedGateway = renderGateway(read(path.join(root, 'docker/gateway/nginx.conf')), domain);
+  const baseGateway = read(path.join(root, 'docker/gateway/nginx.conf'));
+  const generatedGateway = privateHttp ? renderFixedGateway(baseGateway, new URL(origin).host, 'http', httpPort) : renderGateway(baseGateway, domain);
   mkdirSync(state, { recursive: true, mode: 0o700 });
   chmodSync(state, 0o700);
   if (!present) {
@@ -134,7 +171,7 @@ export function configure({ root, domain, email, caseTenants, volume } = {}) {
     const keyID = `platform-${randomBytes(8).toString('hex')}`;
     const keys = generateKeyPairSync('rsa', { modulusLength: 3072, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
     const files = {
-      'auth.env': serializeEnv({ AUTH_ENV: 'production', OIDC_ISSUER_URL: `${values.EC2_PUBLIC_ORIGIN}/identity/realms/fraud`, OIDC_CLIENT_ID: 'fraud-auth', OIDC_CLIENT_SECRET: client, OIDC_REDIRECT_URL: `${values.EC2_PUBLIC_ORIGIN}/api/auth/callback`, OIDC_POST_LOGOUT_REDIRECT_URL: `${values.EC2_PUBLIC_ORIGIN}/api/auth/logged-out` }),
+      'auth.env': serializeEnv({ AUTH_ENV: privateHttp ? 'development' : 'production', OIDC_ISSUER_URL: `${values.EC2_PUBLIC_ORIGIN}/identity/realms/fraud`, OIDC_CLIENT_ID: 'fraud-auth', OIDC_CLIENT_SECRET: client, OIDC_REDIRECT_URL: `${values.EC2_PUBLIC_ORIGIN}/api/auth/callback`, OIDC_POST_LOGOUT_REDIRECT_URL: `${values.EC2_PUBLIC_ORIGIN}/api/auth/logged-out` }),
       'keycloak.env': serializeEnv({ KC_BOOTSTRAP_ADMIN_USERNAME: 'ec2-admin', KC_BOOTSTRAP_ADMIN_PASSWORD: secret(), KC_DB_PASSWORD: providerPassword, FRAUD_OIDC_CLIENT_SECRET: client, FRAUD_AUTH_REDIRECT_URI: `${values.EC2_PUBLIC_ORIGIN}/api/auth/callback`, FRAUD_AUTH_POST_LOGOUT_REDIRECT_URI: `${values.EC2_PUBLIC_ORIGIN}/api/auth/logged-out` }),
       'database.env': serializeEnv({ KC_DB_PASSWORD: providerPassword }),
       'platform.env': serializeEnv({ PLATFORM_JWT_KEY_ID: keyID, PLATFORM_JWT_ISSUER: 'urn:fraud:identity', PLATFORM_JWT_AUDIENCE: 'case-manager', PLATFORM_JWT_PRIVATE_KEY_FILE: '/run/secrets/platform-private.pem' }),
@@ -161,10 +198,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (let i = 2; i < process.argv.length; i++) {
       const key = process.argv[i];
       if (key === '--check') options.check = true;
-      else if (['--domain', '--email', '--case-tenants', '--volume'].includes(key) && process.argv[i + 1] && !process.argv[i + 1].startsWith('--')) options[key.slice(2)] = process.argv[++i];
-      else throw new Error('Usage: configure [--domain DNS_NAME --email EMAIL] [--volume VOLUME] or --check');
+      else if (['--domain', '--email', '--case-tenants', '--volume', '--private-ip', '--public-ip', '--http-port'].includes(key) && process.argv[i + 1] && !process.argv[i + 1].startsWith('--')) options[key.slice(2)] = process.argv[++i];
+      else throw new Error('Usage: configure [--domain DNS_NAME --email EMAIL | --private-ip IP [--public-ip IP] [--http-port PORT]] [--volume VOLUME] or --check');
     }
-    const values = options.check ? checkConfiguration(root) : configure({ root, domain: options.domain, email: options.email, caseTenants: options['case-tenants'], volume: options.volume });
+    const values = options.check ? checkConfiguration(root) : configure({ root, domain: options.domain, email: options.email, privateIp: options['private-ip'], publicIp: options['public-ip'], httpPort: options['http-port'], caseTenants: options['case-tenants'], volume: options.volume });
     console.log(`EC2 configuration ready for ${values.EC2_PUBLIC_ORIGIN}. Private files remain under .local/.`);
   } catch (error) {
     console.error(error.message);

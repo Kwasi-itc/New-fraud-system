@@ -10,5 +10,7 @@ client=$("$admin" get clients --config "$cfg" -r fraud -q clientId=fraud-auth --
 # Exact post-logout redirect: sign-out ends the provider session and returns only here.
 [[ -n "${FRAUD_AUTH_POST_LOGOUT_REDIRECT_URI:-}" ]] || { echo 'FRAUD_AUTH_POST_LOGOUT_REDIRECT_URI is required.' >&2; exit 1; }
 "$admin" update "clients/$client" --config "$cfg" -r fraud -s "attributes.\"post.logout.redirect.uris\"=$FRAUD_AUTH_POST_LOGOUT_REDIRECT_URI"
-"$admin" update realms/fraud --config "$cfg" -s sslRequired=external
+ssl_required=${FRAUD_REALM_SSL_REQUIRED:-external}
+[[ $ssl_required == external || $ssl_required == none ]] || { echo 'Unexpected realm TLS setting.' >&2; exit 1; }
+"$admin" update realms/fraud --config "$cfg" -s "sslRequired=$ssl_required"
 echo 'Existing identity client callback and post-logout redirect updated; users, passwords and memberships preserved.'

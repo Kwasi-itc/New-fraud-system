@@ -134,9 +134,46 @@ directory private, monitor free disk space and establish encrypted off-instance
 copies/retention and restore tests. Neither `stop` nor deployment removes volumes.
 Do not use `down -v` or delete Docker's storage to repair a deployment.
 
+### Private HTTP access without DNS or browser TLS
+
+On a fresh deployment that is reachable only through an internal network or
+VPN, configure the private IPv4 address assigned to the EC2 host instead of a
+domain and email. The gateway binds to just this address and port; the HTTPS
+edge is disabled. For example:
+
+```bash
+sudo bash deploy/ec2/run.sh configure --private-ip 10.20.1.8 --http-port 8088
+sudo python3 deploy/ec2/rds.py up --database-url-file /secure/rds-database.url
+```
+
+Open `http://10.20.1.8:8088/login` from the private network. Only allow inbound
+TCP on the selected port from the internal/VPN sources. HTTP does not encrypt
+browser credentials or session cookies. Do not allow unrestricted internet access.
+RDS traffic still uses hostname-verified TLS. Invitations and the in-app
+“Manage sign-in” link are disabled in private HTTP mode. Changing the address,
+port, or protocol on an existing deployment changes the OIDC issuer and requires
+an explicit identity migration; `configure` will not silently make that change.
+
+If office users connect to the EC2 **public** IP and your AWS ingress is
+restricted to office egress IPs, pass `--public-ip` as well. EC2 translates the
+public IP to the private IP, so the application advertises the public address
+for browser and Keycloak redirects while Docker still binds to the private one.
+
+```bash
+sudo bash deploy/ec2/run.sh configure \
+  --public-ip 203.0.113.10 --private-ip 10.20.1.8 --http-port 8088
+```
+
+Use the instance's actual paired public/private addresses and open
+`http://PUBLIC_IP:8088/login` from the office. Ensure the EC2 security group
+allows that TCP port only from office egress CIDRs, not all internet sources.
+To use ordinary HTTP without a port in the browser URL, select `--http-port 80`
+and restrict port 80 in the same way. Use a stable IPv4 address because a
+change to the browser URL also changes the OIDC issuer.
+
 ### Use RDS in place of the local PostgreSQL container
 
-Keep the existing EC2 HTTPS, gateway, Keycloak container, and identity setup.
+Keep the configured EC2 access mode, gateway, Keycloak container, and identity setup.
 Run the usual `configure` step first. Provision one RDS PostgreSQL database
 reachable from the EC2 Docker host. Use the writer endpoint and a CA bundle
 readable by the application container users.

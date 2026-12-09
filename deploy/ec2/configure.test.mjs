@@ -31,6 +31,35 @@ test('untrusted origin input cannot become nginx, Caddy or Compose syntax', () =
   assert.equal(validateDomain(options.domain), options.domain);
 });
 
+test('private HTTP config needs no domain or email and cannot silently change its origin', t => {
+  const root = fixture(t);
+  assert.throws(() => configure({root, privateIp: '8.8.8.8'}), /private IPv4/);
+  assert.throws(() => configure({root, privateIp: '10.20.1.8', ...options}), /without --domain/);
+  const config = configure({root, privateIp: '10.20.1.8', httpPort: '8098'});
+  assert.equal(config.EC2_PUBLIC_ORIGIN, 'http://10.20.1.8:8098');
+  assert.equal(config.EC2_ACCESS_MODE, 'private-http');
+  assert.equal(config.EC2_ACME_EMAIL, '');
+  assert.equal(checkConfiguration(root).CASE_SESSION_COOKIE, 'fraud_session');
+  assert.equal(readEnv(path.join(root, '.local/auth-provider/auth.env')).AUTH_ENV, 'development');
+  const gateway = readFileSync(path.join(root, '.local/ec2/nginx.conf'), 'utf8');
+  assert.match(gateway, /proxy_set_header Host 10\.20\.1\.8:8098;/);
+  assert.match(gateway, /proxy_set_header X-Forwarded-Proto http;/);
+  assert.equal(configure({root}).EC2_PUBLIC_ORIGIN, config.EC2_PUBLIC_ORIGIN);
+  assert.throws(() => configure({root, privateIp: '10.20.1.9'}), /explicit migration/);
+});
+
+test('office HTTP publishes the EC2 public IP as origin but retains the private bind address', t => {
+  const root = fixture(t);
+  assert.throws(() => configure({root, publicIp: '203.0.113.10'}), /private IPv4/);
+  const values = configure({root, publicIp: '203.0.113.10', privateIp: '10.20.1.8'});
+  assert.equal(values.EC2_PUBLIC_ORIGIN, 'http://203.0.113.10:8088');
+  assert.equal(values.EC2_PRIVATE_IP, '10.20.1.8');
+  assert.equal(configure({root}).EC2_PUBLIC_ORIGIN, values.EC2_PUBLIC_ORIGIN);
+  assert.match(readFileSync(path.join(root, '.local/ec2/nginx.conf'), 'utf8'), /proxy_set_header Host 203\.0\.113\.10:8088;/);
+  assert.throws(() => configure({root, publicIp: '10.20.1.9'}), /public IPv4/);
+  assert.throws(() => configure({root, publicIp: '203.0.113.11'}), /explicit migration/);
+});
+
 test('EC2 instance template requires IMDSv2, encrypted retained storage and narrow public ports', () => {
   const model = JSON.parse(readFileSync(path.join(repository, 'deploy/ec2/instance.json'), 'utf8'));
   const instance = model.Resources.Instance.Properties;

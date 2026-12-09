@@ -1,0 +1,23 @@
+# Private RFC1918 HTTP access. The RDS overlay still requires verified DB TLS.
+services:
+  tls-edge:
+    profiles: !override [https-edge-disabled-in-private-http]
+    ports: !reset []
+  api-gateway:
+    ports: !override
+      - "${EC2_PRIVATE_IP:?Run configure --private-ip}:${EC2_HTTP_PORT:?Configure a private HTTP port}:8080"
+  auth-service:
+    depends_on: !override
+      auth-migrate: {condition: service_completed_successfully}
+    environment:
+      AUTH_ENV: development
+      AUTH_INVITATIONS_ENABLED: 'false'
+      OIDC_BACKCHANNEL_ORIGIN: http://keycloak:8080
+  keycloak:
+    environment:
+      FRAUD_REALM_SSL_REQUIRED: none
+  frontend:
+    environment:
+      AUTH_COOKIE_SECURE: 'false'
+      CASE_SESSION_COOKIE: fraud_session
+      AUTH_MANAGE_SIGN_IN_URL: ''

@@ -188,8 +188,8 @@ services:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     environment:
-      EC2_DOMAIN: ${EC2_DOMAIN:?Configure an HTTPS domain}
-      EC2_ACME_EMAIL: ${EC2_ACME_EMAIL:?Configure a certificate contact email}
+      EC2_DOMAIN: "${EC2_DOMAIN:-}"
+      EC2_ACME_EMAIL: "${EC2_ACME_EMAIL:-}"
     ports:
       - "80:80"
       - "443:443"
@@ -201,14 +201,14 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
-    security_opt: [no-new-privileges:true]
+    security_opt: ["no-new-privileges:true"]
     networks:
       default:
-        aliases: ["${EC2_DOMAIN}"]
+        aliases: ["${EC2_DOMAIN:-unused-tls-edge}"]
     depends_on:
       api-gateway: {condition: service_started}
     healthcheck:
-      test: [CMD, wget, -q, --spider, http://127.0.0.1:8081/healthz]
+      test: [CMD, wget, -q, --spider, "http://127.0.0.1:8081/healthz"]
       interval: 10s
       timeout: 3s
       retries: 12

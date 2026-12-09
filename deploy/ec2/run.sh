@@ -26,11 +26,17 @@ if [[ $action == configure ]]; then
   exit
 fi
 if [[ ! -f "$state/compose.env" ]]; then
-  echo 'Run configure with --domain and --email first.' >&2
+  echo 'Run configure with --private-ip, or --domain and --email, first.' >&2
   exit 1
 fi
 case "$action" in up|backup|stop|auth-admin) lock_state ;; esac
 compose=(docker compose --project-directory "$root" --env-file "$state/compose.env" -p fraud-ec2 -f "$root/docker-compose.yml" -f "$root/docker-compose.gateway.yml" -f "$root/deploy/ec2/compose.yml")
+edge=(tls-edge)
+if grep -Fxq "EC2_ACCESS_MODE='private-http'" "$state/compose.env"; then
+  export COMPOSE_PROFILES=local-idp,screening-worker
+  compose+=(-f "$root/deploy/ec2/compose.private-http.yml")
+  edge=()
+fi
 rds=${FRAUD_RDS_MODE:-0}
 rds_binding="$state/rds-target"
 if [[ $rds == 1 ]]; then
@@ -95,12 +101,12 @@ case "$action" in
       backup
     fi
     # Router/TLS/identity precede auth's strict HTTPS OIDC discovery.
-    "${compose[@]}" up -d --wait --wait-timeout 300 keycloak api-gateway tls-edge
+    "${compose[@]}" up -d --wait --wait-timeout 300 keycloak api-gateway ${edge[@]+"${edge[@]}"}
     "${compose[@]}" exec -T keycloak /bin/bash -s <"$root/deploy/ec2/keycloak.sh"
     probe --identity-only --wait
     "${compose[@]}" up -d --wait --wait-timeout 300
     probe --wait
-    echo 'EC2 deployment is ready. Use the configured HTTPS domain.'
+    echo 'EC2 deployment is ready. Use the configured application URL.'
     ;;
   backup)
     backup

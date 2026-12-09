@@ -74,6 +74,25 @@ test('merged configuration has no active local database and preserves ordered mi
   assert.ok(services['keycloak-db-init'].env_file.some(file => file.path.endsWith('/database.env')));
   assert.ok(services['keycloak-db-init'].volumes.some(mount => mount.target === '/provider/provision.sql'));
   assert.equal(services.keycloak.environment.KC_DB_URL, env.FRAUD_RDS_KEYCLOAK_JDBC_URL);
+  const officeOrigin = 'http://203.0.113.10:8098';
+  const privateFiles = [...files, 'deploy/ec2/compose.private-http.yml'];
+  const privateEnv = { ...env, EC2_DOMAIN: '', EC2_ACME_EMAIL: '', EC2_PUBLIC_ORIGIN: officeOrigin,
+    EC2_PRIVATE_IP: '10.20.1.8', EC2_HTTP_PORT: '8098' };
+  const p = spawnSync('docker', ['compose', '-p', 'fraud-ec2', ...privateFiles.flatMap(f => ['-f', f]), 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, env: privateEnv, encoding: 'utf8' });
+  assert.equal(p.status, 0, p.stderr);
+  const privateServices = JSON.parse(p.stdout).services;
+  assert.equal(privateServices.postgres, undefined);
+  assert.equal(privateServices['tls-edge'], undefined);
+  assert.deepEqual(Object.keys(privateServices).filter(name => privateServices[name].ports?.length), ['api-gateway']);
+  assert.equal(privateServices['api-gateway'].ports[0].host_ip, '10.20.1.8');
+  assert.equal(privateServices['api-gateway'].ports[0].published, '8098');
+  assert.equal(privateServices['auth-service'].environment.OIDC_ISSUER_URL, `${officeOrigin}/identity/realms/fraud`);
+  assert.equal(privateServices['auth-service'].environment.OIDC_BACKCHANNEL_ORIGIN, 'http://keycloak:8080');
+  assert.equal(privateServices['auth-service'].depends_on['tls-edge'], undefined);
+  assert.equal(privateServices.frontend.environment.AUTH_COOKIE_SECURE, 'false');
+  assert.equal(privateServices.frontend.environment.APP_ORIGIN, officeOrigin);
+  assert.equal(privateServices.keycloak.environment.FRAUD_REALM_SSL_REQUIRED, 'none');
+  assert.equal(privateServices.keycloak.environment.KC_DB_URL, env.FRAUD_RDS_KEYCLOAK_JDBC_URL);
 });
 
 test('EC2 RDS up preflights, starts identity first and does not start or back up local PostgreSQL', t => {
@@ -104,4 +123,12 @@ test('EC2 RDS up preflights, starts identity first and does not start or back up
   const local = spawnSync('/bin/bash', [script, 'up', '--skip-build'], { env: { ...env, FRAUD_RDS_MODE: '0' }, encoding: 'utf8' });
   assert.equal(local.status, 1);
   assert.match(local.stderr, /refusing local PostgreSQL mode/);
+  writeFileSync(path.join(state, 'compose.env'), "EC2_ACCESS_MODE='private-http'\n");
+  writeFileSync(log, '');
+  const privateRun = spawnSync('/bin/bash', [script, 'up', '--skip-build'], { env, encoding: 'utf8' });
+  assert.equal(privateRun.status, 0, privateRun.stderr);
+  const privateCalls = readFileSync(log, 'utf8');
+  assert.match(privateCalls, /compose\.private-http\.yml/);
+  assert.match(privateCalls, /up -d --wait --wait-timeout 300 keycloak api-gateway\n/);
+  assert.doesNotMatch(privateCalls, /up[^\n]*tls-edge/);
 });
