@@ -1,0 +1,121 @@
+{
+  "name": "phase3_ratio_to_baseline",
+  "description": "(d) ratio_to_baseline(COUNT of the key's requests in the last hour, si_bench_key_bytes, hourly_count_p99) >= 3 versus no rule. The delta includes the Aggregator (pushed down to ingestion) and the profile read. Baseline slots are tier-0 payload comparisons that never match, so both arms evaluate the same number of rules and write the same number of rule executions.",
+  "requires": [
+    "extended_fields",
+    "profile"
+  ],
+  "slot_rule": {
+    "name": "Hourly volume vs baseline",
+    "score": 10,
+    "baseline_formula": {
+      "function": "eq",
+      "children": [
+        {
+          "function": "field_ref",
+          "named_children": {
+            "field": {
+              "constant": "route"
+            }
+          }
+        },
+        {
+          "constant": "__si_bench_never_matches_1__"
+        }
+      ]
+    },
+    "candidate_formula": {
+      "function": "gte",
+      "children": [
+        {
+          "function": "ratio_to_baseline",
+          "named_children": {
+            "aggregate": {
+              "function": "Aggregator",
+              "named_children": {
+                "tableName": {
+                  "constant": "${object_type}"
+                },
+                "fieldName": {
+                  "constant": "request_id"
+                },
+                "aggregator": {
+                  "constant": "COUNT"
+                },
+                "filters": {
+                  "function": "List",
+                  "children": [
+                    {
+                      "function": "Filter",
+                      "named_children": {
+                        "tableName": {
+                          "constant": "${object_type}"
+                        },
+                        "fieldName": {
+                          "constant": "key_id"
+                        },
+                        "operator": {
+                          "constant": "="
+                        },
+                        "value": {
+                          "function": "field_ref",
+                          "named_children": {
+                            "field": {
+                              "constant": "key_id"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "function": "Filter",
+                      "named_children": {
+                        "tableName": {
+                          "constant": "${object_type}"
+                        },
+                        "fieldName": {
+                          "constant": "requested_at"
+                        },
+                        "operator": {
+                          "constant": ">="
+                        },
+                        "value": {
+                          "function": "TimeAdd",
+                          "named_children": {
+                            "timestampField": {
+                              "function": "field_ref",
+                              "named_children": {
+                                "field": {
+                                  "constant": "requested_at"
+                                }
+                              }
+                            },
+                            "duration": {
+                              "constant": "PT1H"
+                            },
+                            "sign": {
+                              "constant": "-"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "profile": {
+              "constant": "si_bench_key_bytes"
+            },
+            "stat": {
+              "constant": "hourly_count_p99"
+            }
+          }
+        },
+        {
+          "constant": 3
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,458 @@
+Rule performance query plans (TestRulePerformanceQueryPlans, PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1))
+Volume: see the test doc comment. EXPLAIN sessions use work_mem 32MB (as the case outcome read). Recorded 2026-12-08T09:11:58Z on a shared, loaded development machine: timings are indicative only.
+
+== Rollup run: {Tenants:1 Folds:2 Pruned:0 Behind:0} in 798ms (18,000 decisions, 360,000 rule executions)
+
+== Scenario read, window_days=7: 225ms end to end (service, warm)
+== Scenario read, window_days=30: 1.357s end to end (service, warm)
+== Scenario read, window_days=90: 2.237s end to end (service, warm)
+-- SQL:
+SELECT live_iteration_id::text FROM core.scenarios WHERE tenant_id = $1 AND id = $2
+-- Plan:
+Seq Scan on scenarios (actual time=0.011..0.011 rows=1 loops=1)
+  Filter: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid))
+  Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=26 read=2
+Planning Time: 2.155 ms
+Execution Time: 0.048 ms
+
+-- SQL:
+SELECT covered_from, rolled_up_to FROM core.rule_performance_rollup_state WHERE tenant_id = $1
+-- Plan:
+Seq Scan on rule_performance_rollup_state (actual time=0.091..0.092 rows=1 loops=1)
+  Filter: (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid)
+  Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=11
+Planning Time: 0.186 ms
+Execution Time: 0.097 ms
+
+-- SQL:
+SELECT rule_id::text, sum(executions)::bigint, sum(hits)::bigint, sum(skipped)::bigint, sum(snoozed)::bigint,
+  sum(hit_approve)::bigint, sum(hit_review)::bigint, sum(hit_block_and_review)::bigint, sum(hit_decline)::bigint
+FROM core.rule_performance_hourly
+WHERE tenant_id = $1 AND scenario_id = $2 AND ($3::uuid IS NULL OR rule_id = $3::uuid) AND bucket_start >= $4 AND bucket_start < $5
+GROUP BY rule_id ORDER BY rule_id
+-- Plan:
+Sort (actual time=17.065..17.067 rows=20 loops=1)
+  Sort Key: ((rule_id)::text)
+  Sort Method: quicksort  Memory: 27kB
+  Buffers: shared hit=1471
+  ->  HashAggregate (actual time=17.022..17.039 rows=20 loops=1)
+        Group Key: rule_id
+        Batches: 1  Memory Usage: 45kB
+        Buffers: shared hit=1471
+        ->  Bitmap Heap Scan on rule_performance_hourly (actual time=4.278..10.082 rows=43180 loops=1)
+              Recheck Cond: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid) AND (bucket_start >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-03 11:00:00+00'::timestamp with time zone))
+              Heap Blocks: exact=788
+              Buffers: shared hit=1471
+              ->  Bitmap Index Scan on rule_performance_hourly_pkey (actual time=4.192..4.192 rows=43180 loops=1)
+                    Index Cond: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid) AND (bucket_start >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-03 11:00:00+00'::timestamp with time zone))
+                    Buffers: shared hit=683
+Planning:
+  Buffers: shared hit=62
+Planning Time: 1.003 ms
+Execution Time: 17.163 ms
+
+-- SQL:
+SELECT alias, band, sum(decisions)::bigint, sum(approve)::bigint, sum(review)::bigint,
+  sum(block_and_review)::bigint, sum(decline)::bigint
+FROM core.rule_performance_anomaly_hourly
+WHERE tenant_id = $1 AND scenario_id = $2 AND bucket_start >= $3 AND bucket_start < $4
+GROUP BY alias, band ORDER BY alias, band
+-- Plan:
+Sort (actual time=10.475..10.476 rows=10 loops=1)
+  Sort Key: alias, band
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=683
+  ->  HashAggregate (actual time=10.459..10.464 rows=10 loops=1)
+        Group Key: alias, band
+        Batches: 1  Memory Usage: 24kB
+        Buffers: shared hit=683
+        ->  Bitmap Heap Scan on rule_performance_anomaly_hourly (actual time=3.134..6.028 rows=21590 loops=1)
+              Recheck Cond: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid) AND (bucket_start >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-03 11:00:00+00'::timestamp with time zone))
+              Heap Blocks: exact=334
+              Buffers: shared hit=683
+              ->  Bitmap Index Scan on rule_performance_anomaly_hourly_pkey (actual time=3.100..3.101 rows=21590 loops=1)
+                    Index Cond: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid) AND (bucket_start >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-03 11:00:00+00'::timestamp with time zone))
+                    Buffers: shared hit=349
+Planning:
+  Buffers: shared hit=35 read=1
+Planning Time: 0.414 ms
+Execution Time: 10.515 ms
+
+-- SQL:
+WITH f AS (
+  SELECT f.decision_id, f.hit_rule_ids, f.anomaly_scores, s.case_id, s.case_status, s.outcome, s.updated_at, s.last_sequence
+  FROM core.case_decision_facts f
+  JOIN core.case_training_states s ON s.tenant_id = f.tenant_id AND s.decision_id = f.decision_id
+  WHERE f.tenant_id = $1 AND f.scenario_id = $2 AND f.decision_created_at >= $3 AND f.decision_created_at < $4
+    AND s.case_status IS NOT NULL
+    AND ($5::uuid IS NULL OR $5::uuid = ANY (f.hit_rule_ids))
+), cs AS (
+  SELECT DISTINCT ON (case_id) case_id, case_status, coalesce(outcome, '') AS outcome
+  FROM f ORDER BY case_id, updated_at DESC, last_sequence DESC
+), keyed AS (
+  SELECT 'rule' AS kind, r.rule_id::text AS key, '' AS band, f.case_id
+  FROM f CROSS JOIN LATERAL unnest(f.hit_rule_ids) AS r(rule_id)
+  WHERE $5::uuid IS NULL OR r.rule_id = $5::uuid
+  UNION ALL
+  SELECT 'anomaly', a.key, core.rule_performance_score_band(
+           CASE WHEN jsonb_typeof(a.value) = 'number' THEN (a.value #>> '{}')::numeric END), f.case_id
+  FROM f CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(f.anomaly_scores) = 'object' THEN f.anomaly_scores ELSE '{}'::jsonb END) a
+  WHERE $5::uuid IS NULL
+  UNION ALL
+  SELECT 'scenario', '', '', f.case_id FROM f WHERE $5::uuid IS NULL
+), per_case AS (
+  SELECT kind, key, band, case_id, count(*) AS decisions FROM keyed GROUP BY kind, key, band, case_id
+)
+SELECT p.kind, p.key, p.band, cs.case_status, cs.outcome, count(*)::bigint AS cases, sum(p.decisions)::bigint AS decisions
+FROM per_case p JOIN cs ON cs.case_id = p.case_id
+GROUP BY p.kind, p.key, p.band, cs.case_status, cs.outcome
+-- Plan:
+GroupAggregate (actual time=2393.579..2440.802 rows=86 loops=1)
+  Group Key: ('rule'::text), ((r.rule_id)::text), (''::text), cs.case_status, cs.outcome
+  Buffers: shared hit=4602 read=3838, temp read=2723 written=2724
+  CTE f
+    ->  Hash Join (actual time=423.172..502.098 rows=99997 loops=1)
+          Hash Cond: (s.decision_id = f_4.decision_id)
+          Buffers: shared hit=4602 read=3838
+          ->  Seq Scan on case_training_states s (actual time=362.321..394.093 rows=200000 loops=1)
+                Filter: ((case_status IS NOT NULL) AND (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid))
+                Buffers: shared hit=3788
+          ->  Hash (actual time=59.998..59.999 rows=99997 loops=1)
+                Buckets: 131072  Batches: 1  Memory Usage: 15280kB
+                Buffers: shared hit=814 read=3838
+                ->  Seq Scan on case_decision_facts f_4 (actual time=0.040..33.838 rows=99997 loops=1)
+                      Filter: ((decision_created_at >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (decision_created_at < '2026-12-03 11:00:00+00'::timestamp with time zone) AND (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid))
+                      Rows Removed by Filter: 100003
+                      Buffers: shared hit=814 read=3838
+  ->  Sort (actual time=2392.191..2402.553 rows=252634 loops=1)
+        Sort Key: ('rule'::text), ((r.rule_id)::text), (''::text), cs.case_status, cs.outcome
+        Sort Method: quicksort  Memory: 28760kB
+        Buffers: shared hit=4602 read=3838, temp read=2723 written=2724
+        ->  Hash Join (actual time=1965.276..2222.128 rows=252634 loops=1)
+              Hash Cond: (f.case_id = cs.case_id)
+              Buffers: shared hit=4602 read=3838, temp read=2723 written=2724
+              ->  GroupAggregate (actual time=1358.805..1535.201 rows=252634 loops=1)
+                    Group Key: ('rule'::text), ((r.rule_id)::text), (''::text), f.case_id
+                    Buffers: temp read=2723 written=2724
+                    ->  Sort (actual time=1358.678..1433.776 rows=399988 loops=1)
+                          Sort Key: ('rule'::text), ((r.rule_id)::text), (''::text), f.case_id
+                          Sort Method: external merge  Disk: 21784kB
+                          Buffers: temp read=2723 written=2724
+                          ->  Append (actual time=0.033..359.391 rows=399988 loops=1)
+                                ->  Nested Loop (actual time=0.032..118.503 rows=199994 loops=1)
+                                      ->  CTE Scan on f (actual time=0.001..9.107 rows=99997 loops=1)
+                                      ->  Function Scan on unnest r (actual time=0.000..0.001 rows=2 loops=99997)
+                                ->  Nested Loop (actual time=0.067..205.284 rows=99997 loops=1)
+                                      ->  CTE Scan on f f_1 (actual time=0.001..10.832 rows=99997 loops=1)
+                                      ->  Function Scan on jsonb_each a (actual time=0.001..0.001 rows=1 loops=99997)
+                                ->  CTE Scan on f f_2 (actual time=0.040..10.276 rows=99997 loops=1)
+              ->  Hash (actual time=606.419..606.420 rows=33333 loops=1)
+                    Buckets: 65536 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 2635kB
+                    Buffers: shared hit=4602 read=3838
+                    ->  Subquery Scan on cs (actual time=592.176..603.358 rows=33333 loops=1)
+                          Buffers: shared hit=4602 read=3838
+                          ->  Unique (actual time=592.144..601.099 rows=33333 loops=1)
+                                Buffers: shared hit=4602 read=3838
+                                ->  Sort (actual time=592.142..595.945 rows=99997 loops=1)
+                                      Sort Key: f_3.case_id, f_3.updated_at DESC, f_3.last_sequence DESC
+                                      Sort Method: quicksort  Memory: 10416kB
+                                      Buffers: shared hit=4602 read=3838
+                                      ->  CTE Scan on f f_3 (actual time=423.176..561.672 rows=99997 loops=1)
+                                            Buffers: shared hit=4602 read=3838
+Planning:
+  Buffers: shared hit=176 read=4
+Planning Time: 3.470 ms
+Execution Time: 2507.141 ms
+
+-- SQL:
+SELECT r.id::text, r.name, r.iteration_id::text, i.version, r.stable_rule_id, r.display_order,
+  ($3::uuid IS NOT NULL AND r.iteration_id = $3::uuid) AS live
+FROM core.rules r JOIN core.scenario_iterations i ON i.id = r.iteration_id AND i.tenant_id = r.tenant_id
+WHERE r.tenant_id = $1 AND i.scenario_id = $2 AND (r.id = ANY ($4::uuid[]) OR ($3::uuid IS NOT NULL AND r.iteration_id = $3::uuid))
+ORDER BY live DESC, r.display_order, r.created_at, r.id
+LIMIT $5
+-- Plan:
+Limit (actual time=0.063..0.066 rows=20 loops=1)
+  Buffers: shared hit=2
+  ->  Sort (actual time=0.062..0.064 rows=20 loops=1)
+        Sort Key: ((r.iteration_id = '7279f60e-6240-4cfd-8637-217e2dc298c2'::uuid)) DESC, r.display_order, r.created_at, r.id
+        Sort Method: quicksort  Memory: 30kB
+        Buffers: shared hit=2
+        ->  Nested Loop (actual time=0.031..0.043 rows=20 loops=1)
+              Join Filter: (r.iteration_id = i.id)
+              Buffers: shared hit=2
+              ->  Seq Scan on scenario_iterations i (actual time=0.011..0.012 rows=1 loops=1)
+                    Filter: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid))
+                    Buffers: shared hit=1
+              ->  Seq Scan on rules r (actual time=0.012..0.015 rows=20 loops=1)
+                    Filter: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND ((id = ANY ('{0f7068f6-0062-48cd-a26e-fc30d1485f38,1c4624ae-bf45-4585-a4e8-3b100af50121,259b6e5c-961d-45e2-889c-a11284b3630b,3049a279-effb-4310-9e01-df42f7e31273,34be6a8f-7d94-47c3-ae58-32b614666dad,46882d24-bc2a-4db3-9442-5f89e6f9314f,62e3989b-a790-45da-9851-ae3d422d4f5f,77c27668-9b9e-4dfd-931c-798f7d97c09a,7c9c91da-55d8-4353-bda8-040ef619454b,8136cc94-9cff-49d3-90bc-f6f6f17f0387,8b909c43-5935-4b3f-b5d8-0e103eb074f6,989002a1-f423-416c-ac5b-8bf16ae276d4,b2426dfc-be7c-4500-894a-8ca6db05de65,b4fb6b1e-22c8-4109-adff-7438ff2bebcb,bb0b40e7-74b0-4ef4-baf2-46e0c96d74ef,bfe22720-23be-4f22-a90f-fee3ee4fc2a4,d8b2035f-bb18-4866-aa79-96f987b42996,e77b8045-290f-43b8-8741-9083256497fb,f200a3b1-20e0-4d8f-be8d-8c11dd8602e9,fa45944e-6248-47b1-a3ff-fddcfc647a60}'::uuid[])) OR (iteration_id = '7279f60e-6240-4cfd-8637-217e2dc298c2'::uuid)))
+                    Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=100
+Planning Time: 0.565 ms
+Execution Time: 0.097 ms
+
+== Rule read, window_days=90: 87ms end to end (service, warm)
+-- SQL:
+SELECT live_iteration_id::text FROM core.scenarios WHERE tenant_id = $1 AND id = $2
+-- Plan:
+Seq Scan on scenarios (actual time=0.005..0.005 rows=1 loops=1)
+  Filter: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid))
+  Buffers: shared hit=1
+Planning Time: 0.035 ms
+Execution Time: 0.011 ms
+
+-- SQL:
+SELECT r.id::text, r.name, r.iteration_id::text, i.version, r.stable_rule_id, r.display_order,
+  ($3::uuid IS NOT NULL AND r.iteration_id = $3::uuid) AS live
+FROM core.rules r JOIN core.scenario_iterations i ON i.id = r.iteration_id AND i.tenant_id = r.tenant_id
+WHERE r.tenant_id = $1 AND i.scenario_id = $2 AND (r.id = ANY ($4::uuid[]) OR ($3::uuid IS NOT NULL AND r.iteration_id = $3::uuid))
+ORDER BY live DESC, r.display_order, r.created_at, r.id
+LIMIT $5
+-- Plan:
+Limit (actual time=0.018..0.019 rows=1 loops=1)
+  Buffers: shared hit=2
+  ->  Sort (actual time=0.018..0.018 rows=1 loops=1)
+        Sort Key: r.display_order, r.created_at, r.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=2
+        ->  Nested Loop (actual time=0.009..0.010 rows=1 loops=1)
+              Join Filter: (r.iteration_id = i.id)
+              Buffers: shared hit=2
+              ->  Seq Scan on rules r (actual time=0.005..0.006 rows=1 loops=1)
+                    Filter: ((id = ANY ('{bfe22720-23be-4f22-a90f-fee3ee4fc2a4}'::uuid[])) AND (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid))
+                    Rows Removed by Filter: 19
+                    Buffers: shared hit=1
+              ->  Seq Scan on scenario_iterations i (actual time=0.002..0.002 rows=1 loops=1)
+                    Filter: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid))
+                    Buffers: shared hit=1
+Planning Time: 0.078 ms
+Execution Time: 0.030 ms
+
+-- SQL:
+SELECT covered_from, rolled_up_to FROM core.rule_performance_rollup_state WHERE tenant_id = $1
+-- Plan:
+Seq Scan on rule_performance_rollup_state (actual time=0.006..0.006 rows=1 loops=1)
+  Filter: (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid)
+  Buffers: shared hit=1
+Planning Time: 0.044 ms
+Execution Time: 0.011 ms
+
+-- SQL:
+SELECT rule_id::text, sum(executions)::bigint, sum(hits)::bigint, sum(skipped)::bigint, sum(snoozed)::bigint,
+  sum(hit_approve)::bigint, sum(hit_review)::bigint, sum(hit_block_and_review)::bigint, sum(hit_decline)::bigint
+FROM core.rule_performance_hourly
+WHERE tenant_id = $1 AND scenario_id = $2 AND ($3::uuid IS NULL OR rule_id = $3::uuid) AND bucket_start >= $4 AND bucket_start < $5
+GROUP BY rule_id ORDER BY rule_id
+-- Plan:
+Sort (actual time=0.535..0.535 rows=1 loops=1)
+  Sort Key: ((rule_id)::text)
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=83
+  ->  GroupAggregate (actual time=0.532..0.532 rows=1 loops=1)
+        Buffers: shared hit=83
+        ->  Index Scan using rule_performance_hourly_pkey on rule_performance_hourly (actual time=0.028..0.293 rows=2159 loops=1)
+              Index Cond: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid) AND (rule_id = 'bfe22720-23be-4f22-a90f-fee3ee4fc2a4'::uuid) AND (bucket_start >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-03 11:00:00+00'::timestamp with time zone))
+              Buffers: shared hit=83
+Planning Time: 0.053 ms
+Execution Time: 0.551 ms
+
+-- SQL:
+WITH f AS (
+  SELECT f.decision_id, f.hit_rule_ids, f.anomaly_scores, s.case_id, s.case_status, s.outcome, s.updated_at, s.last_sequence
+  FROM core.case_decision_facts f
+  JOIN core.case_training_states s ON s.tenant_id = f.tenant_id AND s.decision_id = f.decision_id
+  WHERE f.tenant_id = $1 AND f.scenario_id = $2 AND f.decision_created_at >= $3 AND f.decision_created_at < $4
+    AND s.case_status IS NOT NULL
+    AND ($5::uuid IS NULL OR $5::uuid = ANY (f.hit_rule_ids))
+), cs AS (
+  SELECT DISTINCT ON (case_id) case_id, case_status, coalesce(outcome, '') AS outcome
+  FROM f ORDER BY case_id, updated_at DESC, last_sequence DESC
+), keyed AS (
+  SELECT 'rule' AS kind, r.rule_id::text AS key, '' AS band, f.case_id
+  FROM f CROSS JOIN LATERAL unnest(f.hit_rule_ids) AS r(rule_id)
+  WHERE $5::uuid IS NULL OR r.rule_id = $5::uuid
+  UNION ALL
+  SELECT 'anomaly', a.key, core.rule_performance_score_band(
+           CASE WHEN jsonb_typeof(a.value) = 'number' THEN (a.value #>> '{}')::numeric END), f.case_id
+  FROM f CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(f.anomaly_scores) = 'object' THEN f.anomaly_scores ELSE '{}'::jsonb END) a
+  WHERE $5::uuid IS NULL
+  UNION ALL
+  SELECT 'scenario', '', '', f.case_id FROM f WHERE $5::uuid IS NULL
+), per_case AS (
+  SELECT kind, key, band, case_id, count(*) AS decisions FROM keyed GROUP BY kind, key, band, case_id
+)
+SELECT p.kind, p.key, p.band, cs.case_status, cs.outcome, count(*)::bigint AS cases, sum(p.decisions)::bigint AS decisions
+FROM per_case p JOIN cs ON cs.case_id = p.case_id
+GROUP BY p.kind, p.key, p.band, cs.case_status, cs.outcome
+-- Plan:
+HashAggregate (actual time=68.193..68.729 rows=4 loops=1)
+  Group Key: ('rule'::text), ((r.rule_id)::text), (''::text), cs.case_status, cs.outcome
+  Batches: 1  Memory Usage: 49kB
+  Buffers: shared hit=4888 read=3710
+  CTE f
+    ->  Gather (actual time=21.251..38.018 rows=9999 loops=1)
+          Workers Planned: 2
+          Workers Launched: 2
+          Buffers: shared hit=4888 read=3710
+          ->  Parallel Hash Join (actual time=10.265..29.017 rows=3333 loops=3)
+                Hash Cond: (s.decision_id = f_2.decision_id)
+                Buffers: shared hit=4888 read=3710
+                ->  Parallel Seq Scan on case_training_states s (actual time=0.011..9.570 rows=66667 loops=3)
+                      Filter: ((case_status IS NOT NULL) AND (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid))
+                      Buffers: shared hit=3788
+                ->  Parallel Hash (actual time=10.013..10.014 rows=3333 loops=3)
+                      Buckets: 16384 (originally 8192)  Batches: 1 (originally 1)  Memory Usage: 1728kB
+                      Buffers: shared hit=942 read=3710
+                      ->  Parallel Seq Scan on case_decision_facts f_2 (actual time=0.021..8.688 rows=3333 loops=3)
+                            Filter: ((decision_created_at >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (decision_created_at < '2026-12-03 11:00:00+00'::timestamp with time zone) AND (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid) AND ('bfe22720-23be-4f22-a90f-fee3ee4fc2a4'::uuid = ANY (hit_rule_ids)))
+                            Rows Removed by Filter: 63334
+                            Buffers: shared hit=942 read=3710
+  ->  Hash Join (actual time=61.092..65.225 rows=9999 loops=1)
+        Hash Cond: (f.case_id = cs.case_id)
+        Buffers: shared hit=4888 read=3710
+        ->  HashAggregate (actual time=13.155..14.811 rows=9999 loops=1)
+              Group Key: 'rule'::text, (r.rule_id)::text, ''::text, f.case_id
+              Batches: 1  Memory Usage: 2449kB
+              ->  Nested Loop (actual time=0.017..9.327 rows=9999 loops=1)
+                    ->  CTE Scan on f (actual time=0.001..0.698 rows=9999 loops=1)
+                    ->  Function Scan on unnest r (actual time=0.000..0.000 rows=1 loops=9999)
+                          Filter: (rule_id = 'bfe22720-23be-4f22-a90f-fee3ee4fc2a4'::uuid)
+                          Rows Removed by Filter: 1
+        ->  Hash (actual time=47.930..47.932 rows=9999 loops=1)
+              Buckets: 16384 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 760kB
+              Buffers: shared hit=4888 read=3710
+              ->  Subquery Scan on cs (actual time=43.561..46.500 rows=9999 loops=1)
+                    Buffers: shared hit=4888 read=3710
+                    ->  Unique (actual time=43.560..45.524 rows=9999 loops=1)
+                          Buffers: shared hit=4888 read=3710
+                          ->  Sort (actual time=43.559..44.386 rows=9999 loops=1)
+                                Sort Key: f_1.case_id, f_1.updated_at DESC, f_1.last_sequence DESC
+                                Sort Method: quicksort  Memory: 1114kB
+                                Buffers: shared hit=4888 read=3710
+                                ->  CTE Scan on f f_1 (actual time=21.254..40.992 rows=9999 loops=1)
+                                      Buffers: shared hit=4888 read=3710
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.555 ms
+Execution Time: 68.956 ms
+
+-- SQL:
+SELECT date_trunc('day', bucket_start AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day,
+  sum(executions)::bigint, sum(hits)::bigint
+FROM core.rule_performance_hourly
+WHERE tenant_id = $1 AND scenario_id = $2 AND rule_id = $3 AND bucket_start >= $4 AND bucket_start < $5
+GROUP BY 1 ORDER BY 1
+-- Plan:
+GroupAggregate (actual time=1.050..1.353 rows=91 loops=1)
+  Group Key: ((date_trunc('day'::text, (bucket_start AT TIME ZONE 'UTC'::text)) AT TIME ZONE 'UTC'::text))
+  Buffers: shared hit=83
+  ->  Sort (actual time=1.044..1.128 rows=2159 loops=1)
+        Sort Key: ((date_trunc('day'::text, (bucket_start AT TIME ZONE 'UTC'::text)) AT TIME ZONE 'UTC'::text))
+        Sort Method: quicksort  Memory: 198kB
+        Buffers: shared hit=83
+        ->  Index Scan using rule_performance_hourly_pkey on rule_performance_hourly (actual time=0.016..0.819 rows=2159 loops=1)
+              Index Cond: ((tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (scenario_id = '9b8a8daf-b641-4803-a1cb-05f284a7ef9d'::uuid) AND (rule_id = 'bfe22720-23be-4f22-a90f-fee3ee4fc2a4'::uuid) AND (bucket_start >= '2026-09-04 12:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-03 11:00:00+00'::timestamp with time zone))
+              Buffers: shared hit=83
+Planning Time: 0.150 ms
+Execution Time: 1.380 ms
+
+-- fold rule_performance_hourly (one hour, 6,000 decisions)
+-- SQL:
+INSERT INTO core.rule_performance_hourly
+  (tenant_id, scenario_id, rule_id, bucket_start, executions, hits, skipped, snoozed,
+   hit_approve, hit_review, hit_block_and_review, hit_decline)
+SELECT d.tenant_id, d.scenario_id, re.rule_id, date_trunc('hour', d.created_at), count(*),
+  count(*) FILTER (WHERE re.outcome = 'hit'),
+  count(*) FILTER (WHERE re.outcome = 'skipped'),
+  count(*) FILTER (WHERE re.outcome = 'snoozed'),
+  count(*) FILTER (WHERE re.outcome = 'hit' AND d.outcome = 'approve'),
+  count(*) FILTER (WHERE re.outcome = 'hit' AND d.outcome = 'review'),
+  count(*) FILTER (WHERE re.outcome = 'hit' AND d.outcome = 'block_and_review'),
+  count(*) FILTER (WHERE re.outcome = 'hit' AND d.outcome = 'decline')
+FROM core.decisions d JOIN core.rule_executions re ON re.decision_id = d.id
+WHERE d.tenant_id = $1 AND d.created_at >= $2 AND d.created_at < $3
+GROUP BY d.tenant_id, d.scenario_id, re.rule_id, date_trunc('hour', d.created_at)
+ON CONFLICT (tenant_id, scenario_id, rule_id, bucket_start) DO UPDATE SET
+  executions = EXCLUDED.executions, hits = EXCLUDED.hits, skipped = EXCLUDED.skipped, snoozed = EXCLUDED.snoozed,
+  hit_approve = EXCLUDED.hit_approve, hit_review = EXCLUDED.hit_review,
+  hit_block_and_review = EXCLUDED.hit_block_and_review, hit_decline = EXCLUDED.hit_decline
+-- Plan:
+Insert on rule_performance_hourly (actual time=370.604..370.613 rows=0 loops=1)
+  Conflict Resolution: UPDATE
+  Conflict Arbiter Indexes: rule_performance_hourly_pkey
+  Tuples Inserted: 0
+  Conflicting Tuples: 20
+  Buffers: shared hit=5546 read=2, temp read=1218 written=1221
+  ->  GroupAggregate (actual time=335.488..368.911 rows=20 loops=1)
+        Group Key: d.scenario_id, re.rule_id, (date_trunc('hour'::text, d.created_at))
+        Buffers: shared hit=5306, temp read=1218 written=1221
+        ->  Sort (actual time=333.393..346.499 rows=120000 loops=1)
+              Sort Key: d.scenario_id, re.rule_id, (date_trunc('hour'::text, d.created_at))
+              Sort Method: external merge  Disk: 9744kB
+              Buffers: shared hit=5306, temp read=1218 written=1221
+              ->  Hash Join (actual time=16.720..274.661 rows=120000 loops=1)
+                    Hash Cond: (re.decision_id = d.id)
+                    Buffers: shared hit=5300
+                    ->  Seq Scan on rule_executions re (actual time=0.015..143.822 rows=360000 loops=1)
+                          Buffers: shared hit=4800
+                    ->  Hash (actual time=16.663..16.664 rows=6000 loops=1)
+                          Buckets: 8192  Batches: 1  Memory Usage: 639kB
+                          Buffers: shared hit=500
+                          ->  Seq Scan on decisions d (actual time=0.017..14.585 rows=6000 loops=1)
+                                Filter: ((created_at >= '2026-12-03 09:00:00+00'::timestamp with time zone) AND (created_at < '2026-12-03 10:00:00+00'::timestamp with time zone) AND (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid))
+                                Rows Removed by Filter: 12000
+                                Buffers: shared hit=500
+Planning:
+  Buffers: shared hit=336 read=2
+Planning Time: 1.611 ms
+Execution Time: 372.626 ms
+
+-- fold rule_performance_anomaly_hourly (one hour, 6,000 decisions)
+-- SQL:
+INSERT INTO core.rule_performance_anomaly_hourly
+  (tenant_id, scenario_id, alias, band, bucket_start, decisions, approve, review, block_and_review, decline)
+SELECT d.tenant_id, d.scenario_id, m.alias, core.rule_performance_score_band(m.score), date_trunc('hour', d.created_at), count(*),
+  count(*) FILTER (WHERE d.outcome = 'approve'),
+  count(*) FILTER (WHERE d.outcome = 'review'),
+  count(*) FILTER (WHERE d.outcome = 'block_and_review'),
+  count(*) FILTER (WHERE d.outcome = 'decline')
+FROM core.decisions d
+CROSS JOIN LATERAL (
+  SELECT e->>'alias' AS alias, CASE WHEN jsonb_typeof(e->'score') = 'number' THEN (e->>'score')::numeric END AS score
+  FROM jsonb_array_elements(d.anomaly_lineage->'models') e
+  WHERE coalesce(e->>'alias', '') <> '' AND octet_length(e->>'alias') <= 200) m
+WHERE d.tenant_id = $1 AND d.created_at >= $2 AND d.created_at < $3
+  AND jsonb_typeof(d.anomaly_lineage->'models') = 'array'
+GROUP BY d.tenant_id, d.scenario_id, m.alias, core.rule_performance_score_band(m.score), date_trunc('hour', d.created_at)
+ON CONFLICT (tenant_id, scenario_id, alias, band, bucket_start) DO UPDATE SET
+  decisions = EXCLUDED.decisions, approve = EXCLUDED.approve, review = EXCLUDED.review,
+  block_and_review = EXCLUDED.block_and_review, decline = EXCLUDED.decline
+-- Plan:
+Insert on rule_performance_anomaly_hourly (actual time=25.212..25.214 rows=0 loops=1)
+  Conflict Resolution: UPDATE
+  Conflict Arbiter Indexes: rule_performance_anomaly_hourly_pkey
+  Tuples Inserted: 0
+  Conflicting Tuples: 4
+  Buffers: shared hit=529 read=2
+  ->  HashAggregate (actual time=24.772..24.783 rows=4 loops=1)
+        Group Key: d.scenario_id, (e.value ->> 'alias'::text), CASE WHEN (CASE WHEN (jsonb_typeof((e.value -> 'score'::text)) = 'number'::text) THEN ((e.value ->> 'score'::text))::numeric ELSE NULL::numeric END IS NULL) THEN 'no_score'::text WHEN (CASE WHEN (jsonb_typeof((e.value -> 'score'::text)) = 'number'::text) THEN ((e.value ->> 'score'::text))::numeric ELSE NULL::numeric END < '50'::numeric) THEN '0_49'::text WHEN (CASE WHEN (jsonb_typeof((e.value -> 'score'::text)) = 'number'::text) THEN ((e.value ->> 'score'::text))::numeric ELSE NULL::numeric END < '70'::numeric) THEN '50_69'::text WHEN (CASE WHEN (jsonb_typeof((e.value -> 'score'::text)) = 'number'::text) THEN ((e.value ->> 'score'::text))::numeric ELSE NULL::numeric END < '90'::numeric) THEN '70_89'::text ELSE '90_100'::text END, date_trunc('hour'::text, d.created_at)
+        Batches: 1  Memory Usage: 73kB
+        Buffers: shared hit=500
+        ->  Nested Loop (actual time=0.042..22.070 rows=6000 loops=1)
+              Buffers: shared hit=500
+              ->  Seq Scan on decisions d (actual time=0.013..5.752 rows=6000 loops=1)
+                    Filter: ((created_at >= '2026-12-03 09:00:00+00'::timestamp with time zone) AND (created_at < '2026-12-03 10:00:00+00'::timestamp with time zone) AND (tenant_id = '123b7951-7769-483b-b6fa-67c7a4c4d6f3'::uuid) AND (jsonb_typeof((anomaly_lineage -> 'models'::text)) = 'array'::text))
+                    Rows Removed by Filter: 12000
+                    Buffers: shared hit=500
+              ->  Function Scan on jsonb_array_elements e (actual time=0.001..0.001 rows=1 loops=6000)
+                    Filter: ((COALESCE((value ->> 'alias'::text), ''::text) <> ''::text) AND (octet_length((value ->> 'alias'::text)) <= 200))
+Planning:
+  Buffers: shared hit=294 read=4
+Planning Time: 4.891 ms
+Execution Time: 25.325 ms
+

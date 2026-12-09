@@ -1,0 +1,48 @@
+# Open-case counts (GET /v1/tenants/{tenantId}/case-counts) query plan
+#
+# Captured by TestOpenCaseCountsHonourInboxAccessAndCap (internal/store/postgres/case_counts_integration_test.go)
+# on PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit, disposable database, VACUUM ANALYZEd.
+# Fixture: one tenant with 10,054 open cases in the member's inbox (over the cap of 9999), one closed case, one open case
+# in an inbox the user is not a member of; a second tenant. A non-administrator's count: each count stops after cap+1
+# entries of the partial index cases_open_assignee_idx (status <> 'closed').
+# Reproduce with:
+#   CASE_MANAGER_TEST_DATABASE_URL=... CASE_COUNTS_PLAN_OUT=$PWD/documentation/case-counts-query-plan.txt \
+#     go test -count=1 -run TestOpenCaseCountsHonourInboxAccessAndCap ./internal/store/postgres/
+
+Result (actual time=2.844..2.847 rows=1 loops=1)
+  Buffers: shared hit=24
+  CTE permitted
+    ->  Seq Scan on inboxes i (actual time=0.006..0.007 rows=1 loops=1)
+          Filter: ((tenant_id = '7641f59b-070f-4fac-a32b-168f15594981'::uuid) AND (hashed SubPlan 2))
+          Buffers: shared hit=2
+          SubPlan 2
+            ->  Seq Scan on inbox_users u (actual time=0.001..0.002 rows=2 loops=1)
+                  Filter: (user_id = '2f2e747e-27db-57e8-b365-d06520fe4a76'::text)
+                  Buffers: shared hit=1
+  InitPlan 4 (returns $6)
+    ->  Aggregate (actual time=1.443..1.445 rows=1 loops=1)
+          Buffers: shared hit=13
+          ->  Limit (actual time=0.011..1.197 rows=10000 loops=1)
+                Buffers: shared hit=13
+                ->  Nested Loop (actual time=0.010..0.820 rows=10000 loops=1)
+                      Buffers: shared hit=13
+                      ->  CTE Scan on permitted p (actual time=0.007..0.007 rows=1 loops=1)
+                            Buffers: shared hit=2
+                      ->  Index Only Scan using cases_open_assignee_idx on cases c (actual time=0.003..0.362 rows=10000 loops=1)
+                            Index Cond: ((tenant_id = '7641f59b-070f-4fac-a32b-168f15594981'::uuid) AND (inbox_id = p.id))
+                            Heap Fetches: 0
+                            Buffers: shared hit=11
+  InitPlan 5 (returns $8)
+    ->  Aggregate (actual time=1.399..1.400 rows=1 loops=1)
+          Buffers: shared hit=11
+          ->  Limit (actual time=0.005..1.145 rows=10000 loops=1)
+                Buffers: shared hit=11
+                ->  Nested Loop (actual time=0.005..0.778 rows=10000 loops=1)
+                      Buffers: shared hit=11
+                      ->  CTE Scan on permitted p_1 (actual time=0.000..0.001 rows=1 loops=1)
+                      ->  Index Only Scan using cases_open_assignee_idx on cases c_1 (actual time=0.004..0.343 rows=10000 loops=1)
+                            Index Cond: ((tenant_id = '7641f59b-070f-4fac-a32b-168f15594981'::uuid) AND (inbox_id = p_1.id) AND (assigned_to IS NULL))
+                            Heap Fetches: 0
+                            Buffers: shared hit=11
+Planning Time: 0.151 ms
+Execution Time: 2.865 ms

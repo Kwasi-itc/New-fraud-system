@@ -1,0 +1,823 @@
+# Anomaly model plumbing, training, shadow and approval query plans (decision-engine Phases 4 and 5)
+#
+# Captured 2026-12-04 by TestIntegrationAnomalyQueryPlans
+# (internal/service/anomaly_plans_test.go) on PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit,
+# disposable database with all decision-engine migrations, ANALYZEd, EXPLAIN (ANALYZE, BUFFERS, COSTS OFF).
+# Reproduce with:
+#   DECISION_ENGINE_TEST_DATABASE_URL=... ANOMALY_PLANS_OUT=$PWD/documentation/anomaly-query-plans.txt \
+#     go test -count=1 -run TestIntegrationAnomalyQueryPlans ./internal/service/
+# Laptop container shared with another benchmark: timings are indicative only; the evidence is the access path.
+# The test fails on a sequential scan of any registry table (except the generations poll of
+# anomaly_registry_state, see below), decisions, training_exclusions, a feature-log or shadow-score partition,
+# and on a missing
+# expected index. The decision path reads no registry table: scoring and feature
+# definitions come from the in-memory snapshot; the feature-log INSERT is its only statement.
+
+fixture: anomaly_alias_events=11511 anomaly_aliases=1001 anomaly_candidate_evaluations=9581 anomaly_feature_backfills=3070 anomaly_feature_log=400000 anomaly_feature_set_events=5300 anomaly_feature_set_versions=1001 anomaly_models=30602 anomaly_promotion_approvals=10411 anomaly_registry_state=1001 anomaly_shadow_scores=200000 anomaly_signals=25000 anomaly_training_requests=51761 anomaly_training_settings=1002 decisions=200000 training_exclusions=305100
+
+# Engine snapshot load (off the decision path; once per tenant per registry generation change)
+
+generation plan:
+Result (actual time=0.032..0.032 rows=1 loops=1)
+  Buffers: shared hit=1 read=2 written=2
+  InitPlan 1 (returns $0)
+    ->  Index Scan using anomaly_registry_state_pkey on anomaly_registry_state (actual time=0.029..0.029 rows=1 loops=1)
+          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+          Buffers: shared hit=1 read=2 written=2
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.020 ms
+Execution Time: 0.035 ms
+
+load aliases plan:
+Limit (actual time=0.003..0.004 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Index Scan using anomaly_aliases_name_key on anomaly_aliases (actual time=0.003..0.004 rows=1 loops=1)
+        Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+        Buffers: shared hit=4
+Planning Time: 0.017 ms
+Execution Time: 0.007 ms
+
+load active models plan:
+Bitmap Heap Scan on anomaly_models m (actual time=0.007..0.007 rows=1 loops=1)
+  Recheck Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = ANY ('{a46c54e2-c7cb-4234-9e9d-bf403088e09f}'::uuid[])))
+  Heap Blocks: exact=1
+  Buffers: shared hit=3
+  ->  Bitmap Index Scan on anomaly_models_pkey (actual time=0.003..0.003 rows=1 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = ANY ('{a46c54e2-c7cb-4234-9e9d-bf403088e09f}'::uuid[])))
+        Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=78
+Planning Time: 0.062 ms
+Execution Time: 0.013 ms
+
+load versions plan:
+Unique (actual time=0.037..0.041 rows=1 loops=1)
+  Buffers: shared hit=10 read=2 written=2
+  ->  Sort (actual time=0.037..0.037 rows=2 loops=1)
+        Sort Key: ((v.tenant_id)::text), ((v.id)::text), ((v.feature_set_id)::text), s.name, v.version, v.object_type, v.model_revision, v.features, v.input_names, v.content_hash, v.status, (COALESCE(v.status_reason, ''::text)), v.status_changed_at, v.status_changed_by, v.created_at, v.created_by, (COALESCE(v.description, ''::text))
+        Sort Method: quicksort  Memory: 27kB
+        Buffers: shared hit=10 read=2 written=2
+        ->  Append (actual time=0.020..0.024 rows=2 loops=1)
+              Buffers: shared hit=10 read=2 written=2
+              ->  Nested Loop (actual time=0.020..0.020 rows=1 loops=1)
+                    Join Filter: (s.id = v.feature_set_id)
+                    Buffers: shared hit=4 read=2 written=2
+                    ->  Index Scan using anomaly_feature_set_versions_version_key on anomaly_feature_set_versions v (actual time=0.004..0.004 rows=1 loops=1)
+                          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                          Filter: (status = ANY ('{collecting,serving}'::text[]))
+                          Buffers: shared hit=3
+                    ->  Index Scan using anomaly_feature_sets_pkey on anomaly_feature_sets s (actual time=0.014..0.014 rows=1 loops=1)
+                          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                          Buffers: shared hit=1 read=2 written=2
+              ->  Nested Loop (actual time=0.003..0.003 rows=1 loops=1)
+                    Join Filter: (s_1.id = v_1.feature_set_id)
+                    Buffers: shared hit=6
+                    ->  Index Scan using anomaly_feature_set_versions_version_key on anomaly_feature_set_versions v_1 (actual time=0.001..0.001 rows=1 loops=1)
+                          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                          Filter: (id = ANY ('{8ca515dd-6ef1-4901-b93e-e48e6bef5d72}'::uuid[]))
+                          Buffers: shared hit=3
+                    ->  Index Scan using anomaly_feature_sets_pkey on anomaly_feature_sets s_1 (actual time=0.001..0.001 rows=1 loops=1)
+                          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                          Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=92
+Planning Time: 0.164 ms
+Execution Time: 0.055 ms
+
+load bindings plan:
+Incremental Sort (actual time=0.021..0.021 rows=1 loops=1)
+  Sort Key: feature_set_version_id, validated_at, model_revision
+  Presorted Key: feature_set_version_id
+  Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+  Buffers: shared read=3 written=3
+  ->  Index Scan using anomaly_feature_set_bindings_pkey on anomaly_feature_set_bindings (actual time=0.018..0.018 rows=1 loops=1)
+        Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+        Filter: (feature_set_version_id = ANY ('{8ca515dd-6ef1-4901-b93e-e48e6bef5d72}'::uuid[]))
+        Buffers: shared read=3 written=3
+Planning:
+  Buffers: shared hit=29 read=1 written=1
+Planning Time: 0.046 ms
+Execution Time: 0.024 ms
+
+# Engine poll (every ANOMALY_REGISTRY_POLL_INTERVAL; one statement for all loaded tenants) and horizon (every minute)
+
+generations poll (200 of 1,001 tenants) plan:
+Seq Scan on anomaly_registry_state (actual time=0.006..0.073 rows=200 loops=1)
+  Filter: (tenant_id = ANY ('{3bef5ca5-f195-409f-b71f-015344a73eba,f9867845-32c7-4cd7-9ba1-9b702c7aec30,2c08c9a5-4155-43ca-ba00-0a8f7624a47b,29cfec8d-a5b7-4e80-88e5-b73f66985bd3,667869df-a38a-452d-b9ad-31698e1b9342,e256707b-3af8-4ac8-9216-384bfc21965a,3a574013-51be-4f5c-8858-b8c9ce280106,0546f618-f5e0-4879-a326-c8146c6116cd,7809014a-1cac-4398-8ac7-19a7cf3d4aef,b19005a1-6a31-4d50-a308-d52a09b3837a,844fca0a-9842-483f-ae7a-6c7cf078e0ec,84811e45-757d-4a93-b89c-ddb5b607c0cd,78a1a4a6-71e7-405e-81c1-c9b2a8a7a879,cdee9afc-50cc-4a56-9d7b-968a7e940dda,05cdb1f1-f438-4cb2-b64f-e7737dab62b5,9fd458d0-baa7-4c94-b131-b7c4cd01aa83,cb53428b-889c-4972-aba6-50cd076e5e2c,7775d8a9-71f6-4afb-9bbd-ce38dca05d1b,6f897071-0d26-4ce8-9891-7da48a04ecc6,d9babcbe-d94d-4148-9e5b-e6f399991935,5397f4f3-b7ee-4e33-937a-806e04f4a9ab,ee1057c8-a8e4-4747-8f08-f07648ac53f9,567becbc-a373-4ce8-8f3c-26b175148608,e4b6d001-d2a2-401e-8660-cfa8f7ff281d,a4a5cf1c-7862-4254-b74a-94dae2f7e8fa,d2235a16-70fa-4516-bf6d-6518826b8db4,c0eb0ba6-ea9e-442a-8e1b-9e26e926019f,3f41bb03-376d-44fb-a390-45dc631c37a1,5ee820c4-db9c-46ca-8364-9175b1663b95,776c8fde-0b20-44f5-949c-dc90e396f528,b620007c-1d3d-4bcf-8d32-122ae35b2605,caf892a3-f45e-4ca4-86bc-2ddafab2116d,9c66cbd4-c6b0-4fac-8041-126f6873bc39,5e72f032-d3f8-4e5c-b005-320b8423af43,4509c93a-0a29-4f04-adea-4bcfadbb2898,014de147-b4fe-4220-bc50-4ad84920ba9f,f495139f-b9f2-49c3-9e8c-7341f049422a,8e73c91b-0b9b-452c-ad78-2eb21f99f08d,d15d35db-95e5-43ab-8a1a-4d2e48ec93bb,14a13c3e-5442-40fa-b216-3f6505c9bc0a,3394f4e7-6fd5-45e1-963a-4a81ee62b16f,2d74c371-349c-4700-8804-d18ba5a956f3,43d7b65f-08e4-494c-8636-cb26c459cfb9,bd58b84f-062d-4f15-bde5-3165c235b1b9,5347c721-db99-4659-8b42-cbff3105a05d,66f2a460-95bb-44a6-83d3-4090f54f1795,ea6915c2-736b-4e4f-9bb2-527983ac6eef,cf2724fc-880d-4d3f-ba69-ffb93ce9f219,eb4f444c-bac0-4dad-8d61-b0ff99fc3359,0956c99c-1111-4d78-95b5-4a9bfecbea24,a3a138c4-711b-4fac-b38f-aaa5fd26f895,208fc790-045f-4014-8534-a818ab185afe,b4fb3635-1c7c-482c-81ce-a23e04d8a0bf,83e6cc53-d3ee-4e42-9fc8-373c68d4accb,dbd8ff66-f2a7-4f5a-a0fd-8fc0f29f7b5a,9ed331fc-6e0e-4422-9f00-f50f65ef25b2,ad02aeef-a5d4-460b-b478-fafcc085c0d1,5ebab92e-7291-45f2-9808-0ad0d578e395,7a62cc72-b8d8-4081-aeb9-1ba3398997c8,7a3729bf-e935-45a4-b7e3-38b45ee2a273,5a228972-8776-4ea2-895e-c40c1903d670,e992b32e-35e1-4ca0-8e79-fa27b3f077a8,06d12d46-4b34-48d1-925c-9bc76acc54fc,dea323e5-0c6b-4322-b036-fabcf6ea1ea0,a332ad34-047b-4dba-aeb7-81b23bd829f0,f49157d8-db64-4af0-b919-53ca2aff01b5,2c6f518b-881c-4e06-9c10-9d75f7b15f6b,13274b4a-50e6-4839-aba5-c2e6b4bff963,011afde3-403a-460c-99c7-c451300bb8e1,593fec5c-f385-475c-a0de-ca0a98713f55,c4cfc30e-2dc1-4672-ba16-7199ee1b1014,087ca657-aea7-49e2-a7ce-b90eef2bdbe4,9290b284-f776-4b2e-9a3e-815f4217fb2a,f7a5e48e-8d8e-4d0a-b8ca-e9d571a68320,75ff4288-adb8-408a-8d7e-e885a6e63118,3a5ab5f7-3cbd-40d8-bcb2-70b618b9c008,9638f817-b1a0-4381-a046-fa0f843dc5fb,a54206c6-4f6e-4396-827b-5319c79749aa,fb2c6788-0638-4864-b9cc-1d438cf80ff5,8f52a188-0f58-4e84-89b5-919ee243ad84,6068730f-5d57-473b-b47b-ecf80605ab98,e1235dd4-9b64-4b4d-a761-42c14976a675,8d0384e4-e8a4-42d5-962d-3d35216112b1,20807b74-b873-4ac8-942e-f22b4487da24,6b529378-2d3e-4bff-893b-4aee9ec2c02c,4a513c36-b24b-4bc1-bdc2-29ff502d354f,10481e37-0ca9-4459-9a0b-5967c4e36e4f,84755957-28b9-407a-ac67-b1ecc856f17b,31a3f3f3-1adc-42f9-8ab6-cb7cc4cef869,23c053e3-bd95-4a63-a14d-8203053c5989,ac818088-5bc6-4337-b36e-6deb1ae57f59,ea7cb2ce-1dba-43c0-b580-b9ff3f9bdc12,e56fb001-ad35-46fc-bc23-d84c3d18304c,fbe4cc3c-d316-4703-b1bc-bfe39f2d23b5,04a20fbd-06c3-49c2-9465-312c2b8e2782,6c1367c7-33e4-44c1-bf97-923736c3fa25,e107b829-e674-42c7-94cc-55f53dd9577a,67a2e295-d624-4528-be36-900274f1c8a5,2dee894d-620c-42cc-81a2-d28e8dd10aa7,43560cdc-2074-46a1-bb6e-3bee49bf0baa,5d393a70-f6c8-46b9-abcb-1a0c785a9b3d,cca323a5-5f81-473b-9ae9-adf53048d293,9ba3a84b-8d6b-4e63-8c91-8c1ee246e167,2d5c6315-6a04-44b2-933f-657718dbbf06,082c408c-fc95-44a0-8ef1-95d4763e9b8f,81bcc0f3-c7d6-46b3-89af-dfe1afaa29a3,c165aee4-524e-467b-a9d6-7e4fcc82ec85,976bb117-4b73-4236-aea4-6926681f2c5a,e301f5ee-b6e3-46d6-a5e7-4ea7121132d7,3f19b8c1-4170-4417-97a1-bd3ab5711161,2dcb8f91-6067-41bc-b0fd-a46d05c85176,4685428b-c826-46af-ba00-b6c05bd0fbc9,4ef89b61-8694-4a8a-9279-32c7ddecbf78,0cb64ae8-9e98-4df8-9cc1-6f74ec4b7db5,4cc6cc42-4d8d-4dc0-89e7-ffcc7f2aba6b,9595f85f-2b67-4c8c-a773-3b0773b80743,ee1d53a3-4c29-4d55-a16f-566721402ad1,cfe70353-a2b6-4f46-a02c-18029d6136d4,39956da2-6e21-4215-841c-fa670efe01e4,05c725e1-4c5d-4248-bdf3-67c5a53f6a62,4e7b583d-4101-4b5b-aa36-2ce455cba2b7,d79e5d28-18ea-488e-8aa6-04dc05ebb23f,d453ae8d-9bfe-4ba8-a1df-f8855c96d80f,f81e16f0-fb6e-42d4-adef-d4fe6abe7dbf,e16fbec4-7e34-464a-9801-d784c194e250,cc34235a-d5e3-4229-99c8-4f1618557da3,85c8b31a-bbae-43a3-9feb-95ebb52869e5,963049f9-6cde-401b-9bdd-d049019770cd,80648b9b-5035-4bb4-962b-11484d9bad9a,164923ab-dfc7-477a-83dc-a057db6593c7,a22b63c5-3c5a-4d92-82d0-347edb853ce5,e26ff15a-68f9-4caa-9d12-5963e93a6f6f,f8f1b1f8-e006-4275-ac9c-12f28707b2be,6289502c-2799-4356-b528-f98c0debfbee,57c91948-a847-45ee-ad30-91f03c797fa7,a135e2d2-ea60-4bc3-ad7c-e8c816d57897,770321d2-c5fa-41c0-9b72-1a3dea107e5f,5b506e17-a800-4924-b3f4-f9fef11882fd,5a9d6bd4-7621-4964-bddd-d207cd6627a3,eaf5d48d-60b7-4a8f-9d73-987c95214d5f,9a5c4244-df65-4fd6-8349-8c640ff220a9,4a25d7df-f85c-432f-a6cd-826e063245e1,0f44229a-1163-428f-bfec-e749582b941a,39f5e064-0f81-468d-940c-11cb98014583,058c4243-12c0-48ad-8d7f-ba06a4f97230,c3f809e1-2623-4760-b08c-ed4edfabf8eb,365026c9-172b-426f-9eb1-869e69ac9f91,f2955002-db58-4a55-8f4a-38b16d071b60,fe8310df-ec93-4a92-b521-77261ca59f2b,37636dfd-2bd7-455e-8312-879369c0e20a,276ce766-20bc-4253-87cc-b252459496b8,3f516362-25c2-441e-b434-abb1562781ff,05feaf26-4ae6-4afa-8d28-69a996771bac,e50b8475-36f5-42cb-9e05-a3a39343f725,b1c19322-df28-4e77-b675-a2bb005c32a5,5e7f5c25-631d-4395-9975-9b8878140014,240812d0-676b-48ab-a329-1c561cfdd208,761ea664-44ee-4607-948f-e7d2fc671d04,b09a8323-16a7-4aab-90a2-e404b7181a1a,78affe1c-d206-42d0-acf3-74501b80d779,bb1c52f3-57ce-47f7-b065-b4f3f6826130,dfec130a-bc63-4b44-ad76-a6ecca449efb,f412012a-0056-4c61-b194-9aaea66237eb,22dfcbc0-9f81-46e0-950a-f74a5bb4c9d2,30899bab-ad12-4e11-af1a-bba6858d1dcf,6934c2eb-350b-4a77-94ff-f682143a73b1,a62dc83c-e7a0-4cad-98d7-f45131552d83,fa3e3715-3cf6-4ab9-9714-5db82178516b,bebd8313-49ed-40b4-8e83-8822972fbc48,ab7aefea-811b-422a-bb15-457db2ceaba5,776fd4cf-a04b-4e0e-ae8d-5e63d0cfc2a2,aa7a10aa-683c-4490-9431-9d9acaaeb40b,59e7ca10-7228-4fdb-84b0-af6a239b8c1c,19d9c961-1fc1-469e-9c69-63bbf3dcd60e,5d542969-8198-49a0-8d0b-7d9649240478,9b6b3ee8-b252-4940-a2f7-d1c27e1ef641,5dc8cc56-6bf1-4b0a-9660-70bad4c31b8e,ee94ea88-1ad9-4950-9e29-f5987726a7f2,971ed55e-8249-420b-9088-1ed970005b70,2d100ad8-60a2-4d39-8ce9-b167ded43bbd,05b6f96d-07bb-46f8-ba2b-eefd3e4b0e52,9a437c57-04ea-4f55-8f70-ec363cd20ebd,db71f885-c573-4294-8feb-5da62053f101,3eca2827-cdb0-40d4-a7e5-6b20da1da922,5060a27d-f541-410d-98d6-0cb2d3b81362,7fdefdc0-f4e2-45ca-9f37-78b1f175c1a1,3bebcdb6-5cb1-481a-8903-e6bbee56cbb0,49f226e3-62a5-4c66-af07-2b358892a954,4db23958-27e7-4081-bd72-8c005b834d45,7748dbb2-6131-484b-8773-92ba27a7c3e7,37546bde-ee3b-459e-903a-d1f564a8175a,f34830fd-70c1-43dd-b6fb-09e3ace6aa48,0889d5f2-6dae-4098-9315-aedc29ed58ed,a519f098-1010-4bb5-95cb-345886acad79,a908d466-c0ae-43b7-b2a0-2227e50cd179,2c6085b4-f243-4af9-91e1-9b6fce35a4a2,4ace171a-de34-49ac-82a4-e56f9c132466,8b74b7da-370f-4e3a-8458-d2caf43c37d7,b96b5f17-0c01-45f5-9aa9-eda9d5273d1b,f769e50f-f943-4430-ae30-861365cbaa25}'::uuid[]))
+  Rows Removed by Filter: 801
+  Buffers: shared hit=8
+Planning:
+  Buffers: shared hit=1 read=2 written=2
+Planning Time: 0.049 ms
+Execution Time: 0.080 ms
+
+partition horizon plan:
+Aggregate (actual time=0.278..0.278 rows=1 loops=1)
+  Buffers: shared hit=132
+  ->  Nested Loop (actual time=0.013..0.106 rows=32 loops=1)
+        Join Filter: (p.relnamespace = n.oid)
+        Buffers: shared hit=132
+        ->  Nested Loop (actual time=0.012..0.088 rows=32 loops=1)
+              Buffers: shared hit=100
+              ->  Hash Join (actual time=0.007..0.018 rows=32 loops=1)
+                    Hash Cond: (i.inhparent = p.oid)
+                    Buffers: shared hit=4
+                    ->  Seq Scan on pg_inherits i (actual time=0.002..0.006 rows=128 loops=1)
+                          Buffers: shared hit=1
+                    ->  Hash (actual time=0.003..0.003 rows=1 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                          Buffers: shared hit=3
+                          ->  Index Scan using pg_class_relname_nsp_index on pg_class p (actual time=0.002..0.002 rows=1 loops=1)
+                                Index Cond: (relname = 'anomaly_feature_log'::name)
+                                Buffers: shared hit=3
+              ->  Index Scan using pg_class_oid_index on pg_class c (actual time=0.002..0.002 rows=1 loops=32)
+                    Index Cond: (oid = i.inhrelid)
+                    Filter: (relname ~ '^anomaly_feature_log_p[0-9]{8}$'::text)
+                    Buffers: shared hit=96
+        ->  Seq Scan on pg_namespace n (actual time=0.000..0.000 rows=1 loops=32)
+              Filter: (nspname = 'core'::name)
+              Rows Removed by Filter: 4
+              Buffers: shared hit=32
+Planning:
+  Buffers: shared hit=68 read=3 written=3
+Planning Time: 0.276 ms
+Execution Time: 0.289 ms
+
+# Decision path: the only statement (inside the decision transaction)
+
+feature-log insert (1 row) plan:
+Aggregate (actual time=0.049..0.050 rows=1 loops=1)
+  Buffers: shared hit=1 read=4 dirtied=2
+  CTE ins
+    ->  Insert on anomaly_feature_log (actual time=0.048..0.048 rows=1 loops=1)
+          Buffers: shared hit=1 read=4 dirtied=2
+          ->  Result (actual time=0.001..0.001 rows=1 loops=1)
+  ->  CTE Scan on ins (actual time=0.048..0.049 rows=1 loops=1)
+        Buffers: shared hit=1 read=4 dirtied=2
+Planning Time: 0.015 ms
+Execution Time: 0.060 ms
+
+# Trainer read contract (core.anomaly_feature_log_v1), first and a middle keyset batch of 5,000
+
+trainer batch (first) plan:
+Limit (actual time=0.160..151.371 rows=5000 loops=1)
+  Buffers: shared hit=139924 read=1456 written=864
+  ->  Nested Loop Left Join (actual time=0.159..151.120 rows=5000 loops=1)
+        Buffers: shared hit=139924 read=1456 written=864
+        ->  Index Scan using anomaly_feature_log_p20261204_pkey on anomaly_feature_log_p20261204 l (actual time=0.022..1.394 rows=5000 loops=1)
+              Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (feature_set_version_id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone) AND (evaluated_at < '2026-12-05 00:00:00+00'::timestamp with time zone) AND (ROW(evaluated_at, decision_id) > ROW('2026-12-03 23:59:59+00'::timestamp with time zone, '00000000-0000-0000-0000-000000000000'::uuid)))
+              Buffers: shared hit=1 read=150 written=41
+        ->  Index Scan using decisions_pkey on decisions d (actual time=0.003..0.003 rows=1 loops=5000)
+              Index Cond: (id = l.decision_id)
+              Filter: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+              Buffers: shared hit=18769 read=1231 written=784
+        SubPlan 1
+          ->  Index Scan using training_exclusions_record_idx on training_exclusions e (actual time=0.002..0.002 rows=0 loops=5000)
+                Index Cond: ((tenant_id = l.tenant_id) AND (object_type = l.object_type) AND (object_id = l.object_id))
+                Filter: (reversed_at IS NULL)
+                Buffers: shared hit=15068 read=67 written=39
+        SubPlan 2
+          ->  Index Scan using training_exclusions_entity_period_idx on training_exclusions e_1 (actual time=0.025..0.025 rows=0 loops=4865)
+                Index Cond: ((tenant_id = l.tenant_id) AND (object_type = l.object_type))
+                Filter: ((reversed_at IS NULL) AND ((((d.request_body -> 'fields'::text) ->> entity_field) = entity_value) OR (((d.request_body -> 'fields'::text) ->> entity_field) = (entity_value || '/32'::text)) OR (((d.request_body -> 'fields'::text) ->> entity_field) = (entity_value || '/128'::text))) AND core.anomaly_period_covers(((d.request_body -> 'fields'::text) ->> time_field), period_start, period_end))
+                Rows Removed by Filter: 99
+                Buffers: shared hit=106086 read=8
+Planning:
+  Buffers: shared hit=84 read=11
+Planning Time: 0.352 ms
+Execution Time: 151.574 ms
+
+trainer batch (middle) plan:
+Limit (actual time=0.055..138.437 rows=5000 loops=1)
+  Buffers: shared hit=141038 read=345 written=1
+  ->  Nested Loop Left Join (actual time=0.054..138.221 rows=5000 loops=1)
+        Buffers: shared hit=141038 read=345 written=1
+        ->  Index Scan using anomaly_feature_log_p20261204_pkey on anomaly_feature_log_p20261204 l (actual time=0.014..1.047 rows=5000 loops=1)
+              Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (feature_set_version_id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone) AND (evaluated_at < '2026-12-05 00:00:00+00'::timestamp with time zone) AND (ROW(evaluated_at, decision_id) > ROW('2026-12-04 10:00:00+00'::timestamp with time zone, '00000000-0000-0000-0000-000000000000'::uuid)))
+              Buffers: shared hit=1 read=152 written=1
+        ->  Index Scan using decisions_pkey on decisions d (actual time=0.001..0.001 rows=1 loops=5000)
+              Index Cond: (id = l.decision_id)
+              Filter: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+              Buffers: shared hit=19812 read=188
+        SubPlan 1
+          ->  Index Scan using training_exclusions_record_idx on training_exclusions e (actual time=0.002..0.002 rows=0 loops=5000)
+                Index Cond: ((tenant_id = l.tenant_id) AND (object_type = l.object_type) AND (object_id = l.object_id))
+                Filter: (reversed_at IS NULL)
+                Buffers: shared hit=15130 read=5
+        SubPlan 2
+          ->  Index Scan using training_exclusions_entity_period_idx on training_exclusions e_1 (actual time=0.025..0.025 rows=0 loops=4865)
+                Index Cond: ((tenant_id = l.tenant_id) AND (object_type = l.object_type))
+                Filter: ((reversed_at IS NULL) AND ((((d.request_body -> 'fields'::text) ->> entity_field) = entity_value) OR (((d.request_body -> 'fields'::text) ->> entity_field) = (entity_value || '/32'::text)) OR (((d.request_body -> 'fields'::text) ->> entity_field) = (entity_value || '/128'::text))) AND core.anomaly_period_covers(((d.request_body -> 'fields'::text) ->> time_field), period_start, period_end))
+                Rows Removed by Filter: 99
+                Buffers: shared hit=106095
+Planning:
+  Buffers: shared hit=11
+Planning Time: 0.244 ms
+Execution Time: 138.608 ms
+
+trainer versions view plan:
+Nested Loop (actual time=0.011..0.012 rows=1 loops=1)
+  Join Filter: (s.id = v.feature_set_id)
+  Buffers: shared hit=6
+  ->  Index Scan using anomaly_feature_set_versions_version_key on anomaly_feature_set_versions v (actual time=0.006..0.007 rows=1 loops=1)
+        Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+        Filter: (id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid)
+        Buffers: shared hit=3
+  ->  Index Scan using anomaly_feature_sets_pkey on anomaly_feature_sets s (actual time=0.004..0.004 rows=1 loops=1)
+        Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+        Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.098 ms
+Execution Time: 0.024 ms
+
+# Registry API (human and trainer); keyset pages of 51
+
+list models plan:
+Limit (actual time=0.016..0.091 rows=51 loops=1)
+  Buffers: shared hit=13 read=5
+  ->  Index Scan using anomaly_models_version_idx on anomaly_models m (actual time=0.015..0.088 rows=51 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (feature_set_version_id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid) AND (ROW(submitted_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+        Buffers: shared hit=13 read=5
+Planning Time: 0.058 ms
+Execution Time: 0.111 ms
+
+list alias events plan:
+Limit (actual time=0.036..0.065 rows=51 loops=1)
+  Buffers: shared hit=2 read=2
+  ->  Index Scan Backward using anomaly_alias_events_revision_key on anomaly_alias_events (actual time=0.036..0.062 rows=51 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (alias_id = '85a07a0c-5bb6-42a6-b00f-73392472058d'::uuid) AND (revision < '4611686018427387904'::bigint))
+        Buffers: shared hit=2 read=2
+Planning:
+  Buffers: shared hit=43
+Planning Time: 0.098 ms
+Execution Time: 0.071 ms
+
+list feature set events plan:
+Limit (actual time=0.031..0.062 rows=51 loops=1)
+  Buffers: shared hit=1 read=4
+  ->  Index Scan Backward using anomaly_feature_set_events_pkey on anomaly_feature_set_events (actual time=0.030..0.059 rows=51 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (feature_set_id = '5613144f-ff79-4d8b-917a-8fc571022615'::uuid) AND (revision < '4611686018427387904'::bigint))
+        Buffers: shared hit=1 read=4
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.075 ms
+Execution Time: 0.071 ms
+
+list open signals plan:
+Limit (actual time=0.378..0.381 rows=51 loops=1)
+  Buffers: shared hit=87 read=8
+  ->  Sort (actual time=0.378..0.379 rows=51 loops=1)
+        Sort Key: last_seen_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 38kB
+        Buffers: shared hit=87 read=8
+        ->  Bitmap Heap Scan on anomaly_signals s (actual time=0.054..0.306 rows=500 loops=1)
+              Recheck Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (resolved_at IS NULL))
+              Filter: (ROW(last_seen_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+              Heap Blocks: exact=87
+              Buffers: shared hit=87 read=8
+              ->  Bitmap Index Scan on anomaly_signals_open_key (actual time=0.045..0.045 rows=500 loops=1)
+                    Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                    Buffers: shared read=8
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.084 ms
+Execution Time: 0.395 ms
+
+list all signals plan:
+Limit (actual time=0.051..0.079 rows=51 loops=1)
+  Buffers: shared hit=1 read=2
+  ->  Index Scan using anomaly_signals_recent_idx on anomaly_signals s (actual time=0.050..0.074 rows=51 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (ROW(last_seen_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+        Buffers: shared hit=1 read=2
+Planning Time: 0.069 ms
+Execution Time: 0.096 ms
+
+model by submission plan:
+Index Scan using anomaly_models_submission_key on anomaly_models m (actual time=0.012..0.012 rows=0 loops=1)
+  Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (submission_id = 'bf683255-7720-42ed-949e-379a12d81190'::uuid))
+  Buffers: shared read=2
+Planning Time: 0.035 ms
+Execution Time: 0.017 ms
+
+accepted model of a training request (submit and complete fence) plan:
+Index Scan using anomaly_models_training_request_accepted_key on anomaly_models m (actual time=0.013..0.013 rows=0 loops=1)
+  Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (training_request_id = 'ff57026c-9a02-4190-9501-7419d7fc0241'::uuid))
+  Buffers: shared read=2
+Planning Time: 0.021 ms
+Execution Time: 0.018 ms
+
+load shadow models plan:
+Limit (actual time=0.014..0.015 rows=2 loops=1)
+  Buffers: shared hit=1 read=1
+  ->  Index Scan using anomaly_models_shadow_idx on anomaly_models m (actual time=0.014..0.015 rows=2 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (shadow_alias_id IS NOT NULL))
+        Buffers: shared hit=1 read=1
+Planning Time: 0.034 ms
+Execution Time: 0.023 ms
+
+# Phase 5: trainer protocol (claim and reclaim are writes; explained in a rolled-back transaction)
+
+training claim (per tenant) plan:
+Update on anomaly_training_requests r (actual time=0.287..0.288 rows=1 loops=1)
+  Buffers: shared hit=25
+  CTE next
+    ->  Limit (actual time=0.013..0.013 rows=1 loops=1)
+          Buffers: shared hit=4
+          ->  LockRows (actual time=0.012..0.013 rows=1 loops=1)
+                Buffers: shared hit=4
+                ->  Index Scan using anomaly_training_requests_tenant_pending_idx on anomaly_training_requests (actual time=0.008..0.008 rows=1 loops=1)
+                      Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                      Filter: (status = 'pending'::text)
+                      Buffers: shared hit=3
+  ->  Nested Loop (actual time=0.047..0.048 rows=1 loops=1)
+        Buffers: shared hit=8
+        ->  CTE Scan on next (actual time=0.038..0.039 rows=1 loops=1)
+              Buffers: shared hit=4
+        ->  Index Scan using anomaly_training_requests_pkey on anomaly_training_requests r (actual time=0.006..0.006 rows=1 loops=1)
+              Index Cond: ((tenant_id = next.tenant_id) AND (id = next.id))
+              Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=39
+Planning Time: 0.166 ms
+Trigger guard_anomaly_training_request: time=0.140 calls=1
+Execution Time: 0.309 ms
+
+training reclaim (global sweep) plan:
+Update on anomaly_training_requests r (actual time=0.002..0.002 rows=0 loops=1)
+  Buffers: shared hit=1
+  CTE expired
+    ->  Limit (actual time=0.001..0.001 rows=0 loops=1)
+          Buffers: shared hit=1
+          ->  LockRows (actual time=0.001..0.001 rows=0 loops=1)
+                Buffers: shared hit=1
+                ->  Index Scan using anomaly_training_requests_lease_idx on anomaly_training_requests (actual time=0.001..0.001 rows=0 loops=1)
+                      Index Cond: (claim_expires_at < statement_timestamp())
+                      Filter: (status = 'claimed'::text)
+                      Buffers: shared hit=1
+  ->  Nested Loop (actual time=0.002..0.002 rows=0 loops=1)
+        Buffers: shared hit=1
+        ->  CTE Scan on expired (actual time=0.002..0.002 rows=0 loops=1)
+              Buffers: shared hit=1
+        ->  Index Scan using anomaly_training_requests_pkey on anomaly_training_requests r (never executed)
+              Index Cond: ((tenant_id = expired.tenant_id) AND (id = expired.id))
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.087 ms
+Execution Time: 0.015 ms
+
+training reclaim (per tenant, before a claim) plan:
+Update on anomaly_training_requests r (actual time=0.002..0.002 rows=0 loops=1)
+  Buffers: shared hit=1
+  CTE expired
+    ->  Limit (actual time=0.002..0.002 rows=0 loops=1)
+          Buffers: shared hit=1
+          ->  LockRows (actual time=0.002..0.002 rows=0 loops=1)
+                Buffers: shared hit=1
+                ->  Index Scan using anomaly_training_requests_lease_idx on anomaly_training_requests (actual time=0.001..0.001 rows=0 loops=1)
+                      Index Cond: ((claim_expires_at < statement_timestamp()) AND (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid))
+                      Filter: (status = 'claimed'::text)
+                      Buffers: shared hit=1
+  ->  Nested Loop (actual time=0.002..0.002 rows=0 loops=1)
+        Buffers: shared hit=1
+        ->  CTE Scan on expired (actual time=0.002..0.002 rows=0 loops=1)
+              Buffers: shared hit=1
+        ->  Index Scan using anomaly_training_requests_pkey on anomaly_training_requests r (never executed)
+              Index Cond: ((tenant_id = expired.tenant_id) AND (id = expired.id))
+Planning:
+  Buffers: shared hit=6
+Planning Time: 0.095 ms
+Execution Time: 0.015 ms
+
+lock training request + database clock (heartbeat, submit, complete) plan:
+CTE Scan on locked (actual time=0.009..0.010 rows=1 loops=1)
+  Buffers: shared hit=5
+  CTE locked
+    ->  LockRows (actual time=0.008..0.008 rows=1 loops=1)
+          Buffers: shared hit=5
+          ->  Bitmap Heap Scan on anomaly_training_requests (actual time=0.004..0.004 rows=1 loops=1)
+                Recheck Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = '440172ae-5d92-4769-98da-1eeb6388e826'::uuid))
+                Heap Blocks: exact=1
+                Buffers: shared hit=4
+                ->  Bitmap Index Scan on anomaly_training_requests_pkey (actual time=0.002..0.002 rows=2 loops=1)
+                      Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = '440172ae-5d92-4769-98da-1eeb6388e826'::uuid))
+                      Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=61
+Planning Time: 0.081 ms
+Execution Time: 0.019 ms
+
+# Phase 5: training scheduler (River job; one page of aliases, then per alias)
+
+schedule aliases (page of 200) plan:
+Limit (actual time=0.009..0.172 rows=200 loops=1)
+  Buffers: shared hit=190 read=3
+  ->  Index Scan using anomaly_aliases_feature_set_key on anomaly_aliases a (actual time=0.009..0.164 rows=200 loops=1)
+        Index Cond: (ROW(tenant_id, feature_set_id) > ROW('00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
+        Buffers: shared hit=190 read=3
+Planning:
+  Buffers: shared hit=20 read=1
+Planning Time: 0.070 ms
+Execution Time: 0.182 ms
+
+latest request of a version plan:
+Limit (actual time=0.005..0.005 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Index Scan using anomaly_training_requests_pair_idx on anomaly_training_requests r (actual time=0.005..0.005 rows=1 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (feature_set_version_id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid))
+        Buffers: shared hit=4
+Planning Time: 0.027 ms
+Execution Time: 0.011 ms
+
+has shadowing candidate plan:
+Result (actual time=0.003..0.003 rows=1 loops=1)
+  Buffers: shared hit=2
+  InitPlan 1 (returns $0)
+    ->  Index Scan using anomaly_candidate_evaluations_shadowing_idx on anomaly_candidate_evaluations (actual time=0.003..0.003 rows=1 loops=1)
+          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+          Filter: (alias_id = '85a07a0c-5bb6-42a6-b00f-73392472058d'::uuid)
+          Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.027 ms
+Execution Time: 0.006 ms
+
+count logged rows (bounded by min_rows) plan:
+Aggregate (actual time=0.182..0.182 rows=1 loops=1)
+  Buffers: shared hit=33
+  ->  Limit (actual time=0.009..0.158 rows=1000 loops=1)
+        Buffers: shared hit=33
+        ->  Index Only Scan using anomaly_feature_log_p20261204_pkey on anomaly_feature_log_p20261204 anomaly_feature_log (actual time=0.009..0.121 rows=1000 loops=1)
+              Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (feature_set_version_id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone) AND (evaluated_at < '2026-12-05 00:00:00+00'::timestamp with time zone))
+              Heap Fetches: 1000
+              Buffers: shared hit=33
+Planning Time: 0.040 ms
+Execution Time: 0.187 ms
+
+get settings (tenant scope) plan:
+Bitmap Heap Scan on anomaly_training_settings (actual time=0.011..0.011 rows=1 loops=1)
+  Recheck Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (COALESCE(feature_set_id, '00000000-0000-0000-0000-000000000000'::uuid) = '00000000-0000-0000-0000-000000000000'::uuid))
+  Heap Blocks: exact=1
+  Buffers: shared hit=3
+  ->  Bitmap Index Scan on anomaly_training_settings_scope_key (actual time=0.007..0.007 rows=1 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (COALESCE(feature_set_id, '00000000-0000-0000-0000-000000000000'::uuid) = '00000000-0000-0000-0000-000000000000'::uuid))
+        Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=21
+Planning Time: 0.039 ms
+Execution Time: 0.015 ms
+
+get settings (feature-set scope) plan:
+Index Scan using anomaly_training_settings_scope_key on anomaly_training_settings (actual time=0.004..0.004 rows=1 loops=1)
+  Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (COALESCE(feature_set_id, '00000000-0000-0000-0000-000000000000'::uuid) = '5613144f-ff79-4d8b-917a-8fc571022615'::uuid))
+  Buffers: shared hit=3
+Planning Time: 0.014 ms
+Execution Time: 0.007 ms
+
+# Phase 5: shadow scoring (asynchronous batch writer, after the decision commits; one-row form)
+
+shadow insert (1 row) plan:
+Insert on anomaly_shadow_scores (actual time=0.018..0.018 rows=0 loops=1)
+  Conflict Resolution: NOTHING
+  Tuples Inserted: 1
+  Conflicting Tuples: 0
+  Buffers: shared hit=9
+  ->  Result (actual time=0.000..0.001 rows=1 loops=1)
+Planning Time: 0.004 ms
+Execution Time: 0.021 ms
+
+# Phase 5: candidate gate (River job)
+
+shadowing queue (cross-tenant) plan:
+Limit (actual time=0.002..0.023 rows=22 loops=1)
+  Buffers: shared hit=22
+  ->  Index Scan using anomaly_candidate_evaluations_shadowing_idx on anomaly_candidate_evaluations e (actual time=0.002..0.022 rows=22 loops=1)
+        Buffers: shared hit=22
+Planning:
+  Buffers: shared hit=30
+Planning Time: 0.040 ms
+Execution Time: 0.028 ms
+
+count shadow scores (bounded by min_samples) plan:
+Aggregate (actual time=1.485..1.486 rows=1 loops=1)
+  Buffers: shared hit=167
+  ->  Limit (actual time=0.017..1.354 rows=5000 loops=1)
+        Buffers: shared hit=167
+        ->  Append (actual time=0.017..1.124 rows=5000 loops=1)
+              Buffers: shared hit=167
+              ->  Index Only Scan using anomaly_shadow_scores_p20261204_pkey on anomaly_shadow_scores_p20261204 anomaly_shadow_scores_1 (actual time=0.017..0.941 rows=5000 loops=1)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 5000
+                    Buffers: shared hit=167
+              ->  Index Only Scan using anomaly_shadow_scores_p20261205_pkey on anomaly_shadow_scores_p20261205 anomaly_shadow_scores_2 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261206_pkey on anomaly_shadow_scores_p20261206 anomaly_shadow_scores_3 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261207_pkey on anomaly_shadow_scores_p20261207 anomaly_shadow_scores_4 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261208_pkey on anomaly_shadow_scores_p20261208 anomaly_shadow_scores_5 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261209_pkey on anomaly_shadow_scores_p20261209 anomaly_shadow_scores_6 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261210_pkey on anomaly_shadow_scores_p20261210 anomaly_shadow_scores_7 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261211_pkey on anomaly_shadow_scores_p20261211 anomaly_shadow_scores_8 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261212_pkey on anomaly_shadow_scores_p20261212 anomaly_shadow_scores_9 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261213_pkey on anomaly_shadow_scores_p20261213 anomaly_shadow_scores_10 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261214_pkey on anomaly_shadow_scores_p20261214 anomaly_shadow_scores_11 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261215_pkey on anomaly_shadow_scores_p20261215 anomaly_shadow_scores_12 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261216_pkey on anomaly_shadow_scores_p20261216 anomaly_shadow_scores_13 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261217_pkey on anomaly_shadow_scores_p20261217 anomaly_shadow_scores_14 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261218_pkey on anomaly_shadow_scores_p20261218 anomaly_shadow_scores_15 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261219_pkey on anomaly_shadow_scores_p20261219 anomaly_shadow_scores_16 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261220_pkey on anomaly_shadow_scores_p20261220 anomaly_shadow_scores_17 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261221_pkey on anomaly_shadow_scores_p20261221 anomaly_shadow_scores_18 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261222_pkey on anomaly_shadow_scores_p20261222 anomaly_shadow_scores_19 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261223_pkey on anomaly_shadow_scores_p20261223 anomaly_shadow_scores_20 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261224_pkey on anomaly_shadow_scores_p20261224 anomaly_shadow_scores_21 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261225_pkey on anomaly_shadow_scores_p20261225 anomaly_shadow_scores_22 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261226_pkey on anomaly_shadow_scores_p20261226 anomaly_shadow_scores_23 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261227_pkey on anomaly_shadow_scores_p20261227 anomaly_shadow_scores_24 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261228_pkey on anomaly_shadow_scores_p20261228 anomaly_shadow_scores_25 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261229_pkey on anomaly_shadow_scores_p20261229 anomaly_shadow_scores_26 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261230_pkey on anomaly_shadow_scores_p20261230 anomaly_shadow_scores_27 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20261231_pkey on anomaly_shadow_scores_p20261231 anomaly_shadow_scores_28 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20270101_pkey on anomaly_shadow_scores_p20270101 anomaly_shadow_scores_29 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20270102_pkey on anomaly_shadow_scores_p20270102 anomaly_shadow_scores_30 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+              ->  Index Only Scan using anomaly_shadow_scores_p20270103_pkey on anomaly_shadow_scores_p20270103 anomaly_shadow_scores_31 (never executed)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone))
+                    Heap Fetches: 0
+Planning:
+  Buffers: shared hit=156
+Planning Time: 0.348 ms
+Execution Time: 1.521 ms
+
+gate sample (newest 5,000 with exclusion status) plan:
+Nested Loop Left Join (actual time=8.923..190.107 rows=5000 loops=1)
+  Buffers: shared hit=161124 read=324
+  ->  Limit (actual time=8.836..10.102 rows=5000 loops=1)
+        Buffers: shared hit=222
+        ->  Index Scan Backward using anomaly_shadow_scores_p20261204_pkey on anomaly_shadow_scores_p20261204 anomaly_shadow_scores (actual time=0.011..1.068 rows=5000 loops=1)
+              Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (model_id = 'eed5ca7c-9b15-40d5-b8dc-d1523fd5bf46'::uuid) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone) AND (evaluated_at < '2026-12-05 00:00:00+00'::timestamp with time zone))
+              Buffers: shared hit=222
+  ->  Nested Loop Left Join (actual time=0.035..0.036 rows=1 loops=5000)
+        Buffers: shared hit=160902 read=324
+        ->  Index Scan using anomaly_feature_log_p20261204_pkey on anomaly_feature_log_p20261204 l (actual time=0.001..0.001 rows=1 loops=5000)
+              Index Cond: ((tenant_id = anomaly_shadow_scores.tenant_id) AND (feature_set_version_id = anomaly_shadow_scores.feature_set_version_id) AND (evaluated_at = anomaly_shadow_scores.evaluated_at) AND (evaluated_at >= '2026-12-04 00:00:00+00'::timestamp with time zone) AND (evaluated_at < '2026-12-05 00:00:00+00'::timestamp with time zone) AND (decision_id = anomaly_shadow_scores.decision_id))
+              Buffers: shared hit=19851 read=149
+        ->  Index Scan using decisions_pkey on decisions d (actual time=0.001..0.001 rows=1 loops=5000)
+              Index Cond: (id = l.decision_id)
+              Filter: (tenant_id = l.tenant_id)
+              Buffers: shared hit=19828 read=172
+        SubPlan 1
+          ->  Index Scan using training_exclusions_record_idx on training_exclusions e (actual time=0.002..0.002 rows=0 loops=5000)
+                Index Cond: ((tenant_id = l.tenant_id) AND (object_type = l.object_type) AND (object_id = l.object_id))
+                Filter: (reversed_at IS NULL)
+                Buffers: shared hit=15132 read=3
+        SubPlan 2
+          ->  Index Scan using training_exclusions_entity_period_idx on training_exclusions e_1 (actual time=0.032..0.032 rows=0 loops=4865)
+                Index Cond: ((tenant_id = l.tenant_id) AND (object_type = l.object_type))
+                Filter: ((reversed_at IS NULL) AND ((((d.request_body -> 'fields'::text) ->> entity_field) = entity_value) OR (((d.request_body -> 'fields'::text) ->> entity_field) = (entity_value || '/32'::text)) OR (((d.request_body -> 'fields'::text) ->> entity_field) = (entity_value || '/128'::text))) AND core.anomaly_period_covers(((d.request_body -> 'fields'::text) ->> time_field), period_start, period_end))
+                Rows Removed by Filter: 99
+                Buffers: shared hit=106091
+Planning:
+  Buffers: shared hit=53
+Planning Time: 0.317 ms
+Execution Time: 191.126 ms
+# live rules: fixture has one scenario; shape only (existing scenario/rule indexes serve it at scale)
+
+live rules mentioning the alias plan:
+Limit (actual time=0.017..0.017 rows=1 loops=1)
+  Buffers: shared read=2
+  ->  Sort (actual time=0.016..0.017 rows=1 loops=1)
+        Sort Key: r.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared read=2
+        ->  Nested Loop (actual time=0.013..0.013 rows=1 loops=1)
+              Join Filter: (r.iteration_id = s.live_iteration_id)
+              Buffers: shared read=2
+              ->  Seq Scan on scenarios s (actual time=0.005..0.005 rows=1 loops=1)
+                    Filter: ((live_iteration_id IS NOT NULL) AND (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (trigger_object_type = 'transactions'::text))
+                    Buffers: shared read=1
+              ->  Seq Scan on rules r (actual time=0.006..0.007 rows=1 loops=1)
+                    Filter: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (strpos((formula)::text, '"payments_anomaly"'::text) > 0))
+                    Buffers: shared read=1
+Planning:
+  Buffers: shared hit=69 read=5
+Planning Time: 0.165 ms
+Execution Time: 0.025 ms
+
+# Phase 5: approval and candidate reads (API)
+
+open approvals (reviewer inbox) plan:
+Limit (actual time=0.047..0.048 rows=1 loops=1)
+  Buffers: shared hit=13 read=2
+  ->  Sort (actual time=0.047..0.047 rows=1 loops=1)
+        Sort Key: a.requested_at, a.id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=13 read=2
+        ->  Nested Loop (actual time=0.042..0.045 rows=1 loops=1)
+              Join Filter: ((al.id = a.alias_id) AND (fs.id = v.feature_set_id))
+              Buffers: shared hit=13 read=2
+              ->  Nested Loop (actual time=0.011..0.012 rows=1 loops=1)
+                    Buffers: shared hit=7
+                    ->  Index Scan using anomaly_aliases_pkey on anomaly_aliases al (actual time=0.006..0.008 rows=1 loops=1)
+                          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                          Buffers: shared hit=4
+                    ->  Index Scan using anomaly_feature_sets_pkey on anomaly_feature_sets fs (actual time=0.004..0.004 rows=1 loops=1)
+                          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                          Buffers: shared hit=3
+              ->  Nested Loop (actual time=0.028..0.028 rows=1 loops=1)
+                    Buffers: shared hit=6 read=2
+                    ->  Nested Loop (actual time=0.009..0.009 rows=1 loops=1)
+                          Buffers: shared hit=5
+                          ->  Bitmap Heap Scan on anomaly_promotion_approvals a (actual time=0.004..0.004 rows=1 loops=1)
+                                Recheck Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (status = 'requested'::text))
+                                Heap Blocks: exact=1
+                                Buffers: shared hit=2
+                                ->  Bitmap Index Scan on anomaly_promotion_approvals_open_key (actual time=0.002..0.002 rows=1 loops=1)
+                                      Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                                      Buffers: shared hit=1
+                          ->  Index Scan using anomaly_models_pkey on anomaly_models m (actual time=0.004..0.004 rows=1 loops=1)
+                                Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = a.model_id))
+                                Buffers: shared hit=3
+                    ->  Memoize (actual time=0.018..0.018 rows=1 loops=1)
+                          Cache Key: m.feature_set_version_id
+                          Cache Mode: logical
+                          Hits: 0  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                          Buffers: shared hit=1 read=2
+                          ->  Index Scan using anomaly_feature_set_versions_pkey on anomaly_feature_set_versions v (actual time=0.017..0.017 rows=1 loops=1)
+                                Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = m.feature_set_version_id))
+                                Buffers: shared hit=1 read=2
+Planning:
+  Buffers: shared hit=70
+Planning Time: 0.439 ms
+Execution Time: 0.067 ms
+
+count open approvals (runtime-metrics gauge, all tenants, at most once a minute) plan:
+Aggregate (actual time=0.016..0.016 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Bitmap Heap Scan on anomaly_promotion_approvals (actual time=0.004..0.012 rows=101 loops=1)
+        Recheck Cond: (status = 'requested'::text)
+        Heap Blocks: exact=3
+        Buffers: shared hit=4
+        ->  Bitmap Index Scan on anomaly_promotion_approvals_open_key (actual time=0.002..0.002 rows=101 loops=1)
+              Buffers: shared hit=1
+Planning Time: 0.013 ms
+Execution Time: 0.021 ms
+
+alias candidates (page of 51) plan:
+Limit (actual time=0.006..0.033 rows=51 loops=1)
+  Buffers: shared hit=9
+  ->  Index Scan using anomaly_candidate_evaluations_alias_idx on anomaly_candidate_evaluations e (actual time=0.005..0.031 rows=51 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (alias_id = '85a07a0c-5bb6-42a6-b00f-73392472058d'::uuid) AND (ROW(shadow_started_at, model_id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+        Buffers: shared hit=9
+Planning Time: 0.031 ms
+Execution Time: 0.040 ms
+
+alias approvals (page of 51) plan:
+Limit (actual time=0.031..0.112 rows=51 loops=1)
+  Buffers: shared hit=49
+  ->  Nested Loop (actual time=0.031..0.109 rows=51 loops=1)
+        Join Filter: (v.id = m.feature_set_version_id)
+        Buffers: shared hit=49
+        ->  Nested Loop (actual time=0.017..0.053 rows=51 loops=1)
+              Buffers: shared hit=39
+              ->  Index Scan using anomaly_promotion_approvals_alias_idx on anomaly_promotion_approvals a (actual time=0.009..0.018 rows=51 loops=1)
+                    Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (alias_id = '85a07a0c-5bb6-42a6-b00f-73392472058d'::uuid) AND (ROW(requested_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+                    Buffers: shared hit=6
+              ->  Memoize (actual time=0.000..0.000 rows=1 loops=51)
+                    Cache Key: a.model_id
+                    Cache Mode: logical
+                    Hits: 40  Misses: 11  Evictions: 0  Overflows: 0  Memory Usage: 2kB
+                    Buffers: shared hit=33
+                    ->  Index Scan using anomaly_models_pkey on anomaly_models m (actual time=0.002..0.002 rows=1 loops=11)
+                          Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = a.model_id))
+                          Buffers: shared hit=33
+        ->  Materialize (actual time=0.000..0.000 rows=1 loops=51)
+              Buffers: shared hit=10
+              ->  Nested Loop (actual time=0.011..0.012 rows=1 loops=1)
+                    Join Filter: (fs.id = v.feature_set_id)
+                    Buffers: shared hit=10
+                    ->  Nested Loop (actual time=0.008..0.010 rows=1 loops=1)
+                          Buffers: shared hit=7
+                          ->  Index Scan using anomaly_feature_set_versions_pkey on anomaly_feature_set_versions v (actual time=0.002..0.002 rows=1 loops=1)
+                                Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                                Buffers: shared hit=3
+                          ->  Index Scan using anomaly_aliases_name_key on anomaly_aliases al (actual time=0.006..0.007 rows=1 loops=1)
+                                Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                                Filter: (id = '85a07a0c-5bb6-42a6-b00f-73392472058d'::uuid)
+                                Buffers: shared hit=4
+                    ->  Index Scan using anomaly_feature_sets_pkey on anomaly_feature_sets fs (actual time=0.002..0.002 rows=1 loops=1)
+                          Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                          Buffers: shared hit=3
+Planning Time: 0.325 ms
+Execution Time: 0.131 ms
+
+version backfills (page of 51) plan:
+Limit (actual time=0.050..0.054 rows=50 loops=1)
+  Buffers: shared hit=4
+  ->  Sort (actual time=0.050..0.052 rows=50 loops=1)
+        Sort Key: requested_at DESC, id DESC
+        Sort Method: quicksort  Memory: 50kB
+        Buffers: shared hit=4
+        ->  Bitmap Heap Scan on anomaly_feature_backfills b (actual time=0.017..0.039 rows=50 loops=1)
+              Recheck Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+              Filter: ((feature_set_version_id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid) AND (ROW(requested_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+              Heap Blocks: exact=2
+              Buffers: shared hit=4
+              ->  Bitmap Index Scan on anomaly_feature_backfills_pkey (actual time=0.009..0.009 rows=50 loops=1)
+                    Index Cond: (tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid)
+                    Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=48
+Planning Time: 0.054 ms
+Execution Time: 0.067 ms
+
+version training requests (page of 51) plan:
+Limit (actual time=0.009..0.083 rows=51 loops=1)
+  Buffers: shared hit=101
+  ->  Nested Loop Left Join (actual time=0.009..0.081 rows=51 loops=1)
+        Buffers: shared hit=101
+        ->  Index Scan using anomaly_training_requests_pair_idx on anomaly_training_requests r (actual time=0.005..0.020 rows=51 loops=1)
+              Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (feature_set_version_id = '8ca515dd-6ef1-4901-b93e-e48e6bef5d72'::uuid) AND (ROW(requested_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+              Buffers: shared hit=11
+        ->  Index Scan using anomaly_models_pkey on anomaly_models m (actual time=0.000..0.000 rows=1 loops=51)
+              Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (id = r.result_model_id))
+              Buffers: shared hit=90
+Planning Time: 0.078 ms
+Execution Time: 0.096 ms
+
+# Phase 5: approximate backfill (River job)
+
+next backfill (cross-tenant) plan:
+Limit (actual time=0.008..0.008 rows=1 loops=1)
+  Buffers: shared hit=2
+  ->  Index Scan using anomaly_feature_backfills_queue_idx on anomaly_feature_backfills b (actual time=0.008..0.008 rows=1 loops=1)
+        Buffers: shared hit=2
+Planning Time: 0.027 ms
+Execution Time: 0.013 ms
+
+backfill decisions batch (500) plan:
+Limit (actual time=0.020..0.192 rows=500 loops=1)
+  Buffers: shared hit=24 read=10
+  ->  Index Scan Backward using decisions_tenant_created_idx on decisions d (actual time=0.020..0.173 rows=500 loops=1)
+        Index Cond: ((tenant_id = '3bef5ca5-f195-409f-b71f-015344a73eba'::uuid) AND (ROW(created_at, id) > ROW('2026-12-03 23:59:59+00'::timestamp with time zone, '00000000-0000-0000-0000-000000000000'::uuid)) AND (created_at < '2026-12-05 00:00:00+00'::timestamp with time zone))
+        Buffers: shared hit=24 read=10
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.046 ms
+Execution Time: 0.208 ms

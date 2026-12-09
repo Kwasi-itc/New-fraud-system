@@ -1,0 +1,9 @@
+{
+  "schedule_interval_minutes": 60,
+  "max_concurrent_tenants": 10,
+  "tenant_page_size": 100,
+  "poll_seconds": 5,
+  "retry_seconds": 60,
+  "tenant_timeout_seconds": 3600,
+  "shutdown_grace_seconds": 30
+}

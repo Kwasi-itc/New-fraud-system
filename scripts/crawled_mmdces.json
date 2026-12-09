@@ -1,0 +1,151 @@
+{
+  "schema_version": 2,
+  "acquisition": "live_html_observation",
+  "observed_at": "2026-11-20T16:59:52.028994+00:00",
+  "source_url": "https://www.ghanadistricts.com/home/AllDistricts",
+  "artifact_sha256": "674314b4b3139e35187559e9d0b97ed0902a95140bcc208f9c3bc433fc321b7b",
+  "artifact_path": ".local/mmdce-source/674314b4b3139e35187559e9d0b97ed0902a95140bcc208f9c3bc433fc321b7b.html",
+  "complete_national_roster": false,
+  "pages_fetched": 1,
+  "source_rows": 20,
+  "records": [
+    {
+      "name": "Kodwjo Banahen Bediako",
+      "region": "Ashanti",
+      "district": "Sekyere Central District",
+      "role": "District Chief Executive, Sekyere Central District",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/27"
+    },
+    {
+      "name": "Prosper Kwaku Addo",
+      "region": "Oti",
+      "district": "Krachi West Municipal",
+      "role": "Municipal Chief Executive, Krachi West Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/188"
+    },
+    {
+      "name": "FREEMAN TSEKPO",
+      "region": "Greater Accra",
+      "district": "Ashaiman Municipal",
+      "role": "Municipal Chief Executive, Ashaiman Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/108"
+    },
+    {
+      "name": "John M. Naabwomya",
+      "region": "Upper East",
+      "district": "Talensi District",
+      "role": "District Chief Executive, Talensi District",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/158"
+    },
+    {
+      "name": "ANTIWI JOSEPH",
+      "region": "Oti",
+      "district": "Nkwanta South Municipal",
+      "role": "Municipal Chief Executive, Nkwanta South Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/190"
+    },
+    {
+      "name": "Eric Stanley Acquah",
+      "region": "Central",
+      "district": "Mfantseman Municipal",
+      "role": "Municipal Chief Executive, Mfantseman Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/73"
+    },
+    {
+      "name": "OPOKU PLUS SAMPSON",
+      "region": "Ahafo",
+      "district": "Tano North Municipal",
+      "role": "Municipal Chief Executive, Tano North Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/53"
+    },
+    {
+      "name": "Dominic Adomah Ameyaw",
+      "region": "Bono",
+      "district": "Dormaa Central Municipal",
+      "role": "Municipal Chief Executive, Dormaa Central Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/38"
+    },
+    {
+      "name": "REV. ATTA MENSAH",
+      "region": "Central",
+      "district": "Effutu Municipal",
+      "role": "Municipal Chief Executive, Effutu Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/68"
+    },
+    {
+      "name": "GODFRED KOKU KOFIE",
+      "region": "Oti",
+      "district": "Guan District",
+      "role": "District Chief Executive, Guan District",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/261"
+    },
+    {
+      "name": "Wisdom Bondieu Seade",
+      "region": "Volta",
+      "district": "Keta Municipal",
+      "role": "Municipal Chief Executive, Keta Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/182"
+    },
+    {
+      "name": "Kalala Nyamekye Eghan",
+      "region": "Central",
+      "district": "Awutu Senya West District",
+      "role": "District Chief Executive, Awutu Senya West District",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/66"
+    },
+    {
+      "name": "Addison Dodzi Mornyuie",
+      "region": "Volta",
+      "district": "Central Tongu District",
+      "role": "District Chief Executive, Central Tongu District",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/176"
+    },
+    {
+      "name": "Akwetey Agbo",
+      "region": "Greater Accra",
+      "district": "Ga North Municipal",
+      "role": "Municipal Chief Executive, Ga North Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/246"
+    },
+    {
+      "name": "Jerryne Asante",
+      "region": "Ashanti",
+      "district": "Ejisu Municipal",
+      "role": "Municipal Chief Executive, Ejisu Municipal",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/18"
+    },
+    {
+      "name": "Seidu Braimah",
+      "region": "Northern",
+      "district": "Tolon District",
+      "role": "District Chief Executive, Tolon District",
+      "source_reference": "https://www.ghanadistricts.com/home/AllDLeaders/141"
+    }
+  ],
+  "rejected_rows": [
+    {
+      "row_id": "grid_DXDataRow1",
+      "name": "Adansi North DCE",
+      "district": "Adansi North District",
+      "reason": "office_placeholder_not_person"
+    },
+    {
+      "row_id": "grid_DXDataRow4",
+      "name": "North Dayi DCE",
+      "district": "North Dayi District",
+      "reason": "office_placeholder_not_person"
+    },
+    {
+      "row_id": "grid_DXDataRow12",
+      "name": "Builsa South DCE",
+      "district": "Builsa South District",
+      "reason": "office_placeholder_not_person"
+    },
+    {
+      "row_id": "grid_DXDataRow19",
+      "name": "Kwabre East MCD",
+      "district": "Kwabre East Municipal",
+      "reason": "office_placeholder_not_person"
+    }
+  ]
+}

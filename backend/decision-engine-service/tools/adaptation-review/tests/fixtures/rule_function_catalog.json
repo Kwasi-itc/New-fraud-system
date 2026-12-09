@@ -1,0 +1,1775 @@
+[
+ {
+  "name": "constant",
+  "category": "literals",
+  "description": "Returns the provided constant value.",
+  "return_type": "",
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"constant\":42,\"function\":\"constant\"}"
+ },
+ {
+  "name": "field_ref",
+  "category": "record fields",
+  "description": "Reads one field from the current record payload.",
+  "return_type": "unknown",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "field",
+    "kind": "string",
+    "required": true,
+    "description": "Field name on the current record."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}}"
+ },
+ {
+  "name": "and",
+  "category": "boolean",
+  "description": "Returns true only if every child is true. Under v3 semantics: false if any child is false, otherwise null if any child is null.",
+  "return_type": "bool",
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"a\"},{\"constant\":\"a\"}],\"function\":\"eq\"},{\"constant\":true}],\"function\":\"and\"}"
+ },
+ {
+  "name": "or",
+  "category": "boolean",
+  "description": "Returns true if any child is true. Under v3 semantics: true if any child is true, otherwise null if any child is null.",
+  "return_type": "bool",
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":false},{\"constant\":true}],\"function\":\"or\"}"
+ },
+ {
+  "name": "not",
+  "category": "boolean",
+  "description": "Negates one boolean child. Under v3 semantics not(null) is null.",
+  "return_type": "bool",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":false}],\"function\":\"not\"}"
+ },
+ {
+  "name": "eq",
+  "category": "comparison",
+  "description": "Checks whether two operands are equal. Under v3 semantics the result is null when either operand is null (the rule is skipped); use is_null, IsEmpty or coalesce to test for or default missing data. Under v1/v2 a null operand gives false (eq: true when both are null).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":100}],\"function\":\"eq\"}"
+ },
+ {
+  "name": "neq",
+  "category": "comparison",
+  "description": "Checks whether two operands are not equal. Under v3 semantics the result is null when either operand is null (the rule is skipped); use is_null, IsEmpty or coalesce to test for or default missing data. Under v1/v2 a null operand gives false (eq: true when both are null).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":100}],\"function\":\"neq\"}"
+ },
+ {
+  "name": "gt",
+  "category": "comparison",
+  "description": "Checks whether the left operand is greater than the right operand. Under v3 semantics the result is null when either operand is null (the rule is skipped); use is_null, IsEmpty or coalesce to test for or default missing data. Under v1/v2 a null operand gives false (eq: true when both are null).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":100}],\"function\":\"gt\"}"
+ },
+ {
+  "name": "gte",
+  "category": "comparison",
+  "description": "Checks whether the left operand is greater than or equal to the right operand. Under v3 semantics the result is null when either operand is null (the rule is skipped); use is_null, IsEmpty or coalesce to test for or default missing data. Under v1/v2 a null operand gives false (eq: true when both are null).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":100}],\"function\":\"gte\"}"
+ },
+ {
+  "name": "lt",
+  "category": "comparison",
+  "description": "Checks whether the left operand is less than the right operand. Under v3 semantics the result is null when either operand is null (the rule is skipped); use is_null, IsEmpty or coalesce to test for or default missing data. Under v1/v2 a null operand gives false (eq: true when both are null).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":100}],\"function\":\"lt\"}"
+ },
+ {
+  "name": "lte",
+  "category": "comparison",
+  "description": "Checks whether the left operand is less than or equal to the right operand. Under v3 semantics the result is null when either operand is null (the rule is skipped); use is_null, IsEmpty or coalesce to test for or default missing data. Under v1/v2 a null operand gives false (eq: true when both are null).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":100}],\"function\":\"lte\"}"
+ },
+ {
+  "name": "contains",
+  "category": "string and list",
+  "description": "Checks whether a string contains a substring or a list contains a value. Under v3 semantics a null operand gives null.",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"hello world\"},{\"constant\":\"world\"}],\"function\":\"contains\"}"
+ },
+ {
+  "name": "StringNotContain",
+  "category": "marble compatibility",
+  "description": "Returns true when the left string does not contain the right substring. Under v3 semantics a null operand gives null.",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"hello world\"},{\"constant\":\"fraud\"}],\"function\":\"StringNotContain\"}"
+ },
+ {
+  "name": "ContainsAnyOf",
+  "category": "marble compatibility",
+  "description": "Returns true when the left string contains at least one string from the right list. Under v3 semantics a null operand gives null.",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"sanction hit\"},{\"children\":[{\"constant\":\"pep\"},{\"constant\":\"hit\"}],\"function\":\"List\"}],\"function\":\"ContainsAnyOf\"}"
+ },
+ {
+  "name": "ContainsNoneOf",
+  "category": "marble compatibility",
+  "description": "Returns true when the left string contains none of the strings from the right list. Under v3 semantics a null operand gives null.",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"approved\"},{\"children\":[{\"constant\":\"review\"},{\"constant\":\"decline\"}],\"function\":\"List\"}],\"function\":\"ContainsNoneOf\"}"
+ },
+ {
+  "name": "in",
+  "category": "string and list",
+  "description": "Checks whether the left value exists inside the right list. Under v3 semantics a null operand gives null (and, as SQL IN, a list holding null gives null when nothing matches).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"review\"},{\"constant\":[\"approve\",\"review\",\"decline\"]}],\"function\":\"in\"}"
+ },
+ {
+  "name": "IsNotInList",
+  "category": "marble compatibility",
+  "description": "Returns true when the left value does not exist inside the right list. Under v3 semantics a null operand gives null (and, as SQL IN, a list holding null gives null when nothing matches).",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"review\"},{\"children\":[{\"constant\":\"approve\"},{\"constant\":\"decline\"}],\"function\":\"List\"}],\"function\":\"IsNotInList\"}"
+ },
+ {
+  "name": "starts_with",
+  "category": "string and list",
+  "description": "Checks whether a string starts with a prefix. Under v3 semantics a null operand gives null.",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"txn_1001\"},{\"constant\":\"txn_\"}],\"function\":\"starts_with\"}"
+ },
+ {
+  "name": "ends_with",
+  "category": "string and list",
+  "description": "Checks whether a string ends with a suffix. Under v3 semantics a null operand gives null.",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"user@example.com\"},{\"constant\":\".com\"}],\"function\":\"ends_with\"}"
+ },
+ {
+  "name": "lower",
+  "category": "transforms",
+  "description": "Lowercases one string child.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"ABC\"}],\"function\":\"lower\"}"
+ },
+ {
+  "name": "upper",
+  "category": "transforms",
+  "description": "Uppercases one string child.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"abc\"}],\"function\":\"upper\"}"
+ },
+ {
+  "name": "is_null",
+  "category": "null handling",
+  "description": "Returns true if the child resolves to null. Never null itself: the explicit test for missing data under every semantics version.",
+  "return_type": "bool",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"email\"}}}],\"function\":\"is_null\"}"
+ },
+ {
+  "name": "IsEmpty",
+  "category": "marble compatibility",
+  "description": "Returns true when the child resolves to null or an empty string.",
+  "return_type": "bool",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"middle_name\"}],\"function\":\"Payload\"}],\"function\":\"IsEmpty\"}"
+ },
+ {
+  "name": "IsNotEmpty",
+  "category": "marble compatibility",
+  "description": "Returns true when the child resolves to a non-empty value.",
+  "return_type": "bool",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"email\"}],\"function\":\"Payload\"}],\"function\":\"IsNotEmpty\"}"
+ },
+ {
+  "name": "coalesce",
+  "category": "null handling",
+  "description": "Returns the first non-null child. Under v3 semantics coalesce(comparison, false) treats a comparison on missing data as false.",
+  "return_type": "unknown",
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"nickname\"}}},{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"full_name\"}}}],\"function\":\"coalesce\"}"
+ },
+ {
+  "name": "add",
+  "category": "arithmetic",
+  "description": "Adds two numeric operands.",
+  "return_type": "number",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":10}],\"function\":\"add\"}"
+ },
+ {
+  "name": "subtract",
+  "category": "arithmetic",
+  "description": "Subtracts the right numeric operand from the left operand.",
+  "return_type": "number",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":10}],\"function\":\"subtract\"}"
+ },
+ {
+  "name": "multiply",
+  "category": "arithmetic",
+  "description": "Multiplies two numeric operands.",
+  "return_type": "number",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":10}],\"function\":\"multiply\"}"
+ },
+ {
+  "name": "divide",
+  "category": "arithmetic",
+  "description": "Divides the left numeric operand by the right operand.",
+  "return_type": "number",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},{\"constant\":10}],\"function\":\"divide\"}"
+ },
+ {
+  "name": "in_custom_list",
+  "category": "platform helpers",
+  "description": "Checks whether a value exists in a tenant custom list.",
+  "return_type": "bool",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "list",
+    "kind": "string",
+    "required": true,
+    "description": "Custom list name."
+   },
+   {
+    "name": "value",
+    "kind": "string",
+    "required": true,
+    "description": "Value to check."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "example": "{\"function\":\"in_custom_list\",\"named_children\":{\"list\":{\"constant\":\"blocked_emails\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"email\"}}}}}"
+ },
+ {
+  "name": "record_has_tag",
+  "category": "platform helpers",
+  "description": "Checks whether the current record has a tenant tag.",
+  "return_type": "bool",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "tag",
+    "kind": "string",
+    "required": true,
+    "description": "Tag name to check."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "example": "{\"function\":\"record_has_tag\",\"named_children\":{\"tag\":{\"constant\":\"vip\"}}}"
+ },
+ {
+  "name": "record_risk_level",
+  "category": "platform helpers",
+  "description": "Returns the current record risk snapshot level if present.",
+  "return_type": "string",
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "example": "{\"function\":\"record_risk_level\"}"
+ },
+ {
+  "name": "has_ip_flag",
+  "category": "platform helpers",
+  "description": "Checks whether an IP address has a tenant-scoped flag.",
+  "return_type": "bool",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "IP address to inspect."
+   },
+   {
+    "name": "flag",
+    "kind": "string",
+    "required": true,
+    "description": "Flag name to check."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "example": "{\"function\":\"has_ip_flag\",\"named_children\":{\"flag\":{\"constant\":\"tor_exit_node\"},\"ip\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"ip_address\"}}}}}"
+ },
+ {
+  "name": "IPCountry",
+  "category": "IP geolocation",
+  "description": "Returns the localized country name for an IP address.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "geoip",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPCountry\"}"
+ },
+ {
+  "name": "IPCountryCode",
+  "category": "IP geolocation",
+  "description": "Returns the ISO 3166-1 alpha-2 country code for an IP address.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "geoip",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPCountryCode\"}"
+ },
+ {
+  "name": "IPRegion",
+  "category": "IP geolocation",
+  "description": "Returns the localized first administrative subdivision name for an IP address.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "geoip",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPRegion\"}"
+ },
+ {
+  "name": "IPRegionCode",
+  "category": "IP geolocation",
+  "description": "Returns the first administrative subdivision code for an IP address.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "geoip",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPRegionCode\"}"
+ },
+ {
+  "name": "IPContinentCode",
+  "category": "IP geolocation",
+  "description": "Returns the two-letter continent code for an IP address.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "geoip",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPContinentCode\"}"
+ },
+ {
+  "name": "IPGeoFound",
+  "category": "IP geolocation",
+  "description": "Returns whether the geolocation database contains a record for an IP address.",
+  "return_type": "bool",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "geoip",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPGeoFound\"}"
+ },
+ {
+  "name": "IPASN",
+  "category": "IP network owner",
+  "description": "Returns the autonomous system number announcing an IP address, or null when the network-owner database has no record. Requires GEOIP_ASN_MMDB_PATH.",
+  "return_type": "number",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "network_owner_lookup",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPASN\"}"
+ },
+ {
+  "name": "IPASOrg",
+  "category": "IP network owner",
+  "description": "Returns the organization name of the autonomous system announcing an IP address, or null when unknown. Requires GEOIP_ASN_MMDB_PATH.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "ip",
+    "kind": "ip_address",
+    "required": true,
+    "description": "An ip_address data-model field.",
+    "position": 1
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "requires_feature": "network_owner_lookup",
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}],\"function\":\"IPASOrg\"}"
+ },
+ {
+  "name": "risk_signal_score",
+  "category": "carried risk state",
+  "description": "Returns the sum of the weights of unexpired risk signals on a subject (0 when none). Signals are written by the set_risk_signal workflow action.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "subject_type",
+    "kind": "string",
+    "required": true,
+    "description": "Constant subject type such as ip, api_key or merchant (lowercase letters, digits, underscore).",
+    "value_kind": "constant",
+    "constraints": {
+     "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    }
+   },
+   {
+    "name": "value",
+    "kind": "string",
+    "required": true,
+    "description": "Subject value, for example an IP address field. Null skips the rule."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "example": "{\"function\":\"risk_signal_score\",\"named_children\":{\"subject_type\":{\"constant\":\"ip\"},\"value\":{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "has_risk_signal",
+  "category": "carried risk state",
+  "description": "Checks whether a subject carries at least one unexpired risk signal with the given name.",
+  "return_type": "bool",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "subject_type",
+    "kind": "string",
+    "required": true,
+    "description": "Constant subject type such as ip, api_key or merchant.",
+    "value_kind": "constant",
+    "constraints": {
+     "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    }
+   },
+   {
+    "name": "value",
+    "kind": "string",
+    "required": true,
+    "description": "Subject value. Null skips the rule."
+   },
+   {
+    "name": "signal",
+    "kind": "string",
+    "required": true,
+    "description": "Constant signal name.",
+    "value_kind": "constant",
+    "constraints": {
+     "pattern": "^[a-z0-9][a-z0-9_.:-]{0,99}$"
+    }
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": true,
+  "example": "{\"function\":\"has_risk_signal\",\"named_children\":{\"signal\":{\"constant\":\"reconnaissance\"},\"subject_type\":{\"constant\":\"ip\"},\"value\":{\"children\":[{\"constant\":\"ip_address\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "matches_pattern",
+  "category": "string and list",
+  "description": "Checks whether a string matches a regular expression (Go RE2 syntax, linear-time matching). The pattern must be a constant of at most 512 bytes and is compiled when the rule is validated. Use ^ and $ to anchor.",
+  "return_type": "bool",
+  "positional_arity": 2,
+  "supports_named_args": false,
+  "arguments": [
+   {
+    "name": "value",
+    "kind": "string",
+    "required": true,
+    "description": "String to test. Null skips the rule (v1/v2) or gives null (v3).",
+    "position": 1
+   },
+   {
+    "name": "pattern",
+    "kind": "string",
+    "required": true,
+    "description": "Constant Go RE2 pattern.",
+    "position": 2,
+    "value_kind": "constant",
+    "constraints": {
+     "max_bytes": 512,
+     "format": "regexp"
+    }
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"children\":[{\"constant\":\"user_agent\"}],\"function\":\"Payload\"},{\"constant\":\"(?i)^(curl|python-requests)/\"}],\"function\":\"matches_pattern\"}"
+ },
+ {
+  "name": "profile_stat",
+  "category": "statistical baselines",
+  "description": "Returns one statistic of the trigger entity's behavioural profile, computed off the decision path by ingestion. The entity (and partition) value comes from the trigger record field named by the profile definition. Returns null (the rule is skipped) when the profile has no row for the entity, is not ready, or has fewer samples than its minimum; when the entity profile is insufficient and a peer-group profile of the same name exists, the peer group of the trigger record's segment field is used. mean, variance, stddev, p01 to p99 and cap are winsorized at the profile cap and accurate to the histogram's 2% relative error; min and max are the lowest and highest histogram bins (same error), and max is not winsorized (max \u003e= cap); raw_* are exact and uncapped; hourly_* are percentiles over complete hours including hours with no activity. min, p01, p05, p10, p25, p75, p90 and max are null on profile rows ingestion has not recomputed since they were added.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "profile",
+    "kind": "string",
+    "required": true,
+    "description": "Constant profile name defined in ingestion.",
+    "value_kind": "constant",
+    "constraints": {
+     "max_bytes": 200
+    }
+   },
+   {
+    "name": "stat",
+    "kind": "string",
+    "required": true,
+    "description": "Constant statistic: mean, variance, stddev, min, p01, p05, p10, p25, p50, p75, p90, p95, p99, cap, max, raw_mean, raw_variance, raw_stddev, sample_count, row_count, hourly_count_p50, hourly_count_p95, hourly_count_p99, hourly_sum_p50, hourly_sum_p95 or hourly_sum_p99.",
+    "value_kind": "constant",
+    "allowed_values": [
+     "cap",
+     "hourly_count_p50",
+     "hourly_count_p95",
+     "hourly_count_p99",
+     "hourly_sum_p50",
+     "hourly_sum_p95",
+     "hourly_sum_p99",
+     "max",
+     "mean",
+     "min",
+     "p01",
+     "p05",
+     "p10",
+     "p25",
+     "p50",
+     "p75",
+     "p90",
+     "p95",
+     "p99",
+     "raw_mean",
+     "raw_stddev",
+     "raw_variance",
+     "row_count",
+     "sample_count",
+     "stddev",
+     "variance"
+    ]
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "requires_feature": "statistical_functions",
+  "example": "{\"function\":\"profile_stat\",\"named_children\":{\"profile\":{\"constant\":\"merchant_amount\"},\"stat\":{\"constant\":\"p99\"}}}"
+ },
+ {
+  "name": "z_score",
+  "category": "statistical baselines",
+  "description": "Returns (value - mean) / stddev against the trigger entity's profile, using the winsorized mean and standard deviation. Null when the profile is unusable (see profile_stat) or its standard deviation is zero or unknown.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "value",
+    "kind": "number",
+    "required": true,
+    "description": "Numeric value, usually a payload field such as the amount. Null skips the rule."
+   },
+   {
+    "name": "profile",
+    "kind": "string",
+    "required": true,
+    "description": "Constant profile name.",
+    "value_kind": "constant",
+    "constraints": {
+     "max_bytes": 200
+    }
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "requires_feature": "statistical_functions",
+  "example": "{\"function\":\"z_score\",\"named_children\":{\"profile\":{\"constant\":\"merchant_amount\"},\"value\":{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "percentile_rank",
+  "category": "statistical baselines",
+  "description": "Approximates the 0-100 position of a value in the trigger entity's value history by linear interpolation between the profile's anchors: min (rank 0), p01, p05, p10, p25, p50, p75, p90, p95, p99, the cap (at the cap quantile) and the uncapped max (rank 100). Exact at an anchor; 0 below min and 100 at or above max. Anchors that are null (rows not recomputed since they were added) are skipped: then the result is null below the lowest available anchor, and the highest anchor's rank (a lower bound) above it. Null when the profile is unusable. The evidence records the anchors and the bracket [rank_lower, rank_upper] in which the true rank lies.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "value",
+    "kind": "number",
+    "required": true,
+    "description": "Numeric value. Null skips the rule."
+   },
+   {
+    "name": "profile",
+    "kind": "string",
+    "required": true,
+    "description": "Constant profile name.",
+    "value_kind": "constant",
+    "constraints": {
+     "max_bytes": 200
+    }
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "requires_feature": "statistical_functions",
+  "example": "{\"function\":\"percentile_rank\",\"named_children\":{\"profile\":{\"constant\":\"merchant_amount\"},\"value\":{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "ratio_to_baseline",
+  "category": "statistical baselines",
+  "description": "Divides a numeric expression, typically an exact windowed Aggregator, by one baseline statistic of the trigger entity's profile. Null when the baseline is unavailable or zero, or the profile is unusable. An Aggregator numerator keeps the expression in the aggregator cost tier.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "aggregate",
+    "kind": "number",
+    "required": true,
+    "description": "Numerator expression, for example an Aggregator over the last hour. Null skips the rule."
+   },
+   {
+    "name": "profile",
+    "kind": "string",
+    "required": true,
+    "description": "Constant profile name.",
+    "value_kind": "constant",
+    "constraints": {
+     "max_bytes": 200
+    }
+   },
+   {
+    "name": "stat",
+    "kind": "string",
+    "required": true,
+    "description": "Constant baseline statistic: mean, p25, p50, p75, p90, p95, p99, cap, max, raw_mean, hourly_count_p50, hourly_count_p95, hourly_count_p99, hourly_sum_p50, hourly_sum_p95 or hourly_sum_p99. Lower-tail statistics (min, p01, p05, p10) are not accepted as baselines.",
+    "value_kind": "constant",
+    "allowed_values": [
+     "cap",
+     "hourly_count_p50",
+     "hourly_count_p95",
+     "hourly_count_p99",
+     "hourly_sum_p50",
+     "hourly_sum_p95",
+     "hourly_sum_p99",
+     "max",
+     "mean",
+     "p25",
+     "p50",
+     "p75",
+     "p90",
+     "p95",
+     "p99",
+     "raw_mean"
+    ]
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "requires_feature": "statistical_functions",
+  "example": "{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"},\"profile\":{\"constant\":\"merchant_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}}"
+ },
+ {
+  "name": "is_novel",
+  "category": "statistical baselines",
+  "description": "Returns true when the trigger entity has not used the value within the lookback before the trigger record's own use of it, false when it has, and null (the rule is skipped) when the seen-value set cannot decide: the entity exceeded the set's cardinality cap, the lookback starts before the set's coverage or exceeds its retention, or the daily last-seen throttle makes the boundary ambiguous. Works for inline payloads, stored records and ingestion events alike: the record's own sighting (matched by object_id) never counts, whether the decision is requested before or after the record is ingested.",
+  "return_type": "bool",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "set",
+    "kind": "string",
+    "required": true,
+    "description": "Constant seen-value set name defined in ingestion. The entity value comes from the trigger record field named by the set.",
+    "value_kind": "constant",
+    "constraints": {
+     "max_bytes": 200
+    }
+   },
+   {
+    "name": "value",
+    "kind": "any",
+    "required": true,
+    "description": "Value to test, usually the trigger field the set records (string, ip_address, int or bool). Null skips the rule."
+   },
+   {
+    "name": "lookback",
+    "kind": "string",
+    "required": true,
+    "description": "Constant duration such as \"720h\" or \"P30D\", at most 1095 days.",
+    "value_kind": "constant",
+    "constraints": {
+     "format": "duration",
+     "max_duration_seconds": 94608000
+    }
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "requires_feature": "statistical_functions",
+  "example": "{\"function\":\"is_novel\",\"named_children\":{\"lookback\":{\"constant\":\"P30D\"},\"set\":{\"constant\":\"account_devices\"},\"value\":{\"children\":[{\"constant\":\"device_id\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "time_of_day_rarity",
+  "category": "statistical baselines",
+  "description": "Returns how unusual the timestamp's UTC hour of the week is for the trigger entity, from 0 (its busiest hour) towards 1 (an hour with no activity): 1 - S/(N+168), where N is the entity's activity count over the profile window and S sums (count + 1) over hours at most as busy as this one. Null when the profile is unusable or has no activity.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "profile",
+    "kind": "string",
+    "required": true,
+    "description": "Constant profile name.",
+    "value_kind": "constant",
+    "constraints": {
+     "max_bytes": 200
+    }
+   },
+   {
+    "name": "timestamp",
+    "kind": "timestamp",
+    "required": true,
+    "description": "Timestamp to place, usually the trigger record's event time. Null skips the rule."
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "requires_feature": "statistical_functions",
+  "example": "{\"function\":\"time_of_day_rarity\",\"named_children\":{\"profile\":{\"constant\":\"merchant_amount\"},\"timestamp\":{\"children\":[{\"constant\":\"created_at\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "anomaly_score",
+  "category": "anomaly models",
+  "description": "Returns the calibrated 0-100 anomaly score of the trigger record from the model the alias currently points to (higher is more unusual). The model scores the record's feature vector, defined by the alias's serving feature set version and evaluated with the decision's caches; scoring runs in memory. Null (the rule is skipped) whenever the engine has any doubt: no such alias for the object type, no active model, a model that failed its parity check, a feature set version that is not serving or is not validated for the current data model revision, a feature that failed to evaluate, or more missing features than the model tolerates. The evidence records the model id and checksum, the feature set version, the score, the top contributing inputs, or the null_reason. Priced like an Aggregator because features may contain Aggregators.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "alias",
+    "kind": "string",
+    "required": true,
+    "description": "Constant alias name, for example \"payments_anomaly\". Aliases are created through the anomaly registry API for one object type.",
+    "value_kind": "constant",
+    "constraints": {
+     "pattern": "^[a-z][a-z0-9_]{0,62}$"
+    }
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "requires_feature": "anomaly_scoring",
+  "example": "{\"function\":\"anomaly_score\",\"named_children\":{\"alias\":{\"constant\":\"payments_anomaly\"}}}"
+ },
+ {
+  "name": "past_decision_count",
+  "category": "decision history",
+  "description": "Counts past decisions for the current object, optionally filtered by outcome.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "outcome",
+    "kind": "string",
+    "required": false,
+    "description": "Optional outcome filter."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "example": "{\"function\":\"past_decision_count\",\"named_children\":{\"outcome\":{\"constant\":\"review\"}}}"
+ },
+ {
+  "name": "related_count",
+  "category": "related data",
+  "description": "Deprecated runtime helper. Evaluation currently fails explicitly because broad record-list scans are disabled.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "object_type",
+    "kind": "string",
+    "required": true,
+    "description": "Related object type to scan."
+   },
+   {
+    "name": "field",
+    "kind": "string",
+    "required": true,
+    "description": "Field to count or compare on."
+   },
+   {
+    "name": "equals",
+    "kind": "any",
+    "required": false,
+    "description": "Optional comparison value for the related field."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "example": "{\"function\":\"related_count\",\"named_children\":{\"equals\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"customer_id\"}}},\"field\":{\"constant\":\"customer_id\"},\"object_type\":{\"constant\":\"transactions\"}}}"
+ },
+ {
+  "name": "related_field",
+  "category": "related data",
+  "description": "Traverses a named link path and returns one field from the resolved related record.",
+  "return_type": "unknown",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "path",
+    "kind": "string",
+    "required": true,
+    "description": "Dot-separated links_to_single path."
+   },
+   {
+    "name": "field",
+    "kind": "string",
+    "required": true,
+    "description": "Field to read on the resolved related record."
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "example": "{\"function\":\"related_field\",\"named_children\":{\"field\":{\"constant\":\"country\"},\"path\":{\"constant\":\"account.customer\"}}}"
+ },
+ {
+  "name": "Payload",
+  "category": "marble compatibility",
+  "description": "Marble-compatible alias for reading one field from the trigger payload.",
+  "return_type": "unknown",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"}"
+ },
+ {
+  "name": "DatabaseAccess",
+  "category": "marble compatibility",
+  "description": "Marble-compatible database field access using a path of relationship names.",
+  "return_type": "unknown",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "tableName",
+    "kind": "string",
+    "required": true,
+    "description": "Trigger table name."
+   },
+   {
+    "name": "fieldName",
+    "kind": "string",
+    "required": true,
+    "description": "Field to read from the resolved record."
+   },
+   {
+    "name": "path",
+    "kind": "list",
+    "required": true,
+    "description": "Relationship path from the trigger record to the target record."
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "example": "{\"function\":\"DatabaseAccess\",\"named_children\":{\"fieldName\":{\"constant\":\"status\"},\"path\":{\"constant\":[\"account\"]},\"tableName\":{\"constant\":\"transactions\"}}}"
+ },
+ {
+  "name": "List",
+  "category": "marble compatibility",
+  "description": "Marble-compatible list literal used to hold Filter nodes or plain values.",
+  "return_type": "list",
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"a\"},{\"constant\":\"b\"}],\"function\":\"List\"}"
+ },
+ {
+  "name": "Filter",
+  "category": "marble compatibility",
+  "description": "Marble-compatible typed filter descriptor used inside Aggregator filters.",
+  "return_type": "object",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "tableName",
+    "kind": "string",
+    "required": true,
+    "description": "Table the filter targets."
+   },
+   {
+    "name": "fieldName",
+    "kind": "string",
+    "required": true,
+    "description": "Field the filter targets."
+   },
+   {
+    "name": "operator",
+    "kind": "string",
+    "required": true,
+    "description": "Filter operator such as =, \u003c, IsEmpty, or StringStartsWith."
+   },
+   {
+    "name": "value",
+    "kind": "any",
+    "required": false,
+    "description": "Comparison value, omitted for unary operators such as IsEmpty."
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"Filter\",\"named_children\":{\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"\\u003c\"},\"tableName\":{\"constant\":\"transactions\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"duration\":{\"constant\":\"PT5M\"},\"sign\":{\"constant\":\"-\"},\"timestampField\":{\"children\":[{\"constant\":\"created_at\"}],\"function\":\"Payload\"}}}}}"
+ },
+ {
+  "name": "Aggregator",
+  "category": "marble compatibility",
+  "description": "Marble-compatible aggregation node that scans one table, applies Filter nodes, then computes an aggregate over one field.",
+  "return_type": "unknown",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "tableName",
+    "kind": "string",
+    "required": true,
+    "description": "Table to scan."
+   },
+   {
+    "name": "fieldName",
+    "kind": "string",
+    "required": true,
+    "description": "Field aggregated across matching records."
+   },
+   {
+    "name": "aggregator",
+    "kind": "string",
+    "required": true,
+    "description": "Aggregator such as COUNT, COUNT_DISTINCT, SUM, AVG, MIN, MAX, STDDEV, PCTILE, or MEDIAN.",
+    "value_kind": "constant",
+    "allowed_values": [
+     "COUNT",
+     "COUNT_DISTINCT",
+     "SUM",
+     "AVG",
+     "STDDEV",
+     "PCTILE",
+     "MEDIAN",
+     "MIN",
+     "MAX"
+    ],
+    "constraints": {
+     "case_insensitive": true
+    }
+   },
+   {
+    "name": "filters",
+    "kind": "list",
+    "required": false,
+    "description": "Optional List of Filter nodes applied with AND semantics."
+   },
+   {
+    "name": "label",
+    "kind": "string",
+    "required": false,
+    "description": "Optional human-readable label kept for authoring parity."
+   },
+   {
+    "name": "percentile",
+    "kind": "number",
+    "required": false,
+    "description": "Required for PCTILE."
+   }
+  ],
+  "requires_model": true,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "example": "{\"function\":\"Aggregator\",\"named_children\":{\"aggregator\":{\"constant\":\"SUM\"},\"fieldName\":{\"constant\":\"amount\"},\"filters\":{\"children\":[{\"function\":\"Filter\",\"named_children\":{\"fieldName\":{\"constant\":\"owner_id\"},\"operator\":{\"constant\":\"=\"},\"tableName\":{\"constant\":\"transactions\"},\"value\":{\"children\":[{\"constant\":\"owner_id\"}],\"function\":\"Payload\"}}}],\"function\":\"List\"},\"tableName\":{\"constant\":\"transactions\"}}}"
+ },
+ {
+  "name": "TimeAdd",
+  "category": "marble compatibility",
+  "description": "Marble-compatible time arithmetic using ISO-8601-like durations such as PT5M.",
+  "return_type": "timestamp",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "timestampField",
+    "kind": "timestamp",
+    "required": true,
+    "description": "Base timestamp."
+   },
+   {
+    "name": "duration",
+    "kind": "string",
+    "required": true,
+    "description": "Duration text such as PT5M or 24h."
+   },
+   {
+    "name": "sign",
+    "kind": "string",
+    "required": true,
+    "description": "Either + or -."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"TimeAdd\",\"named_children\":{\"duration\":{\"constant\":\"PT5M\"},\"sign\":{\"constant\":\"-\"},\"timestampField\":{\"children\":[{\"constant\":\"created_at\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "TimeNow",
+  "category": "marble compatibility",
+  "description": "Marble-compatible current timestamp function.",
+  "return_type": "timestamp",
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"TimeNow\"}"
+ },
+ {
+  "name": "ParseTime",
+  "category": "marble compatibility",
+  "description": "Marble-compatible parser for RFC3339 timestamp strings.",
+  "return_type": "timestamp",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"2026-05-26T12:00:00Z\"}],\"function\":\"ParseTime\"}"
+ },
+ {
+  "name": "TimestampExtract",
+  "category": "marble compatibility",
+  "description": "Extracts one part of a timestamp such as year, month, day_of_month, day_of_week, or hour.",
+  "return_type": "number",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "timestamp",
+    "kind": "timestamp",
+    "required": true,
+    "description": "Timestamp to inspect."
+   },
+   {
+    "name": "part",
+    "kind": "string",
+    "required": true,
+    "description": "One of year, month, day_of_month, day_of_week, or hour.",
+    "value_kind": "constant",
+    "allowed_values": [
+     "year",
+     "month",
+     "day_of_month",
+     "day_of_week",
+     "hour"
+    ],
+    "constraints": {
+     "case_insensitive": true
+    }
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"TimestampExtract\",\"named_children\":{\"part\":{\"constant\":\"hour\"},\"timestamp\":{\"children\":[{\"constant\":\"created_at\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "FuzzyMatch",
+  "category": "marble compatibility",
+  "description": "Returns a similarity score between two strings using the selected algorithm.",
+  "return_type": "number",
+  "positional_arity": 2,
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "algorithm",
+    "kind": "string",
+    "required": true,
+    "description": "Similarity algorithm such as ratio or bag_of_words_similarity."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"John Smith\"},{\"constant\":\"Jon Smyth\"}],\"function\":\"FuzzyMatch\",\"named_children\":{\"algorithm\":{\"constant\":\"ratio\"}}}"
+ },
+ {
+  "name": "FuzzyMatchAnyOf",
+  "category": "marble compatibility",
+  "description": "Returns the highest similarity score between one string and any string in a list.",
+  "return_type": "number",
+  "positional_arity": 2,
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "algorithm",
+    "kind": "string",
+    "required": true,
+    "description": "Similarity algorithm such as ratio or bag_of_words_similarity."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"John Smith\"},{\"children\":[{\"constant\":\"Jon Smyth\"},{\"constant\":\"Alice Brown\"}],\"function\":\"List\"}],\"function\":\"FuzzyMatchAnyOf\",\"named_children\":{\"algorithm\":{\"constant\":\"bag_of_words_similarity\"}}}"
+ },
+ {
+  "name": "FuzzyMatchOptions",
+  "category": "marble compatibility",
+  "description": "Builds the fuzzy-match filter option object used by monitoring features.",
+  "return_type": "object",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "algorithm",
+    "kind": "string",
+    "required": true,
+    "description": "Database-side fuzzy match algorithm."
+   },
+   {
+    "name": "threshold",
+    "kind": "number",
+    "required": true,
+    "description": "Similarity threshold from 0 to 100."
+   },
+   {
+    "name": "value",
+    "kind": "string",
+    "required": true,
+    "description": "Comparison text."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"FuzzyMatchOptions\",\"named_children\":{\"algorithm\":{\"constant\":\"bag_of_words_similarity_db\"},\"threshold\":{\"constant\":85},\"value\":{\"constant\":\"John Smith\"}}}"
+ },
+ {
+  "name": "IsMultipleOf",
+  "category": "marble compatibility",
+  "description": "Returns true when value is an exact multiple of divider.",
+  "return_type": "bool",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "value",
+    "kind": "number",
+    "required": true,
+    "description": "Number to test."
+   },
+   {
+    "name": "divider",
+    "kind": "number",
+    "required": true,
+    "description": "Integer divisor."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"IsMultipleOf\",\"named_children\":{\"divider\":{\"constant\":5},\"value\":{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "StringTemplate",
+  "category": "marble compatibility",
+  "description": "Interpolates named variables into a template string using %variable% placeholders.",
+  "return_type": "string",
+  "positional_arity": 1,
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "variable_name",
+    "kind": "any",
+    "required": false,
+    "description": "Template variable values are supplied as named children."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"Hello %first_name%\"}],\"function\":\"StringTemplate\",\"named_children\":{\"first_name\":{\"constant\":\"Kwasi\"}}}"
+ },
+ {
+  "name": "StringConcat",
+  "category": "marble compatibility",
+  "description": "Concatenates string and numeric children, optionally inserting a separator.",
+  "return_type": "string",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "with_separator",
+    "kind": "bool",
+    "required": false,
+    "description": "Whether to place a separator between rendered children."
+   },
+   {
+    "name": "separator",
+    "kind": "string",
+    "required": false,
+    "description": "Separator text when with_separator is true."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"constant\":\"risk\"},{\"constant\":\"alert\"}],\"function\":\"StringConcat\",\"named_children\":{\"separator\":{\"constant\":\" \"},\"with_separator\":{\"constant\":true}}}"
+ },
+ {
+  "name": "ScoreComputation",
+  "category": "marble compatibility",
+  "description": "Wraps one boolean condition into a score branch with modifier and optional floor.",
+  "return_type": "object",
+  "positional_arity": 1,
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "modifier",
+    "kind": "number",
+    "required": true,
+    "description": "Score modifier when the child condition is true."
+   },
+   {
+    "name": "floor",
+    "kind": "number",
+    "required": false,
+    "description": "Optional minimum floor applied by the branch."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"children\":[{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"},{\"constant\":1000}],\"function\":\"\\u003e\"}],\"function\":\"ScoreComputation\",\"named_children\":{\"floor\":{\"constant\":50},\"modifier\":{\"constant\":20}}}"
+ },
+ {
+  "name": "Switch",
+  "category": "marble compatibility",
+  "description": "Chooses the first triggered ScoreComputation branch, or fallback/default when none match.",
+  "return_type": "object",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "field",
+    "kind": "any",
+    "required": true,
+    "description": "Presence guard used before checking branches."
+   },
+   {
+    "name": "fallback",
+    "kind": "object",
+    "required": false,
+    "description": "Optional fallback score result."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"children\":[{\"children\":[{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"},{\"constant\":100}],\"function\":\"\\u003e\"}],\"function\":\"ScoreComputation\",\"named_children\":{\"modifier\":{\"constant\":10}}}],\"function\":\"Switch\",\"named_children\":{\"field\":{\"children\":[{\"constant\":\"amount\"}],\"function\":\"Payload\"}}}"
+ },
+ {
+  "name": "related_records",
+  "category": "related data",
+  "description": "Deprecated runtime helper. Evaluation currently fails explicitly because broad record-list scans are disabled.",
+  "return_type": "list",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "object_type",
+    "kind": "string",
+    "required": true,
+    "description": "Related object type to load."
+   },
+   {
+    "name": "match_field",
+    "kind": "string",
+    "required": false,
+    "description": "Optional field on the related record to compare."
+   },
+   {
+    "name": "equals",
+    "kind": "any",
+    "required": false,
+    "description": "Optional comparison value used with match_field."
+   },
+   {
+    "name": "timestamp_field",
+    "kind": "string",
+    "required": false,
+    "description": "Optional timestamp field used for time-window filtering."
+   },
+   {
+    "name": "within_hours",
+    "kind": "number",
+    "required": false,
+    "description": "Optional lookback window in hours, used with timestamp_field."
+   },
+   {
+    "name": "limit",
+    "kind": "number",
+    "required": false,
+    "description": "Optional maximum number of records to scan."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": true,
+  "requires_platform": false,
+  "example": "{\"function\":\"related_records\",\"named_children\":{\"equals\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"customer_id\"}}},\"match_field\":{\"constant\":\"customer_id\"},\"object_type\":{\"constant\":\"transactions\"},\"timestamp_field\":{\"constant\":\"created_at\"},\"within_hours\":{\"constant\":24}}}"
+ },
+ {
+  "name": "filter_eq",
+  "category": "collection transforms",
+  "description": "Filters a list of object records to only items whose field equals the provided value.",
+  "return_type": "list",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "items",
+    "kind": "list",
+    "required": true,
+    "description": "List of object records to filter."
+   },
+   {
+    "name": "field",
+    "kind": "string",
+    "required": true,
+    "description": "Field name to compare on each object."
+   },
+   {
+    "name": "value",
+    "kind": "any",
+    "required": true,
+    "description": "Expected value for the selected field."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"filter_eq\",\"named_children\":{\"field\":{\"constant\":\"status\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}},\"value\":{\"constant\":\"review\"}}}"
+ },
+ {
+  "name": "map_field",
+  "category": "collection transforms",
+  "description": "Projects one field from each object in a list into a plain list of values.",
+  "return_type": "list",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "items",
+    "kind": "list",
+    "required": true,
+    "description": "List of object records to project."
+   },
+   {
+    "name": "field",
+    "kind": "string",
+    "required": true,
+    "description": "Field name to extract from each object."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"map_field\",\"named_children\":{\"field\":{\"constant\":\"amount\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}}}"
+ },
+ {
+  "name": "list_count",
+  "category": "aggregation",
+  "description": "Returns the number of items in a list.",
+  "return_type": "number",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}],\"function\":\"list_count\"}"
+ },
+ {
+  "name": "sum",
+  "category": "aggregation",
+  "description": "Sums a list of numeric values.",
+  "return_type": "number",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"map_field\",\"named_children\":{\"field\":{\"constant\":\"amount\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}}}],\"function\":\"sum\"}"
+ },
+ {
+  "name": "avg",
+  "category": "aggregation",
+  "description": "Returns the average of a list of numeric values.",
+  "return_type": "number",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"map_field\",\"named_children\":{\"field\":{\"constant\":\"amount\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}}}],\"function\":\"avg\"}"
+ },
+ {
+  "name": "min",
+  "category": "aggregation",
+  "description": "Returns the minimum value from a list of numeric values.",
+  "return_type": "number",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"map_field\",\"named_children\":{\"field\":{\"constant\":\"amount\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}}}],\"function\":\"min\"}"
+ },
+ {
+  "name": "max",
+  "category": "aggregation",
+  "description": "Returns the maximum value from a list of numeric values.",
+  "return_type": "number",
+  "positional_arity": 1,
+  "supports_named_args": false,
+  "arguments": [],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"children\":[{\"function\":\"map_field\",\"named_children\":{\"field\":{\"constant\":\"amount\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}}}],\"function\":\"max\"}"
+ },
+ {
+  "name": "group_count",
+  "category": "grouped aggregation",
+  "description": "Groups a list of object records by one field and returns counts per group key.",
+  "return_type": "object",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "items",
+    "kind": "list",
+    "required": true,
+    "description": "List of object records to group."
+   },
+   {
+    "name": "field",
+    "kind": "string",
+    "required": true,
+    "description": "Field used as the group key."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"group_count\",\"named_children\":{\"field\":{\"constant\":\"status\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}}}"
+ },
+ {
+  "name": "group_sum",
+  "category": "grouped aggregation",
+  "description": "Groups a list of object records by one field and sums another numeric field per group key.",
+  "return_type": "object",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "items",
+    "kind": "list",
+    "required": true,
+    "description": "List of object records to group."
+   },
+   {
+    "name": "group_field",
+    "kind": "string",
+    "required": true,
+    "description": "Field used as the group key."
+   },
+   {
+    "name": "value_field",
+    "kind": "string",
+    "required": true,
+    "description": "Numeric field summed inside each group."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"group_sum\",\"named_children\":{\"group_field\":{\"constant\":\"country\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}},\"value_field\":{\"constant\":\"amount\"}}}"
+ },
+ {
+  "name": "object_get",
+  "category": "object access",
+  "description": "Reads one value from an object result such as group_count or group_sum output.",
+  "return_type": "unknown",
+  "supports_named_args": true,
+  "arguments": [
+   {
+    "name": "object",
+    "kind": "object",
+    "required": true,
+    "description": "Object map to read from."
+   },
+   {
+    "name": "key",
+    "kind": "string",
+    "required": true,
+    "description": "Object key to return."
+   }
+  ],
+  "requires_model": false,
+  "requires_data_read": false,
+  "requires_platform": false,
+  "example": "{\"function\":\"object_get\",\"named_children\":{\"key\":{\"constant\":\"review\"},\"object\":{\"function\":\"group_count\",\"named_children\":{\"field\":{\"constant\":\"status\"},\"items\":{\"function\":\"related_records\",\"named_children\":{\"object_type\":{\"constant\":\"transactions\"}}}}}}}"
+ }
+]

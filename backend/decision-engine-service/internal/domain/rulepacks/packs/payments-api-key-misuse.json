@@ -1,0 +1,355 @@
+{
+  "id": "payments-api-key-misuse",
+  "version": 1,
+  "title": "Payments API: key misuse and probing",
+  "summary": "Rules for API requests that move money with a merchant API key: stolen or leaked keys, one caller presenting several keys, scripted clients, route scanning and small test transactions before a larger attack.",
+  "description": "Every rule scores one API request at decision time. Thresholds and scores are starting points to backtest against your own traffic, not tuned values. Rules that read a list start with an empty list that your team maintains.",
+  "prefix": "rpk",
+  "time_role": "event_time",
+  "roles": [
+    {"id": "event_time", "label": "Event time", "description": "When the request happened.", "types": ["timestamp"], "name_hints": ["created_at", "event_time", "occurred_at", "timestamp", "requested_at", "time"]},
+    {"id": "api_key", "label": "API key", "description": "Identifier of the API key or client credential presented (never the secret).", "types": ["string"], "name_hints": ["key_id", "api_key_id", "api_key", "client_key", "credential_id", "key"]},
+    {"id": "source_ip", "label": "Source IP", "description": "IP address the request came from.", "types": ["ip_address", "string"], "name_hints": ["source_ip", "client_ip", "ip_address", "remote_ip", "caller_ip", "ip"]},
+    {"id": "user_agent", "label": "User agent", "description": "Client software reported by the caller.", "types": ["string"], "name_hints": ["user_agent", "useragent", "client_agent", "agent"]},
+    {"id": "route", "label": "API route", "description": "Endpoint or operation called.", "types": ["string"], "name_hints": ["route", "endpoint", "api_route", "operation", "path"]},
+    {"id": "amount", "label": "Amount", "description": "Amount of money the request moves.", "types": ["float", "int"], "name_hints": ["amount", "transaction_amount", "value", "total"]},
+    {"id": "narration", "label": "Narration or reference", "description": "Free text sent with the request: narration, reference or description.", "types": ["string"], "name_hints": ["narration", "reference", "description", "memo", "remarks", "note"]},
+    {"id": "counterparty", "label": "Counterparty account", "description": "Wallet, phone number or account debited or credited.", "types": ["string"], "name_hints": ["customer_wallet", "beneficiary_account", "destination_account", "counterparty", "msisdn", "wallet", "phone", "account_number"]},
+    {"id": "request_status", "label": "Request outcome", "description": "Outcome the application recorded for the request (for example a failed authentication or a refused permission).", "types": ["string"], "name_hints": ["response_status", "request_status", "status", "outcome", "result"]},
+    {"id": "callback_url", "label": "Callback URL", "description": "Callback or webhook URL supplied by the caller.", "types": ["string"], "name_hints": ["callback_url", "webhook_url", "callback", "notify_url"]}
+  ],
+  "parameters": [],
+  "definitions": [
+    {"id": "key_source_ips", "kind": "seen_value_set", "name": "key_source_ips", "description": "Source IPs each API key has been used from.", "entity_role": "api_key", "value_role": "source_ip", "cardinality_cap": 1000, "retention_days": 90},
+    {"id": "key_user_agents", "kind": "seen_value_set", "name": "key_user_agents", "description": "Client user agents each API key has been used with.", "entity_role": "api_key", "value_role": "user_agent", "cardinality_cap": 200, "retention_days": 90},
+    {"id": "key_routes", "kind": "seen_value_set", "name": "key_routes", "description": "API routes each API key has called.", "entity_role": "api_key", "value_role": "route", "cardinality_cap": 500, "retention_days": 90}
+  ],
+  "lists": [
+    {"id": "revoked_keys", "name": "revoked_api_keys", "description": "API key identifiers that were revoked or rotated. Add a key when it is rotated; a revoked key that is presented again means someone kept a copy."},
+    {"id": "compromised_keys", "name": "compromised_api_keys", "description": "API key identifiers known to be leaked or stolen and not yet rotated. Keep entries until the key is rotated."},
+    {"id": "dummy_destinations", "name": "dummy_destinations", "description": "Placeholder wallet or phone numbers used to probe the API. Add the dummy numbers your team has seen in test traffic."},
+    {"id": "exposed_fingerprints", "name": "exposed_client_fingerprints", "description": "Client user agents shared by integrations of a vendor whose credentials were exposed. Review entries after the exposure window, for example 7 days."}
+  ],
+  "scenario": {
+    "title": "Payments API key misuse (starter)",
+    "description": "Starter rules from the payments API key misuse pack. Review, test and backtest before publishing.",
+    "thresholds": {"review": 30, "block_and_review": 60, "decline": 100},
+    "trigger": [
+      {"formula": {"function": "eq", "children": [{"constant": 1}, {"constant": 1}]}, "note": "Scores every request on the table."}
+    ]
+  },
+  "rules": [
+    {
+      "id": "new_source_ip",
+      "name": "API key used from a new source IP",
+      "description": "The key was not used from this source IP in the lookback window.",
+      "rationale": "Stolen keys are usually first used from infrastructure the merchant never used. Answers unknown (rule skipped) until the seen-value set has covered the lookback window.",
+      "score": 20,
+      "parameters": [
+        {"id": "lookback", "label": "Lookback", "type": "duration", "default": "P30D"}
+      ],
+      "variants": [
+        {"formula": {"function": "is_novel", "named_children": {"set": {"$definition": "key_source_ips"}, "value": {"$role": "source_ip"}, "lookback": {"$param": "lookback"}}}}
+      ]
+    },
+    {
+      "id": "one_source_many_keys",
+      "name": "One source IP presents several API keys",
+      "description": "Distinct API keys seen from this source IP within the window reach the threshold.",
+      "rationale": "A legitimate integration presents its own key. One address presenting keys of several merchants is a strong sign of collected or stolen keys.",
+      "score": 100,
+      "parameters": [
+        {"id": "window", "label": "Window", "type": "duration", "default": "P1D"},
+        {"id": "min_keys", "label": "Distinct keys", "type": "integer", "default": 2, "min": 2, "max": 1000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "api_key"}, "aggregator": {"constant": "COUNT_DISTINCT"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "source_ip"}, "operator": {"constant": "="}, "value": {"$role": "source_ip"}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "min_keys"}
+        ]}}
+      ]
+    },
+    {
+      "id": "revoked_key",
+      "name": "Revoked API key presented",
+      "description": "The key identifier is on the revoked-keys list.",
+      "rationale": "A rotated key should never be presented again. The list starts empty; add keys when they are rotated.",
+      "score": 40,
+      "parameters": [],
+      "variants": [
+        {"formula": {"function": "in_custom_list", "named_children": {"list": {"$list": "revoked_keys"}, "value": {"$role": "api_key"}}}}
+      ]
+    },
+    {
+      "id": "client_drift",
+      "name": "API key used with a new or scripted client",
+      "description": "The key was not used with this user agent in the lookback window, or the user agent is a generic scripting client.",
+      "rationale": "Integrations call from the same software. A new client on a known key, or a command-line HTTP tool, often means the key is in someone else's hands.",
+      "score": 30,
+      "parameters": [
+        {"id": "lookback", "label": "Lookback", "type": "duration", "default": "P30D"},
+        {"id": "scripting_pattern", "label": "Scripting client pattern", "type": "pattern", "default": "(?i)(curl|python-requests|go-http-client|wget|httpie|libwww|postman)", "max_bytes": 500}
+      ],
+      "variants": [
+        {"formula": {"function": "or", "children": [
+          {"function": "is_novel", "named_children": {"set": {"$definition": "key_user_agents"}, "value": {"$role": "user_agent"}, "lookback": {"$param": "lookback"}}},
+          {"function": "matches_pattern", "children": [{"$role": "user_agent"}, {"$param": "scripting_pattern"}]}
+        ]}}
+      ]
+    },
+    {
+      "id": "concurrent_use",
+      "name": "API key used from several IPs at once",
+      "description": "Distinct source IPs seen with this key within a short window reach the threshold.",
+      "rationale": "One integration rarely calls from several addresses within minutes. Without a registered address pool per merchant, the threshold should allow for the merchant's normal server count.",
+      "score": 40,
+      "parameters": [
+        {"id": "window", "label": "Window", "type": "duration", "default": "PT10M"},
+        {"id": "min_ips", "label": "Distinct IPs", "type": "integer", "default": 2, "min": 2, "max": 1000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "source_ip"}, "aggregator": {"constant": "COUNT_DISTINCT"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "api_key"}, "operator": {"constant": "="}, "value": {"$role": "api_key"}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "min_ips"}
+        ]}}
+      ]
+    },
+    {
+      "id": "trivial_key",
+      "name": "Trivial or made-up API key",
+      "description": "The key identifier is one repeated digit or a simple ascending or descending sequence.",
+      "rationale": "Issued keys are random. A key such as all zeros is a guess. Checking against the registry of issued keys is not covered by this rule.",
+      "score": 100,
+      "parameters": [
+        {"id": "pattern", "label": "Trivial key pattern", "type": "pattern", "default": "^(0+|1+|2+|3+|4+|5+|6+|7+|8+|9+|0?123456789\\d*|9876543210?)$", "max_bytes": 500}
+      ],
+      "variants": [
+        {"formula": {"function": "matches_pattern", "children": [{"$role": "api_key"}, {"$param": "pattern"}]}}
+      ]
+    },
+    {
+      "id": "auth_failure_burst",
+      "name": "Burst of failed authentications from one IP",
+      "description": "Requests from this source IP with the failed-authentication outcome within the window reach the threshold, or carry several different keys.",
+      "rationale": "Repeated invalid credentials from one address, especially across several keys, is credential guessing. It needs the application to record the request outcome on the table.",
+      "score": 60,
+      "parameters": [
+        {"id": "failure_status", "label": "Failed-authentication outcome value", "type": "text", "default": "auth_failed", "max_bytes": 100},
+        {"id": "window", "label": "Window", "type": "duration", "default": "PT10M"},
+        {"id": "min_failures", "label": "Failures", "type": "integer", "default": 5, "min": 1, "max": 10000},
+        {"id": "min_keys", "label": "Distinct keys among the failures", "type": "integer", "default": 2, "min": 2, "max": 1000}
+      ],
+      "variants": [
+        {"formula": {"function": "or", "children": [
+          {"function": "gte", "children": [
+            {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$record_id": true}, "aggregator": {"constant": "COUNT"},
+              "filters": {"function": "List", "children": [
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "source_ip"}, "operator": {"constant": "="}, "value": {"$role": "source_ip"}}},
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "request_status"}, "operator": {"constant": "="}, "value": {"$param": "failure_status"}}},
+                {"$recent": "window"}
+              ]}}},
+            {"$param": "min_failures"}
+          ]},
+          {"function": "gte", "children": [
+            {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "api_key"}, "aggregator": {"constant": "COUNT_DISTINCT"},
+              "filters": {"function": "List", "children": [
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "source_ip"}, "operator": {"constant": "="}, "value": {"$role": "source_ip"}}},
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "request_status"}, "operator": {"constant": "="}, "value": {"$param": "failure_status"}}},
+                {"$recent": "window"}
+              ]}}},
+            {"$param": "min_keys"}
+          ]}
+        ]}}
+      ]
+    },
+    {
+      "id": "compromised_key",
+      "name": "Known compromised API key",
+      "description": "The key identifier is on the compromised-keys list.",
+      "rationale": "A key known to be leaked must not move money until it is rotated. The list starts empty; your security team maintains it.",
+      "score": 100,
+      "parameters": [],
+      "variants": [
+        {"formula": {"function": "in_custom_list", "named_children": {"list": {"$list": "compromised_keys"}, "value": {"$role": "api_key"}}}}
+      ]
+    },
+    {
+      "id": "route_fan_out",
+      "name": "API key calls many different routes",
+      "description": "Distinct routes called with this key within the window reach the threshold.",
+      "rationale": "Integrations use a handful of routes. Calling many in a short time maps the API before an attack.",
+      "score": 40,
+      "parameters": [
+        {"id": "window", "label": "Window", "type": "duration", "default": "PT10M"},
+        {"id": "min_routes", "label": "Distinct routes", "type": "integer", "default": 10, "min": 2, "max": 10000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "route"}, "aggregator": {"constant": "COUNT_DISTINCT"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "api_key"}, "operator": {"constant": "="}, "value": {"$role": "api_key"}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "min_routes"}
+        ]}}
+      ]
+    },
+    {
+      "id": "permission_denied_repeats",
+      "name": "Repeated permission refusals on one key",
+      "description": "Requests on this key with the permission-refused outcome within the window reach the threshold.",
+      "rationale": "A caller trying operations the key is not allowed to perform is probing its limits. It needs the application to record the request outcome on the table.",
+      "score": 50,
+      "parameters": [
+        {"id": "denied_status", "label": "Permission-refused outcome value", "type": "text", "default": "permission_denied", "max_bytes": 100},
+        {"id": "window", "label": "Window", "type": "duration", "default": "PT10M"},
+        {"id": "min_denials", "label": "Refusals", "type": "integer", "default": 3, "min": 1, "max": 10000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$record_id": true}, "aggregator": {"constant": "COUNT"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "api_key"}, "operator": {"constant": "="}, "value": {"$role": "api_key"}}},
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "request_status"}, "operator": {"constant": "="}, "value": {"$param": "denied_status"}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "min_denials"}
+        ]}}
+      ]
+    },
+    {
+      "id": "first_sensitive_route",
+      "name": "First use of a sensitive route by a key",
+      "description": "The route matches the sensitive-route pattern (balance, name lookup, administration) and the key did not call it in the lookback window.",
+      "rationale": "Attackers check balances and look up account names before moving money; most integrations never call these routes.",
+      "score": 20,
+      "parameters": [
+        {"id": "lookback", "label": "Lookback", "type": "duration", "default": "P30D"},
+        {"id": "sensitive_pattern", "label": "Sensitive route pattern", "type": "pattern", "default": "(?i)(balance|name[-_ ]?(enquiry|inquiry|lookup)|admin)", "max_bytes": 500}
+      ],
+      "variants": [
+        {"formula": {"function": "and", "children": [
+          {"function": "matches_pattern", "children": [{"$role": "route"}, {"$param": "sensitive_pattern"}]},
+          {"function": "is_novel", "named_children": {"set": {"$definition": "key_routes"}, "value": {"$role": "route"}, "lookback": {"$param": "lookback"}}}
+        ]}}
+      ]
+    },
+    {
+      "id": "probe_markers",
+      "name": "Probe or test markers in the narration",
+      "description": "The narration or reference contains a probe or test marker.",
+      "rationale": "Attackers label their probing transactions. Legitimate tests should run in a sandbox or in a declared test window.",
+      "score": 100,
+      "parameters": [
+        {"id": "pattern", "label": "Marker pattern", "type": "pattern", "default": "(?i)(\\bprobe\\b|limit[-_ ]?probe|test[-_ ]?(payout|transfer|transaction|txn))", "max_bytes": 500}
+      ],
+      "variants": [
+        {"formula": {"function": "matches_pattern", "children": [{"$role": "narration"}, {"$param": "pattern"}]}}
+      ]
+    },
+    {
+      "id": "dummy_destination",
+      "name": "Dummy counterparty number",
+      "description": "The counterparty is on the dummy-destinations list, or is a short prefix followed by seven zeros.",
+      "rationale": "Placeholder numbers are used to test whether a key works without moving money to a real account.",
+      "score": 100,
+      "parameters": [
+        {"id": "pattern", "label": "Dummy number pattern", "type": "pattern", "default": "^\\+?[0-9]{2,6}0000000$", "max_bytes": 500}
+      ],
+      "variants": [
+        {"formula": {"function": "or", "children": [
+          {"function": "in_custom_list", "named_children": {"list": {"$list": "dummy_destinations"}, "value": {"$role": "counterparty"}}},
+          {"function": "matches_pattern", "children": [{"$role": "counterparty"}, {"$param": "pattern"}]}
+        ]}}
+      ]
+    },
+    {
+      "id": "micro_amount_burst",
+      "name": "Burst of very small amounts on one key",
+      "description": "Requests on this key at or below the small-amount limit within the window reach the threshold.",
+      "rationale": "Several tiny debits in a row check that a key and a route work before a real attack. Declared test windows are not taken into account.",
+      "score": 50,
+      "parameters": [
+        {"id": "max_amount", "label": "Small amount limit", "type": "number", "default": 1, "min": 0},
+        {"id": "window", "label": "Window", "type": "duration", "default": "PT30M"},
+        {"id": "min_count", "label": "Small requests", "type": "integer", "default": 3, "min": 1, "max": 10000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$record_id": true}, "aggregator": {"constant": "COUNT"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "api_key"}, "operator": {"constant": "="}, "value": {"$role": "api_key"}}},
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "amount"}, "operator": {"constant": "<="}, "value": {"$param": "max_amount"}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "min_count"}
+        ]}}
+      ]
+    },
+    {
+      "id": "amount_laddering",
+      "name": "Amounts climbing quickly on one key",
+      "description": "Earlier requests on this key within the window at a small fraction of this amount reach the threshold: small amounts first, then a much larger one.",
+      "rationale": "Attackers raise amounts step by step to find limits. This approximates a rising ladder by counting earlier requests at one tenth or less of the current amount.",
+      "score": 60,
+      "parameters": [
+        {"id": "spread", "label": "Spread (current amount divided by earlier amounts)", "type": "number", "default": 10, "min": 2, "max": 1000000},
+        {"id": "window", "label": "Window", "type": "duration", "default": "P1D"},
+        {"id": "min_earlier", "label": "Earlier small requests", "type": "integer", "default": 3, "min": 1, "max": 10000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$record_id": true}, "aggregator": {"constant": "COUNT"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "api_key"}, "operator": {"constant": "="}, "value": {"$role": "api_key"}}},
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "amount"}, "operator": {"constant": "<="}, "value": {"function": "divide", "children": [{"$role": "amount"}, {"$param": "spread"}]}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "min_earlier"}
+        ]}}
+      ]
+    },
+    {
+      "id": "out_of_band_callback",
+      "name": "Out-of-band callback domain",
+      "description": "The callback URL or the narration names a request-capture or tunnelling service.",
+      "rationale": "Request-capture services collect callbacks and data during reconnaissance; real integrations call back to their own domains.",
+      "score": 100,
+      "parameters": [
+        {"id": "pattern", "label": "Domain pattern", "type": "pattern", "default": "(?i)(webhook\\.site|ngrok|interactsh|burpcollaborator|requestbin|\\.oast\\.)", "max_bytes": 500}
+      ],
+      "variants": [
+        {"formula": {"function": "or", "children": [
+          {"function": "matches_pattern", "children": [{"$role": "callback_url"}, {"$param": "pattern"}]},
+          {"function": "matches_pattern", "children": [{"$role": "narration"}, {"$param": "pattern"}]}
+        ]}, "note": "Checks the callback URL and the narration."},
+        {"formula": {"function": "matches_pattern", "children": [{"$role": "callback_url"}, {"$param": "pattern"}]}, "note": "Checks the callback URL only (no narration field)."},
+        {"formula": {"function": "matches_pattern", "children": [{"$role": "narration"}, {"$param": "pattern"}]}, "note": "Checks the narration only (no callback URL field)."}
+      ]
+    },
+    {
+      "id": "exposed_client_fingerprint",
+      "name": "Client shared with an exposed vendor",
+      "description": "The user agent is on the exposed-client-fingerprints list.",
+      "rationale": "When one vendor's integration is compromised, every merchant using the same client software is at higher risk for a while. The list starts empty.",
+      "score": 20,
+      "parameters": [],
+      "variants": [
+        {"formula": {"function": "in_custom_list", "named_children": {"list": {"$list": "exposed_fingerprints"}, "value": {"$role": "user_agent"}}}}
+      ]
+    }
+  ],
+  "limitations": [
+    "Requests blocked earlier by a web application firewall are not seen by these rules; firewall events would need to be ingested as records.",
+    "Novelty rules answer unknown, and are skipped, until the seen-value sets have recorded at least the lookback window of traffic.",
+    "Rules that read a list do nothing until your team adds entries to the list."
+  ]
+}

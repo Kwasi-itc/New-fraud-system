@@ -1,0 +1,13 @@
+{
+  "contract_command": ["/usr/local/bin/adaptation-contract"],
+  "artifact_directory": "/data/artifacts",
+  "provider": "bedrock",
+  "bedrock": {
+    "model_id": "REPLACE_WITH_BEDROCK_INFERENCE_PROFILE_OR_MODEL_ID",
+    "max_tokens": 16000,
+    "structured_output": "tool"
+  },
+  "retry": {"max_retries": 3, "base_backoff_seconds": 2, "max_backoff_seconds": 30, "max_retry_after_seconds": 120},
+  "codex_timeout_seconds": 300,
+  "evidence_fields": {"transactions": ["amount", "currency"]}
+}

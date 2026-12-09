@@ -1,0 +1,975 @@
+{
+  "version": 2,
+  "source": "gh-pep-judiciary",
+  "parser": "gh-pep-v1",
+  "records": [
+    {
+      "id": "gh-pep-jud-0001",
+      "name": "Kwasi Anin-Yeboah",
+      "type": "Person",
+      "aliases": [
+        "Kwasi Anin-Yeboah",
+        "Justice Kwasi Anin-Yeboah",
+        "Anin-Yeboah"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former Chief Justice of the Republic of Ghana (7 January 2020 – 24 May 2023)",
+          "Judicial Branch: Supreme Court of Ghana (Retired)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former Chief Justice of the Republic of Ghana (7 January 2020 – 24 May 2023); Status: cooling_off; Court: Supreme Court of Ghana (Retired); Period: 7 January 2020 – 24 May 2023"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Judicial Status"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0002",
+      "name": "Gertrude Torkornoo",
+      "type": "Person",
+      "aliases": [
+        "Justice Gertrude Torkornoo",
+        "Gertrude Torkornoo",
+        "Torkornoo"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former Chief Justice of the Republic of Ghana (6 June 2023 – 1 September 2025)",
+          "Judicial Branch: Supreme Court of Ghana (Retired)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former Chief Justice of the Republic of Ghana (6 June 2023 – 1 September 2025); Status: cooling_off; Court: Supreme Court of Ghana (Retired); Period: 6 June 2023 – 1 September 2025"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Judicial Status"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0003",
+      "name": "Paul Baffoe-Bonnie",
+      "type": "Person",
+      "aliases": [
+        "Justice Paul Baffoe-Bonnie",
+        "Baffoe-Bonnie",
+        "Paul Baffoe-Bonnie"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Chief Justice of the Republic of Ghana, Head of the Judiciary",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Chief Justice of the Republic of Ghana, Head of the Judiciary; Status: active; Court: Supreme Court of Ghana; Period: 17 November 2025 –"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0004",
+      "name": "Gabriel Pwamang",
+      "type": "Person",
+      "aliases": [
+        "Justice Gabriel Pwamang",
+        "Gabriel Pwamang",
+        "Pwamang"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 29 June 2015 by President John Mahama"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0005",
+      "name": "Avril Lovelace-Johnson",
+      "type": "Person",
+      "aliases": [
+        "Lovelace-Johnson",
+        "Avril Lovelace-Johnson",
+        "Justice Avril Lovelace-Johnson"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 17 December 2019 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0006",
+      "name": "Issifu Omoro Tanko Amadu",
+      "type": "Person",
+      "aliases": [
+        "Justice Issifu Omoro Tanko Amadu",
+        "Issifu Omoro Tanko Amadu",
+        "Amadu"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 22 May 2020 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0007",
+      "name": "Henrietta Mensa-Bonsu",
+      "type": "Person",
+      "aliases": [
+        "Henrietta Mensa-Bonsu",
+        "Justice Henrietta Mensa-Bonsu",
+        "Mensa-Bonsu"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 26 May 2020 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0008",
+      "name": "Yonny Kulendi",
+      "type": "Person",
+      "aliases": [
+        "Kulendi",
+        "Yonny Kulendi",
+        "Justice Yonny Kulendi"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 26 May 2020 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0009",
+      "name": "Samuel Adibu Asiedu",
+      "type": "Person",
+      "aliases": [
+        "Justice Samuel Adibu Asiedu",
+        "Samuel Adibu Asiedu",
+        "Asiedu"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 28 December 2022 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0010",
+      "name": "George Kingsley Koomson",
+      "type": "Person",
+      "aliases": [
+        "Koomson",
+        "George Kingsley Koomson",
+        "Justice George Kingsley Koomson"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 5 April 2023 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0011",
+      "name": "Ernest Gaewu",
+      "type": "Person",
+      "aliases": [
+        "Ernest Gaewu",
+        "Justice Ernest Gaewu",
+        "Gaewu"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 5 April 2023 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0012",
+      "name": "Henry Anthony Kwofie",
+      "type": "Person",
+      "aliases": [
+        "Henry Anthony Kwofie",
+        "Kwofie",
+        "Justice Henry Anthony Kwofie"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 January 2024 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0013",
+      "name": "Yaw Darko Asare",
+      "type": "Person",
+      "aliases": [
+        "Yaw Darko Asare",
+        "Justice Yaw Darko Asare",
+        "Asare"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 January 2024 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0014",
+      "name": "Richard Adjei-Frimpong",
+      "type": "Person",
+      "aliases": [
+        "Justice Richard Adjei-Frimpong",
+        "Richard Adjei-Frimpong",
+        "Adjei-Frimpong"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 January 2024 by President Nana Akufo-Addo"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0015",
+      "name": "Senyo Dzamefe",
+      "type": "Person",
+      "aliases": [
+        "Dzamefe",
+        "Justice Senyo Dzamefe",
+        "Senyo Dzamefe"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 July 2025 by President John Mahama"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0016",
+      "name": "Dennis Dominic Adjei",
+      "type": "Person",
+      "aliases": [
+        "Adjei",
+        "Dennis Dominic Adjei",
+        "Justice Dennis Dominic Adjei"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 July 2025 by President John Mahama"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0017",
+      "name": "Gbiel Simon Suurbaareh",
+      "type": "Person",
+      "aliases": [
+        "Suurbaareh",
+        "Gbiel Simon Suurbaareh",
+        "Justice Gbiel Simon Suurbaareh"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 July 2025 by President John Mahama"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0018",
+      "name": "Janapare Bartels-Kodwo",
+      "type": "Person",
+      "aliases": [
+        "Bartels-Kodwo",
+        "Justice Janapare Bartels-Kodwo",
+        "Janapare Bartels-Kodwo"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 July 2025 by President John Mahama"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0019",
+      "name": "Hafisata Amaleboba",
+      "type": "Person",
+      "aliases": [
+        "Amaleboba",
+        "Hafisata Amaleboba",
+        "Justice Hafisata Amaleboba"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 July 2025 by President John Mahama"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0020",
+      "name": "Kweku Tawiah Ackaah-Boafo",
+      "type": "Person",
+      "aliases": [
+        "Ackaah-Boafo",
+        "Kweku Tawiah Ackaah-Boafo",
+        "Justice Kweku Tawiah Ackaah-Boafo"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Supreme Court of Ghana",
+          "Judicial Branch: Supreme Court of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Supreme Court of Ghana; Status: active; Court: Supreme Court of Ghana; Period: Appointed 3 July 2025 by President John Mahama"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0021",
+      "name": "Cyra Pamela C.A. Koranteng",
+      "type": "Person",
+      "aliases": [
+        "Koranteng",
+        "Justice Cyra Pamela C.A. Koranteng",
+        "Cyra Pamela C.A. Koranteng"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Judicial Secretary of the Republic of Ghana, Head of Judicial Administration",
+          "Judicial Branch: Judicial Service Administration / Court of Appeal"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Judicial Secretary of the Republic of Ghana, Head of Judicial Administration; Status: active; Court: Judicial Service Administration / Court of Appeal; Period: Appointed 2022"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-jud-0022",
+      "name": "Afia Serwah Asare-Botwe",
+      "type": "Person",
+      "aliases": [
+        "Afia Serwah Asare-Botwe",
+        "Asare-Botwe",
+        "Justice Afia Serwah Asare-Botwe"
+      ],
+      "source_reference": "https://judicial.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Justice of the Court of Appeal, High Court Financial & Economic Crimes Division",
+          "Judicial Branch: Court of Appeal of Ghana"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Justice of the Court of Appeal, High Court Financial & Economic Crimes Division; Status: active; Court: Court of Appeal of Ghana; Period: Appointed 2023"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Senior Judicial Figure)"
+        ],
+        "address": [
+          "Accra, Ghana"
+        ]
+      }
+    }
+  ]
+}

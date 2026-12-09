@@ -1,0 +1,1617 @@
+openapi: 3.0.3
+info:
+  title: Ingestion Service API
+  version: 0.1.0
+  description: |-
+    Standalone ingestion service for the new fraud platform.
+
+    Current implementation status:
+    - health and readiness endpoints
+    - service auth middleware
+    - upstream data-model-service contract client
+    - single-record ingest endpoints
+    - batch ingest endpoints
+    - CSV upload endpoint
+    - upload-log read endpoints
+    - payload validation against the published data model
+    - patch semantics
+    - direct writes into tenant schemas
+    - ingestion audit persistence
+    - durable outbox-event persistence
+    - idempotent response replay for repeated successful requests
+    - bounded CSV retry handling with terminal failure after max attempts
+
+    Remaining planned work:
+    - monitoring and scoring consumers
+    - dead-letter or quarantine flow for permanently failed CSV jobs
+tags:
+  - name: Health
+    description: Liveness and readiness endpoints for service monitoring.
+  - name: Tenant Ingestion
+    description: Tenant-scoped record ingestion endpoints.
+  - name: Tenant Queries
+    description: Tenant-scoped record lookup and aggregate query endpoints.
+  - name: Upload Logs
+    description: CSV upload and upload-log inspection endpoints.
+  - name: Deferred Ingest
+    description: Deferred ingest execution inspection and backlog monitoring endpoints.
+  - name: Statistical Definitions
+    description: |-
+      Tenant-scoped behavioural profile and seen-value set definitions (statistical
+      intelligence Phase 2). Profiles are maintained from rollup deltas and read by the
+      decision engine through `core_ingestion.entity_profiles_v1`; seen-value sets are
+      written in the ingest transaction and read through `core_ingestion.entity_seen_values_v1`.
+      Definitions (including those without rows yet) are published through
+      `core_ingestion.profile_definitions_v1` and `core_ingestion.seen_value_definitions_v1`.
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      description: |-
+        Lightweight process liveness check.
+
+        Use this to confirm the HTTP service is running. It does not verify database connectivity or
+        prove that the service is ready to execute ingestion work.
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+  /readyz:
+    get:
+      tags: [Health]
+      summary: Readiness probe
+      description: |-
+        Dependency-aware readiness check.
+
+        Use this before routing traffic to the service. A successful response means the service can
+        reach its configured database dependency and is ready to handle requests.
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '503':
+          description: Database is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyErrorResponse'
+  /v1/tenants/{tenantId}/ingest/{objectType}:
+    post:
+      tags: [Tenant Ingestion]
+      summary: Ingest one record
+      description: |-
+        Creates or updates one tenant-scoped record through the published ingestion contract.
+
+        The payload is validated against the current `data-model-service` contract for the tenant and
+        object type. Full-write semantics apply here, so required fields are enforced and `object_id`
+        must be present.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Record ingested
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    $ref: '#/components/schemas/IngestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '202':
+          description: Record queued for deferred ingest because the synchronous write path was saturated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deferred_ingest:
+                    $ref: '#/components/schemas/DeferredIngest'
+    patch:
+      tags: [Tenant Ingestion]
+      summary: Patch one record
+      description: |-
+        Partially updates one tenant-scoped record.
+
+        This uses patch semantics rather than full-write semantics. `object_id` is still required so
+        the service can locate the target record, but only the supplied fields are validated and applied.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Record patched
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    $ref: '#/components/schemas/IngestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '202':
+          description: Record patch queued for deferred ingest because the synchronous write path was saturated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deferred_ingest:
+                    $ref: '#/components/schemas/DeferredIngest'
+  /v1/tenants/{tenantId}/ingest/{objectType}/batch:
+    post:
+      tags: [Tenant Ingestion]
+      summary: Ingest a batch of records
+      description: |-
+        Ingests multiple records of the same object type in one synchronous request.
+
+        Each row is validated against the tenant's published contract. This is the direct batch form of
+        the single-record ingest flow and is intended for callers that already have records in JSON form
+        rather than CSV.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+      responses:
+        '200':
+          description: Batch ingested
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IngestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+    patch:
+      tags: [Tenant Ingestion]
+      summary: Patch a batch of records
+      description: |-
+        Partially updates multiple records of the same object type in one synchronous request.
+
+        This is the batch form of patch ingestion. Each record must still identify its target with
+        `object_id`, but only the supplied fields are validated and applied.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+      responses:
+        '200':
+          description: Batch patched
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IngestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /v1/tenants/{tenantId}/records/{objectType}:
+    get:
+      tags: [Tenant Queries]
+      summary: List records for one object type
+      description: |-
+        Returns records for one tenant object type.
+
+        Use this for simple record browsing or lightweight lookups when you already know the object
+        type and just need a bounded list of records.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+        - name: limit
+          in: query
+          description: Maximum number of records to return. If omitted, the service uses its default limit.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Record list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /v1/tenants/{tenantId}/records/{objectType}/search:
+    get:
+      tags: [Tenant Queries]
+      summary: Search records by one field value
+      description: |-
+        Returns records for one object type that match a single field/value lookup.
+
+        This is a simple query endpoint for exact field matching rather than a broad search surface.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+        - name: field
+          in: query
+          required: true
+          description: Field name to match within the target object type.
+          schema:
+            type: string
+        - name: value
+          in: query
+          required: true
+          description: Field value to match.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of matching records to return. If omitted, the service uses its default limit.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Matching record list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /v1/tenants/{tenantId}/records/{objectType}/{objectId}:
+    get:
+      tags: [Tenant Queries]
+      summary: Get one record by object id
+      description: |-
+        Returns one tenant record by object type and object id.
+
+        Use this when you already know the record identifier and want the stored field values back.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+        - name: objectId
+          in: path
+          required: true
+          description: External record identifier used as the tenant-scoped lookup key.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /v1/tenants/{tenantId}/ingest/{objectType}/csv:
+    post:
+      tags: [Upload Logs]
+      summary: Upload a CSV file for asynchronous ingestion
+      description: |-
+        Uploads a CSV file for worker-driven asynchronous ingestion.
+
+        The API stores the upload and creates an upload-log record immediately, then the background
+        worker claims the uploaded file and processes rows through the same validation and write path
+        used by batch ingestion.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [create, patch]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required: [file]
+      responses:
+        '202':
+          description: Upload accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upload_log:
+                    $ref: '#/components/schemas/UploadLog'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /v1/tenants/{tenantId}/ingest/{objectType}/upload-logs:
+    get:
+      tags: [Upload Logs]
+      summary: List upload logs for one tenant/object type
+      description: |-
+        Lists CSV upload logs for one tenant and object type.
+
+        Use this to inspect asynchronous ingestion progress, including whether uploads are still queued,
+        currently processing, completed successfully, or failed.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/ObjectType'
+      responses:
+        '200':
+          description: Upload-log list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upload_logs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UploadLog'
+  /v1/tenants/{tenantId}/query/aggregate:
+    post:
+      tags: [Tenant Queries]
+      summary: Execute a tenant-scoped aggregate query
+      description: |-
+        Executes a constrained aggregate query inside the tenant schema.
+
+        This endpoint exists primarily for decision-time aggregate pushdown from `decision-engine-service`.
+        It validates the object type, field names, aggregate, and filter structure against the published
+        tenant model and returns only the aggregate result.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AggregateQueryRequest'
+      responses:
+        '200':
+          description: Aggregate result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AggregateQueryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /v1/upload-logs/{uploadLogId}:
+    get:
+      tags: [Upload Logs]
+      summary: Get one upload log
+      description: |-
+        Returns one upload-log record by id.
+
+        Use this to poll the detailed state of a previously uploaded CSV job, including row counts,
+        attempt counts, terminal failure details, and current processing status.
+      parameters:
+        - name: uploadLogId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Upload log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  upload_log:
+                    $ref: '#/components/schemas/UploadLog'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /v1/deferred-ingests/{deferredIngestId}:
+    get:
+      tags: [Deferred Ingest]
+      summary: Get one deferred ingest execution
+      description: |-
+        Returns one deferred ingest execution by id.
+
+        Use this to poll the state of a single-record ingest request that was accepted with `202`
+        because the synchronous write path was saturated. A deferred ingest remains queued until a
+        worker claims it, processes it through the normal ingest service path, and marks it as
+        completed or failed.
+      parameters:
+        - name: deferredIngestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Deferred ingest execution
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deferred_ingest:
+                    $ref: '#/components/schemas/DeferredIngest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /v1/admin/deferred-ingest-metrics:
+    get:
+      tags: [Deferred Ingest]
+      summary: Get deferred ingest backlog and drain metrics
+      description: |-
+        Returns a database-backed snapshot of deferred ingest backlog and recent worker outcomes.
+
+        These metrics are intended to show whether overflowed single-record ingests are piling up
+        or draining successfully after the API falls back to asynchronous worker processing.
+      responses:
+        '200':
+          description: Deferred ingest metrics snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deferred_ingest_metrics:
+                    $ref: '#/components/schemas/DeferredIngestMetrics'
+  /v1/admin/rollup-metrics:
+    get:
+      tags: [Statistical Definitions]
+      summary: Get rollup, profile and seen-value pipeline metrics
+      description: |-
+        Returns the serving process's rollup counters (aggregate SQL timings, fallbacks,
+        shadow and reconcile mismatches; these cover only the API process, not the worker)
+        and a database-backed `pipeline` snapshot that includes the work of every worker:
+        pending delta backlog and oldest pending delta age per definition, dirty profile
+        entities, and seen-value sets by record marker backfill state.
+
+        Every count is bounded (see the field descriptions), so a scrape never scans an
+        arbitrarily large backlog. A failed database read returns 503.
+
+        Requires capability `metrics:read`.
+      responses:
+        '200':
+          description: Rollup metrics snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rollup_metrics:
+                    $ref: '#/components/schemas/RollupMetrics'
+                required: [rollup_metrics]
+        '503':
+          description: A database read failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+  /v1/tenants/{tenantId}/profiles:
+    post:
+      tags: [Statistical Definitions]
+      summary: Create a behavioural profile
+      description: |-
+        Creates a profile-purpose rollup definition for `entity_field` and, when `segment_field`
+        is given, a second peer-group definition grouped by the segment. Both start in `capturing`
+        and are backfilled by the rollup worker; profiles are recomputed by the profile refresh job.
+
+        Fields are validated against the tenant's published data model and the definitions are
+        stamped with its revision. `time_field` must be a timestamp; `value_field` must be an
+        `int` or `float` field, or the record lookup field (counts only). Records covered by an
+        active training exclusion (`core.training_exclusions_v1`) are left out of the profile.
+
+        Idempotency: send `Idempotency-Key` to make retries safe. An identical retry (same
+        parsed request body) within 7 days returns `200` with the body of the original `201`
+        and `Idempotent-Replayed: true`, without validating again or creating anything. A
+        different request under the same key returns `409` with `code: idempotency_key_reused`.
+        Keys are scoped per tenant and endpoint and are kept for 7 days; a failed create keeps
+        no key.
+
+        Requires capability `ingest:write`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/DefinitionIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfileRequest'
+      responses:
+        '200':
+          description: Idempotent replay of an earlier identical create (`Idempotent-Replayed` is `true`).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  definitions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProfileWithRollup'
+                required: [definitions]
+        '201':
+          description: Created entity definition, followed by the peer-group definition when requested.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  definitions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProfileWithRollup'
+                required: [definitions]
+        '400':
+          $ref: '#/components/responses/DefinitionBadRequest'
+        '409':
+          description: |-
+            The name is taken, an active profile with the same fields exists, the per-table rollup
+            definition cap would be exceeded, `expected_model_revision` no longer matches, or
+            `Idempotency-Key` was used for a different request (`code: idempotency_key_reused`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefinitionConflict'
+        '502':
+          $ref: '#/components/responses/DataModelUnavailable'
+    get:
+      tags: [Statistical Definitions]
+      summary: List profile definitions
+      description: |-
+        Lists the tenant's profile definitions (entity and peer-group scopes, all statuses)
+        with their underlying rollup definitions and backfill progress, in (`name`, `scope`)
+        order, one keyset page at a time. The default page (500) holds every definition of a
+        tenant within the per-table caps; follow `next_cursor` until it is `null` to read
+        more. Requires capability `records:read`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/DefinitionListLimit'
+        - $ref: '#/components/parameters/DefinitionListCursor'
+      responses:
+        '200':
+          description: Profile definitions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  definitions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProfileWithRollup'
+                  next_cursor:
+                    type: string
+                    nullable: true
+                    description: Opaque cursor of the next page; `null` on the last page.
+                required: [definitions]
+        '400':
+          $ref: '#/components/responses/DefinitionBadRequest'
+  /v1/tenants/{tenantId}/profiles/{profileName}/disable:
+    post:
+      tags: [Statistical Definitions]
+      summary: Disable a profile
+      description: |-
+        Disables the entity and peer-group rollup definitions of the named profile. Capture stops
+        once ingestion replicas refresh their definition cache (at most a few seconds). Stored
+        profiles remain readable through `entity_profiles_v1` with `definition_status = disabled`.
+        Requires capability `ingest:write`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: profileName
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_]{0,62}$'
+      responses:
+        '200':
+          description: Disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '400':
+          $ref: '#/components/responses/DefinitionBadRequest'
+        '404':
+          $ref: '#/components/responses/DefinitionNotFound'
+  /v1/statistical-definitions/name-constraints:
+    get:
+      tags: [Statistical Definitions]
+      summary: Name rules of profiles and seen-value sets
+      description: |-
+        Requires records:read (the same capability as listing profiles and seen-value sets). Returns the name
+        patterns that profile and seen-value set creation enforce, read from the same validator, so rule authoring
+        clients do not keep their own copy. Decision-engine rule functions (profile_stat, z_score, percentile_rank,
+        ratio_to_baseline, time_of_day_rarity, is_novel) refer to these names. The response is the same for every
+        tenant and reads no data.
+      responses:
+        '200':
+          description: Name constraints
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatisticalDefinitionNameConstraints'
+        '401': {description: Missing or invalid credentials}
+        '403': {description: Missing records:read or no tenant in the credential}
+  /v1/tenants/{tenantId}/seen-value-sets:
+    post:
+      tags: [Statistical Definitions]
+      summary: Create a seen-value set
+      description: |-
+        Creates a set that records, inside the ingest transaction, whether an
+        (`entity_field`, `value_field`) pair has been seen for the tenant table. Writes are
+        insert-if-absent with a throttled `last_seen_at`; each entity is capped at
+        `cardinality_cap` distinct values, beyond which consumers must answer "unknown".
+        Sightings are recorded from `coverage_start_at` onwards. Training exclusions do not
+        remove sightings; the record marker view reports `training_excluded` per record
+        instead (see the service README for the sound uses).
+
+        Idempotency: as for profile creation (`Idempotency-Key`; identical retry `200` with the
+        original body and `Idempotent-Replayed: true`; different request `409`
+        `idempotency_key_reused`; 7-day retention).
+
+        Requires capability `ingest:write`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/DefinitionIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSeenValueSetRequest'
+      responses:
+        '200':
+          description: Idempotent replay of an earlier identical create (`Idempotent-Replayed` is `true`).
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeenValueSetDefinition'
+        '201':
+          description: Created seen-value set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeenValueSetDefinition'
+        '400':
+          $ref: '#/components/responses/DefinitionBadRequest'
+        '409':
+          description: |-
+            The name is taken, `expected_model_revision` no longer matches, or `Idempotency-Key`
+            was used for a different request (`code: idempotency_key_reused`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DefinitionConflict'
+        '502':
+          $ref: '#/components/responses/DataModelUnavailable'
+    get:
+      tags: [Statistical Definitions]
+      summary: List seen-value sets
+      description: |-
+        Lists the tenant's seen-value sets (all statuses) in `name` order, one keyset page at a
+        time. The default page (500) holds every set of a typical tenant; follow `next_cursor`
+        until it is `null` to read more. Requires capability `records:read`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/DefinitionListLimit'
+        - $ref: '#/components/parameters/DefinitionListCursor'
+      responses:
+        '200':
+          description: Seen-value sets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  definitions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SeenValueSetDefinition'
+                  next_cursor:
+                    type: string
+                    nullable: true
+                    description: Opaque cursor of the next page; `null` on the last page.
+                required: [definitions]
+        '400':
+          $ref: '#/components/responses/DefinitionBadRequest'
+  /v1/tenants/{tenantId}/seen-value-sets/{definitionId}/disable:
+    post:
+      tags: [Statistical Definitions]
+      summary: Disable a seen-value set
+      description: |-
+        Stops recording sightings for the set once ingestion replicas refresh their definition
+        cache. Existing sightings remain readable with `definition_status = disabled` until pruned.
+        Requires capability `ingest:write`.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: definitionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '400':
+          $ref: '#/components/responses/DefinitionBadRequest'
+        '404':
+          $ref: '#/components/responses/DefinitionNotFound'
+components:
+  headers:
+    IdempotentReplayed:
+      description: '`true` when the response replays an earlier identical create.'
+      schema:
+        type: string
+        enum: ['true']
+  parameters:
+    DefinitionIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |-
+        Client-chosen key (1-255 printable ASCII characters) making a create safe to retry.
+        Scoped per tenant and endpoint; honoured for 7 days. An invalid key returns `400` with
+        `code: invalid_idempotency_key`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    DefinitionListLimit:
+      name: limit
+      in: query
+      required: false
+      description: 'Page size. Outside 1-1000 returns `400` with `code: invalid_limit`.'
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 500
+    DefinitionListCursor:
+      name: cursor
+      in: query
+      required: false
+      description: '`next_cursor` of the previous page. A value not returned by this endpoint returns `400` with `code: invalid_cursor`.'
+      schema:
+        type: string
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      description: Tenant identifier. This must match a tenant known to `data-model-service`.
+      schema:
+        type: string
+        format: uuid
+    ObjectType:
+      name: objectType
+      in: path
+      required: true
+      description: Logical object type to ingest or query. In practice this is the tenant data-model table name, such as `transactions`, `accounts`, or `customers`.
+      schema:
+        type: string
+        example: transactions
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: Idempotency conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ValidationFailed:
+      description: Payload validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationFailureEnvelope'
+    DefinitionBadRequest:
+      description: Invalid tenant id, request body, or field reference.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SimpleError'
+    DefinitionNotFound:
+      description: No such definition for the tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SimpleError'
+    DataModelUnavailable:
+      description: The tenant's published data model could not be read.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SimpleError'
+  schemas:
+    StatisticalDefinitionNameConstraints:
+      type: object
+      required: [profile, seen_value_set]
+      properties:
+        profile: {$ref: '#/components/schemas/StatisticalDefinitionNameConstraint'}
+        seen_value_set: {$ref: '#/components/schemas/StatisticalDefinitionNameConstraint'}
+    StatisticalDefinitionNameConstraint:
+      type: object
+      required: [pattern]
+      properties:
+        pattern: {type: string, description: 'RE2 pattern the whole name must match, for example ^[a-z][a-z0-9_]{0,62}$.'}
+    StatusResponse:
+      type: object
+      properties:
+        status:
+          type: string
+      required: [status]
+    ReadyErrorResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        error:
+          type: string
+      required: [status, error]
+    IngestResult:
+      type: object
+      description: Result for one ingested record after validation and write processing.
+      properties:
+        object_id:
+          type: string
+          description: External record identifier used as the tenant-scoped lookup key for the ingested object.
+        action:
+          type: string
+          enum: [created, updated]
+          description: Whether the write created a new record or updated an existing one.
+        revision_id:
+          type: string
+          description: Published data-model revision used to validate this write.
+        replayed:
+          type: boolean
+          description: True when the service replayed a previously successful idempotent response instead of writing again.
+      required: [object_id, action, revision_id]
+    RecordLookup:
+      type: object
+      description: Stored tenant record returned by the record lookup endpoints.
+      properties:
+        object_id:
+          type: string
+          description: External record identifier used as the tenant-scoped lookup key.
+        object_type:
+          type: string
+          description: Logical object type for the record. This matches the tenant data-model table name.
+          example: transactions
+        fields:
+          type: object
+          additionalProperties: true
+          description: Stored field values for the record.
+      required: [object_id, object_type, fields]
+      example:
+        object_id: txn_100234
+        object_type: transactions
+        fields:
+          amount: 12500
+          currency: USD
+          customer_id: cust_778
+    RecordResponse:
+      type: object
+      description: Envelope for a single record lookup.
+      properties:
+        record:
+          $ref: '#/components/schemas/RecordLookup'
+      required: [record]
+    RecordListResponse:
+      type: object
+      description: Envelope for a list of records returned by list or search endpoints.
+      properties:
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecordLookup'
+      required: [records]
+    ValidationError:
+      type: object
+      description: Field-level validation failure for one record in an ingest request.
+      properties:
+        object_id:
+          type: string
+          description: Record identifier when available. This may be omitted if the payload could not be tied to one object.
+        field:
+          type: string
+          description: Field name that failed validation.
+        code:
+          type: string
+          description: Machine-readable validation code.
+        message:
+          type: string
+          description: Human-readable explanation of the validation failure.
+      required: [field, code, message]
+    ErrorEnvelope:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          required: [code, message]
+      required: [error]
+    ValidationFailureEnvelope:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          required: [code, message]
+        validation_errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationError'
+      required: [error, validation_errors]
+    UploadLog:
+      type: object
+      description: Tracked CSV upload and worker-processing state for asynchronous ingestion.
+      properties:
+        id:
+          type: string
+          description: Upload-log identifier.
+        tenant_id:
+          type: string
+          description: Tenant that owns the uploaded CSV job.
+        object_type:
+          type: string
+          description: Target logical object type. This matches the tenant table name used for ingestion.
+          example: transactions
+        mode:
+          type: string
+          enum: [create, patch]
+          description: Whether CSV rows are processed with full-write semantics or patch semantics.
+        filename:
+          type: string
+          description: Original uploaded filename.
+        content_type:
+          type: string
+          description: Uploaded file content type as received by the API.
+        status:
+          type: string
+          enum: [pending, uploaded, processing, completed, failed]
+          description: Current asynchronous processing state for the upload.
+        total_rows:
+          type: integer
+          description: Total number of CSV data rows detected in the upload.
+        successful_rows:
+          type: integer
+          description: Number of rows successfully written so far.
+        failed_rows:
+          type: integer
+          description: Number of rows that failed validation or processing.
+        attempt_count:
+          type: integer
+          description: Number of worker processing attempts made for this upload.
+        error_message:
+          type: string
+          description: Terminal or latest processing error when the upload has failed.
+      required: [id, tenant_id, object_type, mode, filename, content_type, status, total_rows, successful_rows, failed_rows, attempt_count]
+    DeferredIngest:
+      type: object
+      description: Deferred single-record ingest execution created when synchronous write admission is saturated.
+      properties:
+        id:
+          type: string
+          description: Deferred ingest execution identifier.
+        tenant_id:
+          type: string
+          description: Tenant that owns the deferred ingest request.
+        object_type:
+          type: string
+          description: Target logical object type. This matches the tenant table name used for ingestion.
+          example: transactions
+        mode:
+          type: string
+          enum: [create, patch]
+          description: Whether the deferred record will be processed with full-write semantics or patch semantics.
+        status:
+          type: string
+          enum: [queued, processing, completed, failed]
+          description: Current asynchronous processing state for the deferred ingest execution.
+        attempt_count:
+          type: integer
+          description: Number of worker processing attempts made for this deferred ingest execution.
+        error_message:
+          type: string
+          description: Terminal or latest processing error when the deferred ingest has failed.
+        requested_at:
+          type: string
+          format: date-time
+          description: Time the deferred ingest execution was created.
+        started_at:
+          type: string
+          format: date-time
+          description: Time a worker most recently started processing this execution.
+        completed_at:
+          type: string
+          format: date-time
+          description: Time the deferred ingest execution completed successfully or failed terminally.
+      required: [id, tenant_id, object_type, mode, status, attempt_count, requested_at]
+    DeferredIngestMetrics:
+      type: object
+      description: Database-backed snapshot of deferred ingest backlog, retries, and recent drain behavior.
+      properties:
+        queued_count:
+          type: integer
+          description: Number of deferred ingest executions currently waiting to be claimed by a worker.
+        processing_count:
+          type: integer
+          description: Number of deferred ingest executions currently being processed by workers.
+        completed_count:
+          type: integer
+          description: Total number of completed deferred ingest executions retained in the metadata table.
+        failed_count:
+          type: integer
+          description: Total number of terminally failed deferred ingest executions retained in the metadata table.
+        retry_pending_count:
+          type: integer
+          description: Number of queued deferred ingest executions that have already failed at least once and are waiting to retry.
+        retried_execution_count:
+          type: integer
+          description: Number of deferred ingest executions that required more than one processing attempt.
+        oldest_queued_requested_at:
+          type: string
+          format: date-time
+          description: Request time of the oldest currently queued deferred ingest, when one exists.
+        oldest_queued_age_seconds:
+          type: number
+          format: double
+          description: Age in seconds of the oldest currently queued deferred ingest.
+        recent_success_count:
+          type: integer
+          description: Number of deferred ingest executions completed in the last five minutes.
+        recent_failure_count:
+          type: integer
+          description: Number of deferred ingest executions that failed terminally in the last five minutes.
+        recent_retry_count:
+          type: integer
+          description: Number of retry attempts started in the last five minutes.
+        drain_rate_per_minute_last_5m:
+          type: number
+          format: double
+          description: Average number of completed deferred ingest executions per minute over the last five minutes.
+        snapshot_at:
+          type: string
+          format: date-time
+          description: Time the metrics snapshot was calculated.
+      required: [queued_count, processing_count, completed_count, failed_count, retry_pending_count, retried_execution_count, oldest_queued_age_seconds, recent_success_count, recent_failure_count, recent_retry_count, drain_rate_per_minute_last_5m, snapshot_at]
+    AggregateQueryRequest:
+      type: object
+      description: Request for one constrained aggregate query evaluated inside the tenant schema.
+      properties:
+        object_type:
+          type: string
+          description: Target logical object type to query. This is the tenant table name from the published data model.
+          example: transactions
+        aggregate:
+          type: string
+          enum: [count, count_distinct, sum, avg, min, max]
+          description: Aggregate function to execute.
+        field:
+          type: string
+          description: Field to aggregate. For `count`, this is still supplied so the request shape stays uniform.
+        filter:
+          $ref: '#/components/schemas/AggregateFilter'
+      required: [object_type, aggregate, field]
+    AggregateFilter:
+      type: object
+      description: Recursive filter tree used to constrain an aggregate query.
+      properties:
+        kind:
+          type: string
+          enum: [group, predicate]
+          description: Whether this node is a logical group or a leaf predicate.
+        operator:
+          type: string
+          enum: [and, or, not]
+          description: Logical operator for group nodes.
+        children:
+          type: array
+          description: Child filter nodes for group expressions.
+          items:
+            $ref: '#/components/schemas/AggregateFilter'
+        field:
+          type: string
+          description: Field name used by a predicate node.
+        op:
+          type: string
+          enum: [eq, neq, gt, gte, lt, lte, in, is_null, is_not_null, starts_with, ends_with]
+          description: Predicate operator for a leaf node.
+        value:
+          description: Comparison value for predicate operators that require one.
+    AggregateQueryResponse:
+      type: object
+      description: Aggregate result returned from a tenant-scoped query.
+      properties:
+        value:
+          description: Computed aggregate result.
+      required: [value]
+    SimpleError:
+      type: object
+      description: Error body returned by the statistical definition endpoints.
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: Machine-readable code for `invalid_idempotency_key`, `invalid_limit` and `invalid_cursor`; absent for other errors.
+      required: [error]
+    DefinitionConflict:
+      type: object
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          description: '`idempotency_key_reused` when `Idempotency-Key` was used for a different request; absent otherwise.'
+        current_model_revision:
+          type: string
+          description: Present when `expected_model_revision` did not match.
+        expected_model_revision:
+          type: string
+          description: Present when `expected_model_revision` did not match.
+      required: [error]
+    CreateProfileRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,62}$'
+          description: Profile name, unique per tenant. Rules reference profiles by name.
+        table_name:
+          type: string
+          description: Tenant data-model table.
+        entity_field:
+          type: string
+          description: Field identifying the profiled entity (for example `merchant_id`). May be the record lookup field.
+        time_field:
+          type: string
+          description: Timestamp field that places each record in time.
+        value_field:
+          type: string
+          description: '`int` or `float` field to profile, or the record lookup field for count-only profiles.'
+        partition_field:
+          type: string
+          description: Optional field giving separate baselines per value (for example product type). Must differ from `entity_field` and `segment_field`.
+        segment_field:
+          type: string
+          description: Optional field for an additional peer-group profile, used when an entity has too little history. Must differ from `entity_field`.
+        value_window_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+          default: 90
+        hourly_window_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+          default: 30
+        cap_quantile:
+          type: number
+          format: double
+          exclusiveMinimum: true
+          minimum: 0.5
+          maximum: 1
+          default: 0.999
+          description: Values above this quantile of the entity's histogram are capped when mean and variance are computed.
+        min_samples:
+          type: integer
+          minimum: 1
+          default: 30
+          description: Minimum sample count for `sufficient_history` in `entity_profiles_v1`.
+        expected_model_revision:
+          type: string
+          description: Optional optimistic check against the published data-model revision.
+      required: [name, table_name, entity_field, time_field, value_field]
+    ProfileDefinition:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        definition_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        scope:
+          type: string
+          enum: [entity, peer_group]
+        entity_definition_id:
+          type: string
+          format: uuid
+          description: For `peer_group` scope, the entity-scope definition it belongs to.
+        segment_field:
+          type: string
+        value_window_days:
+          type: integer
+        hourly_window_days:
+          type: integer
+        cap_quantile:
+          type: number
+          format: double
+        min_samples:
+          type: integer
+        last_refreshed_at:
+          type: string
+          format: date-time
+        last_full_sweep_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [tenant_id, definition_id, name, scope, value_window_days, hourly_window_days, cap_quantile, min_samples, created_at, updated_at]
+    RollupDefinition:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        table_name:
+          type: string
+        group_field:
+          type: string
+        time_field:
+          type: string
+        value_field:
+          type: string
+        value_type:
+          type: string
+          enum: [int, float, lookup_count]
+        purpose:
+          type: string
+          enum: [aggregate, profile]
+        partition_field:
+          type: string
+        model_version:
+          type: string
+          description: Published data-model revision the definition was validated against.
+        status:
+          type: string
+          enum: [capturing, backfilling, ready, disabled]
+        backfill_snapshot:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        all_activity_from:
+          type: string
+          format: date-time
+          nullable: true
+          description: |-
+            All-activity bucket totals (exclusion-adjusted counts plus the contribution of records
+            under training exclusion, `rollup_buckets_v1.all_*`) are complete for buckets starting at
+            or after this time; null means complete for every bucket. Only profile-purpose
+            definitions can carry a marker. A rebuild of the definition clears it.
+        backfill:
+          $ref: '#/components/schemas/RollupBackfillProgress'
+      required: [tenant_id, id, table_name, group_field, time_field, value_field, value_type, purpose, model_version, status, created_at, updated_at]
+    RollupBackfillProgress:
+      type: object
+      description: |-
+        Progress of the definition's current or last chunked backfill run; absent before the
+        first run. The run reads the tenant table in chunks of record keys and resumes from its
+        last committed chunk after an interruption. `rows_estimate` is the planner's estimate of
+        the table's rows when the run started, so `rows_scanned` may exceed it; while `status`
+        is `backfilling`, `rows_scanned / rows_estimate` approximates completion.
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Time of the last committed chunk.
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set when the run made the definition `ready`.
+        rows_scanned:
+          type: integer
+          format: int64
+        rows_estimate:
+          type: integer
+          format: int64
+          nullable: true
+        chunks:
+          type: integer
+      required: [run_id, started_at, updated_at, completed_at, rows_scanned, rows_estimate, chunks]
+    ProfileWithRollup:
+      type: object
+      properties:
+        profile:
+          $ref: '#/components/schemas/ProfileDefinition'
+        rollup:
+          $ref: '#/components/schemas/RollupDefinition'
+      required: [profile, rollup]
+    CreateSeenValueSetRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,62}$'
+          description: Set name, unique per tenant.
+        table_name:
+          type: string
+        entity_field:
+          type: string
+          description: Field identifying the entity (for example `api_key_id`). May be the record lookup field.
+        value_field:
+          type: string
+          description: Field whose distinct values are recorded per entity (for example `ip_address`). May be the record lookup field.
+        cardinality_cap:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          default: 1000
+        retention_days:
+          type: integer
+          minimum: 1
+          maximum: 1095
+          default: 400
+        expected_model_revision:
+          type: string
+      required: [name, table_name, entity_field, value_field]
+    SeenValueSetDefinition:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        table_name:
+          type: string
+        entity_field:
+          type: string
+        value_field:
+          type: string
+        cardinality_cap:
+          type: integer
+        retention_days:
+          type: integer
+        model_version:
+          type: string
+        status:
+          type: string
+          enum: [active, disabled]
+        coverage_start_at:
+          type: string
+          format: date-time
+          description: Earliest ingestion time from which every sighting is guaranteed to be recorded.
+        marker_backfill:
+          $ref: '#/components/schemas/SeenValueMarkerBackfill'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [tenant_id, id, name, table_name, entity_field, value_field, cardinality_cap, retention_days, model_version, status, coverage_start_at, created_at, updated_at]
+    SeenValueMarkerBackfill:
+      type: object
+      description: |-
+        Progress of the backfill of approximate record markers for records whose pair was set
+        before record markers existed (migration 000011).
+      properties:
+        state:
+          type: string
+          enum: [pending, running, complete, not_needed, skipped]
+          description: |-
+            `pending`/`running`: work outstanding. `complete`: every record visited once.
+            `not_needed`: the set was created after migration 000011, so every sighting since
+            `coverage_start_at` has an exact marker. `skipped`: the set was disabled first.
+        records_scanned:
+          type: integer
+          format: int64
+        markers_created:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+      required: [state, records_scanned, markers_created]
+    RollupMetrics:
+      type: object
+      properties:
+        aggregate_sql_total_nanos_by_path:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        aggregate_sql_count_by_path:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        rollup_fallback_reasons:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+        rollup_shadow_mismatch_total:
+          type: integer
+          format: int64
+        rollup_reconcile_mismatch_total:
+          type: integer
+          format: int64
+        rollup_all_activity_mismatch_total:
+          type: integer
+          format: int64
+          description: Reconcile runs (in the serving process) that found the all-activity totals of a profile-purpose rollup wrong where `all_activity_from` claimed them complete. The marker was advanced to the reconcile time; the definition stays ready because its exclusion-adjusted columns matched.
+        rollup_applier_lag_seconds:
+          type: number
+          description: Duration of the last apply pass in the serving process that applied anything (process-local; usually 0 on API replicas). Use `pipeline.oldest_pending_age_seconds` for database-wide lag.
+        rollup_pending_deltas:
+          type: integer
+          format: int64
+          description: Pending deltas across all definitions, counted up to 1,000,000.
+        rollup_pending_deltas_capped:
+          type: boolean
+          description: True when `rollup_pending_deltas` reached the 1,000,000 cap.
+        rollup_definitions_by_status:
+          type: object
+          additionalProperties:
+            type: integer
+        profile_refresh_failure_total:
+          type: integer
+          format: int64
+        profile_last_refresh_unix:
+          type: integer
+          format: int64
+        pipeline:
+          $ref: '#/components/schemas/RollupPipelineMetrics'
+    RollupPipelineMetrics:
+      type: object
+      properties:
+        pending_by_definition:
+          type: array
+          description: Non-disabled definitions with pending deltas, oldest backlog first, at most 100.
+          items:
+            $ref: '#/components/schemas/RollupDefinitionBacklog'
+        oldest_pending_age_seconds:
+          type: number
+          description: Largest `oldest_age_seconds` of `pending_by_definition` (0 when nothing is pending).
+        profile_dirty_entities:
+          type: integer
+          format: int64
+          description: Profile entities awaiting recompute, counted up to 10,000.
+        profile_dirty_entities_capped:
+          type: boolean
+        profile_urgent_dirty_entities:
+          type: integer
+          format: int64
+          description: Entities marked by training exclusion changes awaiting the urgent refresh, counted up to 10,000.
+        seen_marker_backfill_by_state:
+          type: object
+          additionalProperties:
+            type: integer
+      required: [pending_by_definition, oldest_pending_age_seconds, profile_dirty_entities, profile_dirty_entities_capped, profile_urgent_dirty_entities, seen_marker_backfill_by_state]
+    RollupDefinitionBacklog:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        definition_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [capturing, backfilling, ready]
+        pending_deltas:
+          type: integer
+          format: int64
+          description: Pending deltas of the definition, counted up to 10,000.
+        pending_deltas_capped:
+          type: boolean
+        oldest_captured_at:
+          type: string
+          format: date-time
+          description: Capture time of the definition's oldest pending delta.
+        oldest_age_seconds:
+          type: number
+      required: [tenant_id, definition_id, status, pending_deltas, pending_deltas_capped, oldest_captured_at, oldest_age_seconds]

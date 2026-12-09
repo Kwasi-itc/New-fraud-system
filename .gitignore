@@ -1,0 +1,59 @@
+# Go build and test artifacts
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+
+# Local Go cache
+.gocache/
+.gocache-test/
+
+# Logs
+server.log
+server.err.log
+*.log
+
+# Environment files
+.env
+.env.transflow
+.env.local
+.env.fraud
+.env.*.local
+pii-hmac.key
+# Local development identity material (never mount private keys into services)
+/.local/
+.local/case-auth/
+.local/auth-provider/
+.local/stress-python-deps/
+backend/stress-tests/database-scale-runs/
+.local/decision-commit-preview/
+backend/stress-tests/fraud_data/
+backend/stress-tests/internal-sync-replay-runs/
+backend/stress-tests/decision-benchmarks/
+
+# IDE and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local design/dev references
+ui_inspo/
+
+# Local IP geolocation databases (mounted at runtime)
+*.mmdb
+
+# Test results and temporary scrape artifacts
+test-results/
+playwright-report/
+*.html
+
+# The simulator serves this application asset (not a generated preview).
+!docker/fraud-simulation-ui/index.html
+
+__pycache__/

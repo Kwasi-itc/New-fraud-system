@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.pem
+# Run outputs: checkpoints, reports and real logs never belong in the repository.
+*.checkpoint.json
+runs/
+.local/

@@ -1,0 +1,25 @@
+{
+  "description": "Synthetic CSV access log (common-log-format timestamps) -> api_requests, object_id by hash",
+  "object_type": "api_requests",
+  "timezone": "Africa/Accra",
+  "event_time_field": "requested_at",
+  "input": {"format": "csv", "delimiter": ","},
+  "object_id": {
+    "hash_fields": ["requested_at", "client_ip", "key_id", "route", "http_method", "response_status"],
+    "prefix": "log-",
+    "include_source_position": true
+  },
+  "fields": {
+    "request_id": {"source": "request_id", "type": "string", "default": "-"},
+    "key_id": {"source": "api_key_id", "type": "string", "required": true, "pseudonymise": true},
+    "merchant_id": {"source": "merchant", "type": "string", "required": true},
+    "client_ip": {"source": "client_ip", "type": "string", "required": true, "pseudonymise": true},
+    "user_agent": {"source": "user_agent", "type": "string", "default": "-"},
+    "route": {"source": "path", "type": "string", "required": true},
+    "http_method": {"source": "method", "type": "string", "required": true},
+    "response_status": {"source": "status", "type": "int", "required": true},
+    "auth_result": {"source": "auth_result", "type": "string", "required": true},
+    "environment": {"value": "production", "type": "string"},
+    "requested_at": {"source": "time_local", "type": "timestamp", "format": "clf", "required": true}
+  }
+}

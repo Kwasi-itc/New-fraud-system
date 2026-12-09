@@ -1,0 +1,6 @@
+request_id,api_key_id,merchant,client_ip,user_agent,path,method,status,auth_result,time_local
+req-1001,key-merchant-a-01,merchant-a,192.0.2.20,okhttp/4.12.0,/v2/collections/debit,POST,200,success,27/Nov/2026:08:00:01 +0000
+,key-merchant-a-01,merchant-a,192.0.2.20,okhttp/4.12.0,/v2/collections/debit,POST,200,success,27/Nov/2026:08:00:01 +0000
+req-1003,key-merchant-e-01,merchant-e,198.51.100.30,"curl/8.4.0, (compatible)",/v2/payouts/credit,POST,402,success,29/Nov/2026:10:30:00 +0000
+req-1004,,merchant-e,198.51.100.30,curl/8.4.0,/v2/payouts/credit,POST,402,success,29/Nov/2026:10:31:00 +0000
+req-1005,key-merchant-f-01,merchant-f,2001:db8:1::5,Java/17.0.9,/v2/payouts/credit,POST,abc,success,29/Nov/2026:10:32:00 +0000

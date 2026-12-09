@@ -1,0 +1,74 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Kwasi-itc/New-fraud-system/backend/case-manager-service/internal/httpapi"
+	storepostgres "github.com/Kwasi-itc/New-fraud-system/backend/case-manager-service/internal/store/postgres"
+)
+
+type App struct {
+	cfg        Config
+	logger     *slog.Logger
+	db         *pgxpool.Pool
+	httpServer *http.Server
+}
+
+func New(cfg Config, logger *slog.Logger) (*App, error) {
+	verifier, err := cfg.APIAuth()
+	if err != nil {
+		return nil, err
+	}
+	gin.SetMode(cfg.GinMode)
+	if err := platformauth.ValidateEnvironment(); err != nil {
+		return nil, err
+	}
+
+	db, err := storepostgres.NewPool(context.Background(), cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Info("database pool initialized", "event", "database.pool_initialized", "pool_max_connections", db.Config().MaxConns, "user_auth_enabled", verifier != nil)
+	router := httpapi.NewRouter(logger, db, httpapi.RouterConfig{
+		Verifier: verifier.Platform(), UserVerifier: verifier, RequestTimeout: 15 * time.Second,
+
+		DecisionEngineURL:   cfg.DecisionEngineURL,
+		ScreeningServiceURL: cfg.ScreeningServiceURL,
+		IngestionServiceURL: cfg.IngestionServiceURL,
+		DataModelServiceURL: cfg.DataModelServiceURL,
+		BlobServiceURL:      cfg.BlobServiceURL,
+		OutboxPublisherURL:  cfg.OutboxPublisherURL,
+		HTTPClientTimeout:   cfg.HTTPClientTimeout,
+	})
+	server := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       20 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second,
+	}
+
+	return &App{cfg: cfg, logger: logger, db: db, httpServer: server}, nil
+}
+
+func (a *App) Run() error {
+	a.logger.Info("starting case manager service", "event", "api.starting", "port", a.cfg.Port, "request_timeout_ms", 15000, "log_level", a.cfg.LogLevel)
+	if err := a.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return fmt.Errorf("listen and serve: %w", err)
+	}
+	return nil
+}
+
+func (a *App) Close() {
+	if a.db != nil {
+		a.db.Close()
+	}
+}

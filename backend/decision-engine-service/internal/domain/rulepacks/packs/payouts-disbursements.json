@@ -1,0 +1,259 @@
+{
+  "id": "payouts-disbursements",
+  "version": 1,
+  "title": "Payouts and disbursements",
+  "summary": "Rules for payout, credit and disbursement requests: watch-listed or new beneficiaries, dormant accounts that suddenly pay out, payout volume far above the account's baseline and batches that drain a shared funding balance.",
+  "description": "Every rule scores one payout record at decision time. Thresholds, amounts and scores are starting points to backtest against your own payouts. Amount parameters are in the currency of the amount field.",
+  "prefix": "rpo",
+  "time_role": "event_time",
+  "roles": [
+    {"id": "event_time", "label": "Event time", "description": "When the payout was requested.", "types": ["timestamp"], "name_hints": ["created_at", "event_time", "occurred_at", "timestamp", "requested_at", "time"]},
+    {"id": "account", "label": "Paying account", "description": "Merchant, client or account that sends the payout.", "types": ["string"], "name_hints": ["merchant_id", "client_id", "account_id", "customer_id", "sender_id", "payer_id"]},
+    {"id": "counterparty", "label": "Beneficiary", "description": "Wallet, phone number or account credited.", "types": ["string"], "name_hints": ["beneficiary_account", "beneficiary", "destination_account", "customer_wallet", "recipient", "payee", "destination", "msisdn"]},
+    {"id": "amount", "label": "Amount", "description": "Payout amount.", "types": ["float", "int"], "name_hints": ["amount", "payout_amount", "value", "total"]},
+    {"id": "transaction_type", "label": "Transaction type", "description": "Field that tells payouts apart from other transactions on the same table.", "types": ["string"], "name_hints": ["txn_type", "transaction_type", "type", "direction", "kind"]},
+    {"id": "product", "label": "Product", "description": "Product or service the payout is requested on.", "types": ["string"], "name_hints": ["product_id", "product", "service_id", "product_code"]},
+    {"id": "source_ip", "label": "Source IP", "description": "IP address the request came from.", "types": ["ip_address", "string"], "name_hints": ["source_ip", "client_ip", "ip_address", "remote_ip", "ip"]},
+    {"id": "batch", "label": "Batch", "description": "Identifier of the uploaded batch the payout line belongs to.", "types": ["string"], "name_hints": ["batch_id", "batch", "upload_id", "file_id"]},
+    {"id": "funding_account", "label": "Funding account", "description": "Shared float or settlement account that funds the payout.", "types": ["string"], "name_hints": ["float_account_id", "funding_account_id", "funding_account", "settlement_account", "float_account", "pool_id"]},
+    {"id": "balance_before", "label": "Funding balance before", "description": "Balance of the funding account before this payout.", "types": ["float", "int"], "name_hints": ["float_balance_before", "balance_before", "available_balance", "funding_balance", "balance"]}
+  ],
+  "parameters": [
+    {"id": "payout_type", "label": "Payout type value", "description": "Value of the transaction type field that marks a payout.", "type": "text", "default": "payout", "max_bytes": 100}
+  ],
+  "definitions": [
+    {"id": "account_beneficiaries", "kind": "seen_value_set", "name": "account_beneficiaries", "description": "Beneficiaries each paying account has paid.", "entity_role": "account", "value_role": "counterparty", "cardinality_cap": 5000, "retention_days": 400},
+    {"id": "account_payout_amount", "kind": "profile", "name": "account_payout_amount", "description": "Payout amounts and hourly payout volume of each paying account.", "entity_role": "account", "value_role": "amount", "value_window_days": 30, "min_samples": 30}
+  ],
+  "lists": [
+    {"id": "watchlisted_beneficiaries", "name": "watchlisted_beneficiaries", "description": "Beneficiary accounts under investigation or linked to fraud. Every payout to them is declined until an entry is removed."},
+    {"id": "products_without_payout", "name": "products_without_payout_permission", "description": "Product identifiers that are not allowed to pay out. The application refuses these payouts; the rule scores the caller that tried."}
+  ],
+  "scenario": {
+    "title": "Payouts and disbursements (starter)",
+    "description": "Starter rules from the payouts and disbursements pack. Review, test and backtest before publishing.",
+    "thresholds": {"review": 30, "block_and_review": 60, "decline": 100},
+    "trigger": [
+      {"formula": {"function": "eq", "children": [{"$role": "transaction_type"}, {"$param": "payout_type"}]}, "note": "Scores only records whose transaction type is the payout value."},
+      {"formula": {"function": "eq", "children": [{"constant": 1}, {"constant": 1}]}, "note": "Scores every record on the table (no transaction type field bound)."}
+    ]
+  },
+  "rules": [
+    {
+      "id": "watchlisted_beneficiary",
+      "name": "Payout to a watch-listed beneficiary",
+      "description": "The beneficiary is on the watch-listed beneficiaries list.",
+      "rationale": "Accounts linked to fraud should not receive funds. The list starts empty; your team maintains it.",
+      "score": 100,
+      "parameters": [],
+      "variants": [
+        {"formula": {"function": "in_custom_list", "named_children": {"list": {"$list": "watchlisted_beneficiaries"}, "value": {"$role": "counterparty"}}}}
+      ]
+    },
+    {
+      "id": "product_without_payout",
+      "name": "Payout on a product without payout permission",
+      "description": "The product is on the products-without-payout-permission list.",
+      "rationale": "The application refuses these payouts anyway; scoring the attempt flags the caller, whose key may be in the wrong hands.",
+      "score": 60,
+      "parameters": [],
+      "variants": [
+        {"formula": {"function": "in_custom_list", "named_children": {"list": {"$list": "products_without_payout"}, "value": {"$role": "product"}}}}
+      ]
+    },
+    {
+      "id": "cross_product_payouts",
+      "name": "Payouts tried on several products from one IP",
+      "description": "Distinct products with payouts from this source IP within the window reach the threshold.",
+      "rationale": "One caller cycling through product identifiers is looking for one that pays out.",
+      "score": 100,
+      "parameters": [
+        {"id": "window", "label": "Window", "type": "duration", "default": "PT1H"},
+        {"id": "min_products", "label": "Distinct products", "type": "integer", "default": 3, "min": 2, "max": 1000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "product"}, "aggregator": {"constant": "COUNT_DISTINCT"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "source_ip"}, "operator": {"constant": "="}, "value": {"$role": "source_ip"}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "min_products"}
+        ]}}
+      ]
+    },
+    {
+      "id": "new_beneficiary_large_amount",
+      "name": "Large payout to a new beneficiary",
+      "description": "The account has not paid this beneficiary in the lookback window and the amount is at or above the account's 95th percentile payout.",
+      "rationale": "Stolen credentials are used to pay new mule accounts with amounts larger than usual. Unknown (skipped) until the account has enough payout history.",
+      "score": 40,
+      "parameters": [
+        {"id": "lookback", "label": "Lookback", "type": "duration", "default": "P90D"}
+      ],
+      "variants": [
+        {"formula": {"function": "and", "children": [
+          {"function": "is_novel", "named_children": {"set": {"$definition": "account_beneficiaries"}, "value": {"$role": "counterparty"}, "lookback": {"$param": "lookback"}}},
+          {"function": "gte", "children": [{"$role": "amount"}, {"function": "profile_stat", "named_children": {"profile": {"$definition": "account_payout_amount"}, "stat": {"constant": "p95"}}}]}
+        ]}}
+      ]
+    },
+    {
+      "id": "dormant_account_wakes",
+      "name": "Dormant account starts paying out",
+      "description": "The account had no records during the dormancy period before the burst window, and in the burst window it reaches the payout count or total.",
+      "rationale": "Dormant accounts with a good history are taken over and used for a burst of payouts.",
+      "score": 70,
+      "parameters": [
+        {"id": "dormancy", "label": "Dormancy period", "type": "duration", "default": "P60D"},
+        {"id": "burst_window", "label": "Burst window", "type": "duration", "default": "P1D"},
+        {"id": "min_count", "label": "Payouts in the burst window", "type": "integer", "default": 50, "min": 1, "max": 1000000},
+        {"id": "min_total", "label": "Total in the burst window", "type": "number", "default": 50000, "min": 0}
+      ],
+      "variants": [
+        {"formula": {"function": "and", "children": [
+          {"function": "lte", "children": [
+            {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$record_id": true}, "aggregator": {"constant": "COUNT"},
+              "filters": {"function": "List", "children": [
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "account"}, "operator": {"constant": "="}, "value": {"$role": "account"}}},
+                {"$between": {"from": "dormancy", "to": "burst_window"}}
+              ]}}},
+            {"constant": 0}
+          ]},
+          {"function": "or", "children": [
+            {"function": "gte", "children": [
+              {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$record_id": true}, "aggregator": {"constant": "COUNT"},
+                "filters": {"function": "List", "children": [
+                  {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "account"}, "operator": {"constant": "="}, "value": {"$role": "account"}}},
+                  {"$recent": "burst_window"}
+                ]}}},
+              {"$param": "min_count"}
+            ]},
+            {"function": "gte", "children": [
+              {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "amount"}, "aggregator": {"constant": "SUM"},
+                "filters": {"function": "List", "children": [
+                  {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "account"}, "operator": {"constant": "="}, "value": {"$role": "account"}}},
+                  {"$recent": "burst_window"}
+                ]}}},
+              {"$param": "min_total"}
+            ]}
+          ]}
+        ]}}
+      ]
+    },
+    {
+      "id": "daily_payout_cap",
+      "name": "Daily payouts above the default cap",
+      "description": "The account's payout total within the window, including this payout, is at or above the default cap.",
+      "rationale": "Accounts without a configured payout limit can be drained without bound. A default cap holds anything above it for review; per-account limits are not read by this rule.",
+      "score": 70,
+      "parameters": [
+        {"id": "cap", "label": "Default cap", "type": "number", "default": 100000, "min": 0},
+        {"id": "window", "label": "Window", "type": "duration", "default": "P1D"}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "amount"}, "aggregator": {"constant": "SUM"},
+            "filters": {"function": "List", "children": [
+              {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "account"}, "operator": {"constant": "="}, "value": {"$role": "account"}}},
+              {"$recent": "window"}
+            ]}}},
+          {"$param": "cap"}
+        ]}}
+      ]
+    },
+    {
+      "id": "payout_velocity_spike",
+      "name": "Payout volume far above the account's hourly baseline",
+      "description": "The account's payout total or count over the last hour divided by its 99th percentile hourly total or count reaches the multiple.",
+      "rationale": "A taken-over account pays out far faster than its own history. Unknown (skipped) until the profile has enough history.",
+      "score": 50,
+      "parameters": [
+        {"id": "multiple", "label": "Multiple of the hourly baseline", "type": "number", "default": 5, "min": 1, "max": 1000},
+        {"id": "window", "label": "Window (keep at one hour to match the hourly baseline)", "type": "duration", "default": "PT1H"}
+      ],
+      "variants": [
+        {"formula": {"function": "or", "children": [
+          {"function": "gte", "children": [
+            {"function": "ratio_to_baseline", "named_children": {
+              "aggregate": {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "amount"}, "aggregator": {"constant": "SUM"},
+                "filters": {"function": "List", "children": [
+                  {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "account"}, "operator": {"constant": "="}, "value": {"$role": "account"}}},
+                  {"$recent": "window"}
+                ]}}},
+              "profile": {"$definition": "account_payout_amount"}, "stat": {"constant": "hourly_sum_p99"}}},
+            {"$param": "multiple"}
+          ]},
+          {"function": "gte", "children": [
+            {"function": "ratio_to_baseline", "named_children": {
+              "aggregate": {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$record_id": true}, "aggregator": {"constant": "COUNT"},
+                "filters": {"function": "List", "children": [
+                  {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "account"}, "operator": {"constant": "="}, "value": {"$role": "account"}}},
+                  {"$recent": "window"}
+                ]}}},
+              "profile": {"$definition": "account_payout_amount"}, "stat": {"constant": "hourly_count_p99"}}},
+            {"$param": "multiple"}
+          ]}
+        ]}}
+      ]
+    },
+    {
+      "id": "batch_exceeds_balance",
+      "name": "Payout or batch close to the funding balance",
+      "description": "The batch total (or the payout when no batch field is bound) divided by the funding balance before it reaches the share.",
+      "rationale": "A batch that takes most of a shared balance leaves other clients' payouts failing; throttle it and alert operations.",
+      "score": 60,
+      "parameters": [
+        {"id": "share", "label": "Share of the balance", "type": "number", "default": 0.8, "min": 0.01, "max": 100},
+        {"id": "window", "label": "Batch window", "type": "duration", "default": "P1D"}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "divide", "children": [
+            {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "amount"}, "aggregator": {"constant": "SUM"},
+              "filters": {"function": "List", "children": [
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "batch"}, "operator": {"constant": "="}, "value": {"$role": "batch"}}},
+                {"$recent": "window"}
+              ]}}},
+            {"$role": "balance_before"}
+          ]},
+          {"$param": "share"}
+        ]}, "note": "Sums the batch's payout lines seen within the batch window."},
+        {"formula": {"function": "gte", "children": [
+          {"function": "divide", "children": [{"$role": "amount"}, {"$role": "balance_before"}]},
+          {"$param": "share"}
+        ]}, "note": "Compares the single payout (no batch field bound)."}
+      ]
+    },
+    {
+      "id": "account_drains_shared_funding",
+      "name": "One account drains a shared funding balance",
+      "description": "The account's payouts from this funding account within the window, divided by the funding balance before this payout, reach the share.",
+      "rationale": "When several clients share one float, one client using most of it starves the others and can hide a compromise.",
+      "score": 60,
+      "parameters": [
+        {"id": "share", "label": "Share of the balance", "type": "number", "default": 0.5, "min": 0.01, "max": 100},
+        {"id": "window", "label": "Window", "type": "duration", "default": "PT30M"}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "divide", "children": [
+            {"function": "Aggregator", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "amount"}, "aggregator": {"constant": "SUM"},
+              "filters": {"function": "List", "children": [
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "account"}, "operator": {"constant": "="}, "value": {"$role": "account"}}},
+                {"function": "Filter", "named_children": {"tableName": {"$table": true}, "fieldName": {"$field": "funding_account"}, "operator": {"constant": "="}, "value": {"$role": "funding_account"}}},
+                {"$recent": "window"}
+              ]}}},
+            {"$role": "balance_before"}
+          ]},
+          {"$param": "share"}
+        ]}}
+      ]
+    }
+  ],
+  "limitations": [
+    "Payout totals and counts include every record of the account on the table; when collections share the table and no transaction type is bound, they are counted too.",
+    "Statistical rules answer unknown, and are skipped, until the profile and seen-value set have enough history.",
+    "Liquidity rules need the funding balance on each record; alerts across many merchants run better as monitors."
+  ]
+}

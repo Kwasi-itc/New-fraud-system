@@ -1,0 +1,492 @@
+# Live dashboard query plans (README "Live dashboard"; migration 000058)
+#
+# Captured by TestIntegrationDashboardQueryPlans (internal/service/dashboard_plans_test.go)
+# on PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit,
+# disposable database, EXPLAIN (ANALYZE, BUFFERS, COSTS OFF); writes run in a rolled-back transaction.
+# Reproduce with:
+#   DECISION_ENGINE_TEST_DATABASE_URL=... DASHBOARD_PLANS_OUT=$PWD/documentation/dashboard-query-plans.txt \
+#     go test -count=1 -timeout 30m -run TestIntegrationDashboardQueryPlans ./internal/service/
+# Laptop Docker container shared with other work: timings are indicative; the evidence is the access path and the
+# buffer counts.
+#
+# Fixture: 24 h ending at capture time. Main tenant: 5 decisions/s (432,000), 40 rules, 6 rule executions per decision
+# (2 hits), half the decisions with an anomaly score. Nine noise tenants: 24,000 decisions each, 10 rules, 4 executions
+# (2 hits). 50,000 further rules (other tenants' scenario history). Every decision went through the capture trigger
+# into the feed.
+
+fixture: decisions=648000 rule_executions=3456000 feed_rows=648000 (generated in 1m54s)
+
+# --- Drain (worker job dashboard_rollup) ---------------------------------------------------------------------
+# One batch of 5,000 (DASHBOARD_ROLLUP_BATCH) with the whole fixture still in the feed (the worst case: a backlog).
+
+drain 5,000 decisions plan:
+Result (actual time=145.443..145.453 rows=1 loops=1)
+  Buffers: shared hit=33705 read=4 dirtied=3584 written=4
+  CTE claimed
+    ->  Delete on dashboard_decision_feed f (actual time=131.258..142.542 rows=5000 loops=1)
+          Buffers: shared hit=33705 read=4 dirtied=3584 written=4
+          InitPlan 1 (returns $1)
+            ->  Limit (actual time=0.068..129.251 rows=5000 loops=1)
+                  Buffers: shared hit=15022 read=4 dirtied=3584 written=4
+                  ->  LockRows (actual time=0.067..128.587 rows=5000 loops=1)
+                        Buffers: shared hit=15022 read=4 dirtied=3584 written=4
+                        ->  Index Scan using dashboard_decision_feed_pkey on dashboard_decision_feed (actual time=0.046..12.151 rows=5000 loops=1)
+                              Buffers: shared hit=5022 read=4 written=4
+          ->  Tid Scan on dashboard_decision_feed f (actual time=131.242..136.958 rows=5000 loops=1)
+                TID Cond: (ctid = ANY ($1))
+                Buffers: shared hit=20022 read=4 dirtied=3584 written=4
+  CTE outcomes
+    ->  Insert on dashboard_decision_minutes m (actual time=5.995..22.114 rows=3698 loops=1)
+          Conflict Resolution: UPDATE
+          Conflict Arbiter Indexes: dashboard_decision_minutes_pkey
+          Tuples Inserted: 3698
+          Conflicting Tuples: 0
+          Buffers: shared hit=28915 read=2 dirtied=71 written=119
+          ->  GroupAggregate (actual time=2.683..4.267 rows=3698 loops=1)
+                Group Key: c.tenant_id, c.bucket_start, c.outcome
+                ->  Sort (actual time=2.652..2.969 rows=5000 loops=1)
+                      Sort Key: c.tenant_id, c.bucket_start, c.outcome
+                      Sort Method: quicksort  Memory: 473kB
+                      ->  CTE Scan on claimed c (actual time=0.002..0.406 rows=5000 loops=1)
+  CTE hits
+    ->  Insert on dashboard_rule_hit_minutes h (actual time=953.058..1005.743 rows=9594 loops=1)
+          Conflict Resolution: UPDATE
+          Conflict Arbiter Indexes: dashboard_rule_hit_minutes_pkey
+          Tuples Inserted: 9594
+          Conflicting Tuples: 0
+          Buffers: shared hit=127566 read=20560 dirtied=294 written=11909
+          ->  GroupAggregate (actual time=949.866..955.004 rows=9594 loops=1)
+                Group Key: c_1.tenant_id, c_1.bucket_start, c_1.scenario_id, (COALESCE(NULLIF(r.stable_rule_id, ''::text), (re.rule_id)::text))
+                Buffers: shared hit=51026 read=20558 written=11546
+                ->  Sort (actual time=949.839..950.685 rows=10000 loops=1)
+                      Sort Key: c_1.tenant_id, c_1.bucket_start, c_1.scenario_id, (COALESCE(NULLIF(r.stable_rule_id, ''::text), (re.rule_id)::text))
+                      Sort Method: quicksort  Memory: 1478kB
+                      Buffers: shared hit=51026 read=20558 written=11546
+                      ->  Nested Loop Left Join (actual time=0.842..935.461 rows=10000 loops=1)
+                            Join Filter: (r.tenant_id = c_1.tenant_id)
+                            Buffers: shared hit=51026 read=20558 written=11546
+                            ->  Nested Loop (actual time=0.190..838.876 rows=10000 loops=1)
+                                  Buffers: shared hit=21114 read=20470 written=11499
+                                  ->  CTE Scan on claimed c_1 (actual time=0.006..3.180 rows=5000 loops=1)
+                                  ->  Index Scan using rule_executions_decision_idx on rule_executions re (actual time=0.033..0.165 rows=2 loops=5000)
+                                        Index Cond: (decision_id = c_1.decision_id)
+                                        Filter: (outcome = 'hit'::text)
+                                        Rows Removed by Filter: 3
+                                        Buffers: shared hit=21114 read=20470 written=11499
+                            ->  Index Scan using rules_pkey on rules r (actual time=0.008..0.008 rows=1 loops=10000)
+                                  Index Cond: (id = re.rule_id)
+                                  Buffers: shared hit=29912 read=88 written=47
+  CTE anomaly
+    ->  Insert on dashboard_anomaly_minutes a (actual time=378.575..411.928 rows=2459 loops=1)
+          Conflict Resolution: UPDATE
+          Conflict Arbiter Indexes: dashboard_anomaly_minutes_pkey
+          Tuples Inserted: 2459
+          Conflicting Tuples: 0
+          Buffers: shared hit=34735 read=4230 dirtied=47 written=3384
+          ->  GroupAggregate (actual time=376.466..378.813 rows=2459 loops=1)
+                Group Key: c_2.tenant_id, c_2.bucket_start, ((LEAST('9'::double precision, GREATEST('0'::double precision, floor(((max(((m_1.value ->> 'score'::text))::double precision)) / '10'::double precision)))))::smallint)
+                Buffers: shared hit=15776 read=4227 written=3293
+                ->  Sort (actual time=376.454..376.922 rows=2544 loops=1)
+                      Sort Key: c_2.tenant_id, c_2.bucket_start, ((LEAST('9'::double precision, GREATEST('0'::double precision, floor(((max(((m_1.value ->> 'score'::text))::double precision)) / '10'::double precision)))))::smallint)
+                      Sort Method: quicksort  Memory: 236kB
+                      Buffers: shared hit=15776 read=4227 written=3293
+                      ->  Nested Loop (actual time=0.638..372.985 rows=2544 loops=1)
+                            Buffers: shared hit=15773 read=4227 written=3293
+                            ->  Nested Loop (actual time=0.060..345.041 rows=2544 loops=1)
+                                  Buffers: shared hit=15773 read=4227 written=3293
+                                  ->  CTE Scan on claimed c_2 (actual time=0.001..2.450 rows=5000 loops=1)
+                                  ->  Index Scan using decisions_pkey on decisions d (actual time=0.067..0.067 rows=1 loops=5000)
+                                        Index Cond: (id = c_2.decision_id)
+                                        Filter: ((anomaly_lineage IS NOT NULL) AND (tenant_id = c_2.tenant_id))
+                                        Rows Removed by Filter: 0
+                                        Buffers: shared hit=15773 read=4227 written=3293
+                            ->  Aggregate (actual time=0.009..0.009 rows=1 loops=2544)
+                                  Filter: (max(((m_1.value ->> 'score'::text))::double precision) IS NOT NULL)
+                                  ->  Function Scan on jsonb_array_elements m_1 (actual time=0.005..0.005 rows=1 loops=2544)
+                                        Filter: (jsonb_typeof((value -> 'score'::text)) = 'number'::text)
+  InitPlan 6 (returns $15)
+    ->  Aggregate (actual time=145.438..145.439 rows=1 loops=1)
+          Buffers: shared hit=33705 read=4 dirtied=3584 written=4
+          ->  CTE Scan on claimed (actual time=131.261..144.983 rows=5000 loops=1)
+                Buffers: shared hit=33705 read=4 dirtied=3584 written=4
+Planning:
+  Buffers: shared hit=279 read=8 written=8
+Planning Time: 3.169 ms
+Execution Time: 1588.276 ms
+
+drain of the whole feed: 648000 decisions in 130 transactions, 1m34.944s (6825 decisions/s); per 5,000-decision transaction p50 491.29ms, p95 1.81914s, max 2.976s
+rollup rows: decision_minutes=57622 rule_hit_minutes=184065 (main tenant 57636) anomaly_minutes=96922
+
+state update after a drain plan:
+Update on dashboard_rollup_state (actual time=0.058..0.058 rows=0 loops=1)
+  Buffers: shared hit=4
+  ->  Index Scan using dashboard_rollup_state_pkey on dashboard_rollup_state (actual time=0.023..0.024 rows=1 loops=1)
+        Index Cond: (singleton = true)
+        Buffers: shared hit=2
+Planning Time: 0.076 ms
+Execution Time: 0.079 ms
+
+# --- Reads (GET .../dashboard/decision-activity), main tenant -------------------------------------------------
+
+15m buckets plan:
+HashAggregate (actual time=0.207..0.217 rows=60 loops=1)
+  Group Key: date_bin('00:01:00'::interval, bucket_start, '1970-01-01 00:00:00+00'::timestamp with time zone), outcome
+  Batches: 1  Memory Usage: 32kB
+  Buffers: shared hit=21
+  ->  Bitmap Heap Scan on dashboard_decision_minutes (actual time=0.097..0.171 rows=60 loops=1)
+        Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:48:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:03:00+00'::timestamp with time zone))
+        Heap Blocks: exact=18
+        Buffers: shared hit=21
+        ->  Bitmap Index Scan on dashboard_decision_minutes_pkey (actual time=0.075..0.075 rows=60 loops=1)
+              Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:48:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:03:00+00'::timestamp with time zone))
+              Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=20 read=4
+Planning Time: 2.671 ms
+Execution Time: 0.257 ms
+
+15m anomaly bins plan:
+HashAggregate (actual time=0.239..0.241 rows=10 loops=1)
+  Group Key: bin
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared hit=73
+  ->  Bitmap Heap Scan on dashboard_anomaly_minutes (actual time=0.059..0.210 rows=150 loops=1)
+        Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:48:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:03:00+00'::timestamp with time zone))
+        Heap Blocks: exact=68
+        Buffers: shared hit=73
+        ->  Bitmap Index Scan on dashboard_anomaly_minutes_pkey (actual time=0.049..0.049 rows=150 loops=1)
+              Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:48:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:03:00+00'::timestamp with time zone))
+              Buffers: shared hit=5
+Planning:
+  Buffers: shared hit=14
+Planning Time: 0.142 ms
+Execution Time: 0.282 ms
+
+15m top 10 rules plan:
+Nested Loop Left Join (actual time=1.265..1.356 rows=10 loops=1)
+  Join Filter: (s.id = dashboard_rule_hit_minutes.scenario_id)
+  Buffers: shared hit=129 read=1
+  ->  Nested Loop (actual time=0.670..0.756 rows=10 loops=1)
+        Buffers: shared hit=129
+        ->  Limit (actual time=0.651..0.655 rows=10 loops=1)
+              Buffers: shared hit=88
+              ->  Sort (actual time=0.650..0.653 rows=10 loops=1)
+                    Sort Key: ((sum(dashboard_rule_hit_minutes.hits))::bigint) DESC, dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                    Sort Method: top-N heapsort  Memory: 27kB
+                    Buffers: shared hit=88
+                    ->  HashAggregate (actual time=0.615..0.628 rows=40 loops=1)
+                          Group Key: dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                          Batches: 1  Memory Usage: 57kB
+                          Buffers: shared hit=88
+                          ->  Bitmap Heap Scan on dashboard_rule_hit_minutes (actual time=0.063..0.472 rows=596 loops=1)
+                                Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:48:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:03:00+00'::timestamp with time zone))
+                                Heap Blocks: exact=76
+                                Buffers: shared hit=88
+                                ->  Bitmap Index Scan on dashboard_rule_hit_minutes_pkey (actual time=0.053..0.054 rows=596 loops=1)
+                                      Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:48:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:03:00+00'::timestamp with time zone))
+                                      Buffers: shared hit=12
+        ->  Limit (actual time=0.009..0.009 rows=1 loops=10)
+              Buffers: shared hit=41
+              ->  Index Scan Backward using dashboard_rule_hit_minutes_pkey on dashboard_rule_hit_minutes x (actual time=0.009..0.009 rows=1 loops=10)
+                    Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:48:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:03:00+00'::timestamp with time zone) AND (scenario_id = dashboard_rule_hit_minutes.scenario_id) AND (rule_key = dashboard_rule_hit_minutes.rule_key))
+                    Buffers: shared hit=41
+  ->  Materialize (actual time=0.059..0.059 rows=1 loops=10)
+        Buffers: shared read=1
+        ->  Seq Scan on scenarios s (actual time=0.582..0.582 rows=1 loops=1)
+              Filter: (tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid)
+              Buffers: shared read=1
+Planning:
+  Buffers: shared hit=70 read=6 dirtied=1
+Planning Time: 4.444 ms
+Execution Time: 1.405 ms
+
+1h buckets plan:
+HashAggregate (actual time=0.167..0.188 rows=120 loops=1)
+  Group Key: date_bin('00:02:00'::interval, bucket_start, '1970-01-01 00:00:00+00'::timestamp with time zone), outcome
+  Batches: 1  Memory Usage: 64kB
+  Buffers: shared hit=38
+  ->  Bitmap Heap Scan on dashboard_decision_minutes (actual time=0.033..0.116 rows=236 loops=1)
+        Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:04:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:04:00+00'::timestamp with time zone))
+        Heap Blocks: exact=34
+        Buffers: shared hit=38
+        ->  Bitmap Index Scan on dashboard_decision_minutes_pkey (actual time=0.017..0.017 rows=236 loops=1)
+              Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:04:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:04:00+00'::timestamp with time zone))
+              Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.078 ms
+Execution Time: 0.209 ms
+
+1h anomaly bins plan:
+HashAggregate (actual time=0.351..0.352 rows=10 loops=1)
+  Group Key: bin
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared hit=115
+  ->  Bitmap Heap Scan on dashboard_anomaly_minutes (actual time=0.068..0.260 rows=590 loops=1)
+        Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:04:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:04:00+00'::timestamp with time zone))
+        Heap Blocks: exact=106
+        Buffers: shared hit=115
+        ->  Bitmap Index Scan on dashboard_anomaly_minutes_pkey (actual time=0.057..0.057 rows=590 loops=1)
+              Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:04:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:04:00+00'::timestamp with time zone))
+              Buffers: shared hit=9
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.057 ms
+Execution Time: 0.363 ms
+
+1h top 10 rules plan:
+Nested Loop Left Join (actual time=1.188..1.248 rows=10 loops=1)
+  Join Filter: (s.id = dashboard_rule_hit_minutes.scenario_id)
+  Buffers: shared hit=216
+  ->  Nested Loop (actual time=1.181..1.235 rows=10 loops=1)
+        Buffers: shared hit=215
+        ->  Limit (actual time=1.170..1.172 rows=10 loops=1)
+              Buffers: shared hit=174
+              ->  Sort (actual time=1.170..1.171 rows=10 loops=1)
+                    Sort Key: ((sum(dashboard_rule_hit_minutes.hits))::bigint) DESC, dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                    Sort Method: top-N heapsort  Memory: 27kB
+                    Buffers: shared hit=174
+                    ->  HashAggregate (actual time=1.144..1.160 rows=40 loops=1)
+                          Group Key: dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                          Batches: 1  Memory Usage: 81kB
+                          Buffers: shared hit=174
+                          ->  Bitmap Heap Scan on dashboard_rule_hit_minutes (actual time=0.149..0.668 rows=2356 loops=1)
+                                Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:04:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:04:00+00'::timestamp with time zone))
+                                Heap Blocks: exact=133
+                                Buffers: shared hit=174
+                                ->  Bitmap Index Scan on dashboard_rule_hit_minutes_pkey (actual time=0.137..0.137 rows=2356 loops=1)
+                                      Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:04:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:04:00+00'::timestamp with time zone))
+                                      Buffers: shared hit=41
+        ->  Limit (actual time=0.006..0.006 rows=1 loops=10)
+              Buffers: shared hit=41
+              ->  Index Scan Backward using dashboard_rule_hit_minutes_pkey on dashboard_rule_hit_minutes x (actual time=0.005..0.005 rows=1 loops=10)
+                    Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-08 08:04:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:04:00+00'::timestamp with time zone) AND (scenario_id = dashboard_rule_hit_minutes.scenario_id) AND (rule_key = dashboard_rule_hit_minutes.rule_key))
+                    Buffers: shared hit=41
+  ->  Materialize (actual time=0.001..0.001 rows=1 loops=10)
+        Buffers: shared hit=1
+        ->  Seq Scan on scenarios s (actual time=0.005..0.005 rows=1 loops=1)
+              Filter: (tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid)
+              Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.294 ms
+Execution Time: 1.294 ms
+
+24h buckets plan:
+HashAggregate (actual time=2.836..2.903 rows=192 loops=1)
+  Group Key: date_bin('00:30:00'::interval, bucket_start, '1970-01-01 00:00:00+00'::timestamp with time zone), outcome
+  Batches: 1  Memory Usage: 241kB
+  Buffers: shared hit=223
+  ->  Bitmap Heap Scan on dashboard_decision_minutes (actual time=0.590..1.817 rows=5652 loops=1)
+        Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone))
+        Heap Blocks: exact=170
+        Buffers: shared hit=223
+        ->  Bitmap Index Scan on dashboard_decision_minutes_pkey (actual time=0.567..0.567 rows=5652 loops=1)
+              Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone))
+              Buffers: shared hit=53
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.050 ms
+Execution Time: 2.927 ms
+
+24h anomaly bins plan:
+HashAggregate (actual time=7.315..7.317 rows=10 loops=1)
+  Group Key: bin
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared hit=424
+  ->  Bitmap Heap Scan on dashboard_anomaly_minutes (actual time=1.912..4.790 rows=14130 loops=1)
+        Recheck Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone))
+        Heap Blocks: exact=301
+        Buffers: shared hit=424
+        ->  Bitmap Index Scan on dashboard_anomaly_minutes_pkey (actual time=1.877..1.877 rows=14130 loops=1)
+              Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone))
+              Buffers: shared hit=123
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.120 ms
+Execution Time: 7.343 ms
+
+24h top 10 rules plan:
+Nested Loop Left Join (actual time=37.577..40.639 rows=10 loops=1)
+  Join Filter: (s.id = dashboard_rule_hit_minutes.scenario_id)
+  Buffers: shared hit=3201 read=146
+  ->  Nested Loop (actual time=37.565..40.618 rows=10 loops=1)
+        Buffers: shared hit=3200 read=146
+        ->  Limit (actual time=37.547..40.540 rows=10 loops=1)
+              Buffers: shared hit=3160 read=146
+              ->  Sort (actual time=37.545..40.537 rows=10 loops=1)
+                    Sort Key: ((sum(dashboard_rule_hit_minutes.hits))::bigint) DESC, dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                    Sort Method: top-N heapsort  Memory: 27kB
+                    Buffers: shared hit=3160 read=146
+                    ->  Finalize HashAggregate (actual time=37.478..40.484 rows=40 loops=1)
+                          Group Key: dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                          Batches: 1  Memory Usage: 81kB
+                          Buffers: shared hit=3160 read=146
+                          ->  Gather (actual time=37.361..40.400 rows=120 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=3160 read=146
+                                ->  Partial HashAggregate (actual time=27.571..27.589 rows=40 loops=3)
+                                      Group Key: dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                                      Batches: 1  Memory Usage: 81kB
+                                      Buffers: shared hit=3160 read=146
+                                      Worker 0:  Batches: 1  Memory Usage: 81kB
+                                      Worker 1:  Batches: 1  Memory Usage: 81kB
+                                      ->  Parallel Seq Scan on dashboard_rule_hit_minutes (actual time=0.095..22.355 rows=18839 loops=3)
+                                            Filter: ((bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone) AND (tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid))
+                                            Rows Removed by Filter: 42516
+                                            Buffers: shared hit=3160 read=146
+        ->  Limit (actual time=0.007..0.007 rows=1 loops=10)
+              Buffers: shared hit=40
+              ->  Index Scan Backward using dashboard_rule_hit_minutes_pkey on dashboard_rule_hit_minutes x (actual time=0.006..0.006 rows=1 loops=10)
+                    Index Cond: ((tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone) AND (scenario_id = dashboard_rule_hit_minutes.scenario_id) AND (rule_key = dashboard_rule_hit_minutes.rule_key))
+                    Buffers: shared hit=40
+  ->  Materialize (actual time=0.001..0.001 rows=1 loops=10)
+        Buffers: shared hit=1
+        ->  Seq Scan on scenarios s (actual time=0.007..0.007 rows=1 loops=1)
+              Filter: (tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid)
+              Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.338 ms
+Execution Time: 42.988 ms
+
+# The main tenant owns about 31% of dashboard_rule_hit_minutes in this fixture (57,600 of 184,000 rows: 1,440 minutes x
+# 40 rules), so for its 24 h window the planner reads the table sequentially (in parallel) instead of a 31% index range.
+# With many tenants the same statement is an index range scan, as for a noise tenant below. Either way the read is
+# bounded by 1,440 minutes x the rules that hit.
+
+24h top 10 rules, noise tenant plan:
+Nested Loop Left Join (actual time=7.548..7.589 rows=10 loops=1)
+  Join Filter: (s.id = dashboard_rule_hit_minutes.scenario_id)
+  Buffers: shared hit=602 read=54
+  ->  Nested Loop (actual time=7.534..7.571 rows=10 loops=1)
+        Buffers: shared hit=601 read=54
+        ->  Limit (actual time=7.517..7.519 rows=10 loops=1)
+              Buffers: shared hit=561 read=54
+              ->  Sort (actual time=7.515..7.516 rows=10 loops=1)
+                    Sort Key: ((sum(dashboard_rule_hit_minutes.hits))::bigint) DESC, dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                    Sort Method: quicksort  Memory: 26kB
+                    Buffers: shared hit=561 read=54
+                    ->  HashAggregate (actual time=7.489..7.500 rows=10 loops=1)
+                          Group Key: dashboard_rule_hit_minutes.scenario_id, dashboard_rule_hit_minutes.rule_key
+                          Batches: 1  Memory Usage: 73kB
+                          Buffers: shared hit=561 read=54
+                          ->  Bitmap Heap Scan on dashboard_rule_hit_minutes (actual time=3.328..5.007 rows=13789 loops=1)
+                                Recheck Cond: ((tenant_id = '40eb986c-c259-43fd-95e7-0af78bcf84f2'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone))
+                                Heap Blocks: exact=380
+                                Buffers: shared hit=561 read=54
+                                ->  Bitmap Index Scan on dashboard_rule_hit_minutes_pkey (actual time=3.285..3.285 rows=13789 loops=1)
+                                      Index Cond: ((tenant_id = '40eb986c-c259-43fd-95e7-0af78bcf84f2'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone))
+                                      Buffers: shared hit=181 read=54
+        ->  Limit (actual time=0.005..0.005 rows=1 loops=10)
+              Buffers: shared hit=40
+              ->  Index Scan Backward using dashboard_rule_hit_minutes_pkey on dashboard_rule_hit_minutes x (actual time=0.004..0.004 rows=1 loops=10)
+                    Index Cond: ((tenant_id = '40eb986c-c259-43fd-95e7-0af78bcf84f2'::uuid) AND (bucket_start >= '2026-12-07 09:30:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 09:30:00+00'::timestamp with time zone) AND (scenario_id = dashboard_rule_hit_minutes.scenario_id) AND (rule_key = dashboard_rule_hit_minutes.rule_key))
+                    Buffers: shared hit=40
+  ->  Materialize (actual time=0.001..0.001 rows=1 loops=10)
+        Buffers: shared hit=1
+        ->  Seq Scan on scenarios s (actual time=0.007..0.007 rows=1 loops=1)
+              Filter: (tenant_id = '40eb986c-c259-43fd-95e7-0af78bcf84f2'::uuid)
+              Rows Removed by Filter: 1
+              Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.535 ms
+Execution Time: 7.650 ms
+
+last decision plan:
+Limit (actual time=7.236..7.237 rows=1 loops=1)
+  Buffers: shared read=4
+  ->  Index Only Scan using decisions_tenant_created_idx on decisions (actual time=7.236..7.236 rows=1 loops=1)
+        Index Cond: (tenant_id = 'b39e5f27-bf60-4e86-bf8e-b67ef95cc1b3'::uuid)
+        Heap Fetches: 0
+        Buffers: shared read=4
+Planning:
+  Buffers: shared hit=8 read=2
+Planning Time: 1.756 ms
+Execution Time: 7.245 ms
+
+rollup state plan:
+Index Scan using dashboard_rollup_state_pkey on dashboard_rollup_state (actual time=0.008..0.008 rows=1 loops=1)
+  Index Cond: (singleton = true)
+  Buffers: shared hit=2
+Planning Time: 0.023 ms
+Execution Time: 0.013 ms
+
+# Whole request in the service (one read-only repeatable-read transaction, one batch round trip), 50 calls each:
+15m: p50 3.21ms, p95 7.5ms (decisions in window 4245, top rules 10)
+1h: p50 5.53ms, p95 9.18ms (decisions in window 17445, top rules 10)
+24h: p50 65.7ms, p95 95.95ms (decisions in window 423645, top rules 10)
+
+# --- Retention (DASHBOARD_ROLLUP_PRUNE_BATCH 5,000) ------------------------------------------------------------
+# The fixture holds 24 h, so the cutoff is set 23.5 h back (about 2% of the minutes qualify, as the 48 h retention
+# cutoff would in steady state, where the tables hold 48 h).
+
+prune 1 plan:
+Delete on dashboard_decision_minutes (actual time=6.881..6.883 rows=0 loops=1)
+  Buffers: shared hit=3399 dirtied=1
+  InitPlan 1 (returns $0)
+    ->  Limit (actual time=0.179..3.061 rows=1240 loops=1)
+          Buffers: shared hit=461
+          ->  Bitmap Heap Scan on dashboard_decision_minutes dashboard_decision_minutes_1 (actual time=0.178..2.974 rows=1240 loops=1)
+                Recheck Cond: (bucket_start < '2026-12-07 09:32:09+00'::timestamp with time zone)
+                Heap Blocks: exact=458
+                Buffers: shared hit=461
+                ->  Bitmap Index Scan on dashboard_decision_minutes_retention_idx (actual time=0.120..0.120 rows=1240 loops=1)
+                      Index Cond: (bucket_start < '2026-12-07 09:32:09+00'::timestamp with time zone)
+                      Buffers: shared hit=3
+  ->  Tid Scan on dashboard_decision_minutes (actual time=3.231..3.925 rows=1240 loops=1)
+        TID Cond: (ctid = ANY ($0))
+        Buffers: shared hit=1701
+Planning:
+  Buffers: shared hit=2
+Planning Time: 0.234 ms
+Execution Time: 6.934 ms
+
+prune 2 plan:
+Delete on dashboard_rule_hit_minutes (actual time=13.267..13.269 rows=0 loops=1)
+  Buffers: shared hit=9669 dirtied=42
+  InitPlan 1 (returns $0)
+    ->  Limit (actual time=0.288..6.000 rows=3950 loops=1)
+          Buffers: shared hit=887
+          ->  Bitmap Heap Scan on dashboard_rule_hit_minutes dashboard_rule_hit_minutes_1 (actual time=0.287..5.705 rows=3950 loops=1)
+                Recheck Cond: (bucket_start < '2026-12-07 09:32:09+00'::timestamp with time zone)
+                Heap Blocks: exact=882
+                Buffers: shared hit=887
+                ->  Bitmap Index Scan on dashboard_rule_hit_minutes_retention_idx (actual time=0.177..0.177 rows=3950 loops=1)
+                      Index Cond: (bucket_start < '2026-12-07 09:32:09+00'::timestamp with time zone)
+                      Buffers: shared hit=5
+  ->  Tid Scan on dashboard_rule_hit_minutes (actual time=6.580..8.131 rows=3950 loops=1)
+        TID Cond: (ctid = ANY ($0))
+        Buffers: shared hit=4837
+Planning:
+  Buffers: shared hit=2
+Planning Time: 0.084 ms
+Execution Time: 13.288 ms
+
+prune 3 plan:
+Delete on dashboard_anomaly_minutes (actual time=11.884..11.886 rows=0 loops=1)
+  Buffers: shared hit=5570 dirtied=328
+  InitPlan 1 (returns $0)
+    ->  Limit (actual time=0.187..7.201 rows=2101 loops=1)
+          Buffers: shared hit=686
+          ->  Bitmap Heap Scan on dashboard_anomaly_minutes dashboard_anomaly_minutes_1 (actual time=0.186..7.037 rows=2101 loops=1)
+                Recheck Cond: (bucket_start < '2026-12-07 09:32:09+00'::timestamp with time zone)
+                Heap Blocks: exact=682
+                Buffers: shared hit=686
+                ->  Bitmap Index Scan on dashboard_anomaly_minutes_retention_idx (actual time=0.113..0.113 rows=2101 loops=1)
+                      Index Cond: (bucket_start < '2026-12-07 09:32:09+00'::timestamp with time zone)
+                      Buffers: shared hit=4
+  ->  Tid Scan on dashboard_anomaly_minutes (actual time=7.497..8.501 rows=2101 loops=1)
+        TID Cond: (ctid = ANY ($0))
+        Buffers: shared hit=2787
+Planning:
+  Buffers: shared hit=2
+Planning Time: 0.088 ms
+Execution Time: 11.908 ms
+
+# --- Write cost of the capture trigger on the decision path ---------------------------------------------------
+single-row decision insert, autocommit, 2,000 each, interleaved: trigger disabled p50 2.97ms p95 9.79ms; enabled p50 2.47ms p95 10.71ms
+(the existing monitor_decision_count_capture trigger is enabled in both; this tenant has no decision-count cursor)
+one 10,000-row decision insert, 3 rounds alternating: trigger disabled median 579ms; enabled median 553ms

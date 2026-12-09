@@ -1,0 +1,896 @@
+.workspace {
+  --ai-bg: #f8fafc;
+  --ai-panel: #fff;
+  --ai-ink: #152138;
+  --ai-muted: #63738b;
+  --ai-line: #d8e1ed;
+  --ai-soft: #f3f6fa;
+  --ai-blue: #214f94;
+  --ai-selected: #edf4ff;
+  --ai-positive: #187455;
+  --ai-positive-bg: #eff9f3;
+  --ai-amber: #926119;
+  --ai-amber-bg: #fff8e9;
+  --ai-red: #b34040;
+  --ai-red-bg: #fff2f1;
+  --ai-positive-line: #c6e5d6;
+  --ai-amber-line: #ead7b8;
+  --ai-red-line: #edc6c6;
+  --ai-blue-line: #c5d5ed;
+  --ai-hover: #f4f8ff;
+  font:
+    16px/1.5 Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  color: var(--ai-ink);
+  width: 100%;
+}
+/* Keep this palette concrete. The production CSS transform rewrites light-dark()
+   into --lightningcss-light/dark variables that the application does not set,
+   invalidating surfaces and borders in both Safari and Chromium. */
+
+.workspace * {
+  box-sizing: border-box;
+}
+.workspace [hidden] {
+  display: none !important;
+}
+.workspace button,
+.workspace input,
+.workspace select,
+.workspace textarea {
+  font: inherit;
+}
+.workspace button,
+.workspace a {
+  touch-action: manipulation;
+}
+.workspace a {
+  color: var(--ai-blue);
+  text-decoration: none;
+}
+.workspace a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.workspace :is(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid #83ade8;
+  outline-offset: 3px;
+}
+.workspace h1 {
+  font-size: 30px;
+  line-height: 1.25;
+  letter-spacing: -1px;
+  font-weight: 600;
+}
+.workspace h2 {
+  font-size: 18px;
+  letter-spacing: -0.25px;
+  font-weight: 600;
+}
+.workspace h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.workspace small {
+  font-size: 14px;
+  color: var(--ai-muted);
+}
+.workspace :global(.ai-header) {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: flex-start;
+  margin-bottom: 24px;
+}
+.workspace :global(.ai-header) p {
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--ai-muted);
+  max-width: 540px;
+}
+.workspace :global(.ai-header-right) {
+  display: grid;
+  justify-items: end;
+  gap: 7px;
+  flex-shrink: 0;
+  padding-top: 3px;
+}
+.workspace :global(.ai-kicker) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: var(--ai-blue);
+  font-weight: 500;
+  margin-bottom: 10px;
+}
+.workspace :global(.ai-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  min-height: 37px;
+  border: 1px solid var(--ai-line);
+  border-radius: 8px;
+  background: var(--ai-panel);
+  color: var(--ai-ink);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.workspace :global(.ai-button):hover {
+  background: var(--ai-soft);
+  text-decoration: none;
+}
+.workspace :global(.ai-button.primary) {
+  background: #214f94;
+  color: #fff;
+  border-color: #214f94;
+}
+.workspace :global(.ai-button):disabled {
+  opacity: 0.45;
+}
+.workspace :global(.ai-link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ai-blue);
+  font-weight: 500;
+  font-size: 14px;
+  text-align: left;
+}
+.workspace :global(.ai-link):hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.workspace :global(.ai-badge) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  padding: 3px 7px;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid var(--ai-line);
+  border-radius: 5px;
+  background: var(--ai-soft);
+  color: var(--ai-muted);
+}
+.workspace :global(.ai-badge.positive) {
+  color: var(--ai-positive);
+  background: var(--ai-positive-bg);
+  border-color: var(--ai-positive-line);
+}
+.workspace :global(.ai-badge.amber) {
+  color: var(--ai-amber);
+  background: var(--ai-amber-bg);
+  border-color: var(--ai-amber-line);
+}
+.workspace :global(.ai-badge.negative) {
+  color: var(--ai-red);
+  background: var(--ai-red-bg);
+  border-color: var(--ai-red-line);
+}
+.workspace :global(.ai-badge.blue) {
+  color: var(--ai-blue);
+  background: var(--ai-selected);
+  border-color: var(--ai-blue-line);
+}
+.workspace :global(.ai-frame) {
+  border: 1px solid var(--ai-line);
+  border-radius: 12px;
+  overflow-x: auto;
+  background: var(--ai-panel);
+}
+.workspace :global(.ai-toolbar) {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 17px;
+  border-bottom: 1px solid var(--ai-line);
+  flex-wrap: wrap;
+}
+.workspace :global(.ai-filters) {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.workspace :global(.ai-field) {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ai-muted);
+}
+.workspace :global(.ai-field) :is(input, select) {
+  border: 1px solid var(--ai-line);
+  border-radius: 7px;
+  padding: 7px 8px;
+  color: var(--ai-ink);
+  background: var(--ai-panel);
+  min-height: 35px;
+  font-size: 14px;
+  max-width: 100%;
+  color-scheme: inherit;
+}
+.workspace :global(.ai-field) select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
+  box-shadow: none;
+  padding-inline: 10px 32px;
+  min-width: 132px;
+}
+.workspace :global(.ai-field):has(> select) {
+  position: relative;
+}
+.workspace :global(.ai-field):has(> select)::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 13px;
+  bottom: 15px;
+  width: 6px;
+  height: 6px;
+  border-inline-end: 1.5px solid var(--ai-muted);
+  border-bottom: 1.5px solid var(--ai-muted);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.workspace :global(.ai-table) {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.workspace :global(.ai-table) th {
+  background: var(--ai-soft);
+  color: var(--ai-muted);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--ai-line);
+  white-space: nowrap;
+}
+.workspace :global(.ai-table) td {
+  padding: 17px 13px;
+  border-bottom: 1px solid var(--ai-line);
+  vertical-align: middle;
+  font-size: 15px;
+}
+.workspace :global(.ai-table) tbody tr:last-child td {
+  border-bottom: 0;
+}
+.workspace :global(.ai-table) tbody tr:hover {
+  background: var(--ai-hover);
+}
+.workspace :global(.ai-click-row):focus-within {
+  background: var(--ai-selected);
+}
+.workspace :global(.ai-click-row),
+.workspace :global(.ai-row-title) {
+  cursor: var(--cursor-interaction, pointer);
+}
+.workspace :global(.ai-row-title) {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  color: var(--ai-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+.workspace :global(.ai-evidence.ai-click-row):hover {
+  background: var(--ai-hover);
+}
+.workspace :global(.ai-cell-title) {
+  display: block;
+  color: var(--ai-ink);
+  font-weight: 500;
+  font-size: 15px;
+}
+.workspace :global(.ai-cell-sub) {
+  display: block;
+  color: var(--ai-muted);
+  font-size: 13px;
+  margin-top: 5px;
+}
+.workspace :global(.ai-mono) {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 13px;
+}
+.workspace :global(.ai-num) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.workspace :global(.ai-end) {
+  text-align: right;
+}
+.workspace :global(.ai-range) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.workspace :global(.ai-pagination) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--ai-line);
+  color: var(--ai-muted);
+  font-size: 13px;
+}
+.workspace :global(.ai-row) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.workspace :global(.ai-run-tabs) {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.workspace :global(.ai-run-tabs) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 13px;
+  font-size: 15px;
+  color: var(--ai-blue);
+  font-weight: 500;
+}
+.workspace :global(.ai-run-tabs) button[aria-selected="true"] {
+  background: #214f94;
+  color: #fff;
+}
+.workspace :global(.ai-run-tabs) button:disabled {
+  opacity: 0.45;
+}
+.workspace :global(.ai-tab-count) {
+  font-size: 12px;
+  border-radius: 4px;
+  padding: 0 5px;
+  background: rgba(127, 147, 175, 0.16);
+}
+.workspace :global(.ai-grid) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 18px;
+  align-items: start;
+}
+.workspace :global(.ai-stack) {
+  display: grid;
+  gap: 18px;
+}
+.workspace :global(.ai-panel-head) {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--ai-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.workspace :global(.ai-panel-body) {
+  padding: 18px;
+}
+.workspace :global(.ai-copy) {
+  font-size: 15px;
+  color: var(--ai-muted);
+  line-height: 1.75;
+}
+.workspace :global(.ai-copy) strong {
+  color: var(--ai-ink);
+  font-weight: 500;
+}
+.workspace :global(.ai-stats) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ai-line);
+  gap: 12px;
+}
+.workspace :global(.ai-stat) strong {
+  display: block;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.7px;
+  font-variant-numeric: tabular-nums;
+}
+.workspace :global(.ai-stat) span {
+  color: var(--ai-muted);
+  font-size: 13px;
+}
+.workspace :global(.ai-note) {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid var(--ai-line);
+  border-radius: 8px;
+  background: var(--ai-soft);
+  font-size: 14px;
+  color: var(--ai-muted);
+  line-height: 1.65;
+}
+.workspace :global(.ai-note.blue) {
+  background: var(--ai-selected);
+  color: var(--ai-blue);
+}
+.workspace :global(.ai-note.amber) {
+  background: var(--ai-amber-bg);
+  color: var(--ai-amber);
+  border-color: var(--ai-amber-line);
+}
+.workspace :global(.ai-facts) {
+  display: grid;
+  gap: 13px;
+}
+.workspace :global(.ai-fact) {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+.workspace :global(.ai-fact) dt {
+  color: var(--ai-muted);
+}
+.workspace :global(.ai-fact) dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 500;
+}
+.workspace :global(.ai-checklist) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.workspace :global(.ai-checklist) li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+}
+.workspace :global(.ai-checklist) small {
+  display: block;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.workspace :global(.ai-evidence-list) {
+  display: grid;
+}
+.workspace :global(.ai-evidence) {
+  padding: 14px 17px;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  border-top: 1px solid var(--ai-line);
+}
+.workspace :global(.ai-evidence):first-child {
+  border-top: 0;
+}
+.workspace :global(.ai-object-icon) {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 32px;
+  background: var(--ai-selected);
+  border-radius: 7px;
+  color: var(--ai-blue);
+}
+.workspace :global(.ai-empty) {
+  padding: 32px 20px;
+  text-align: center;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  color: var(--ai-muted);
+}
+.workspace :global(.ai-footer) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--ai-muted);
+  font-size: 13px;
+  margin-top: 22px;
+}
+.workspace :global(.ai-divider) {
+  border: 0;
+  border-top: 1px solid var(--ai-line);
+  margin: 17px 0;
+}
+.workspace :global(.ai-list) {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ai-muted);
+  font-size: 14px;
+  line-height: 1.9;
+}
+.workspace :global(.ai-detail-heading) {
+  margin: 18px 0 10px;
+}
+.workspace :global(.ai-change) {
+  display: grid;
+  grid-template-columns: 1fr 22px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 14px 0;
+}
+.workspace :global(.ai-change) > div {
+  padding: 14px;
+  background: var(--ai-soft);
+  border-radius: 7px;
+  font-size: 15px;
+}
+.workspace :global(.ai-change) small {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 13px;
+}
+.workspace :global(.ai-rule-expression) {
+  font:
+    14px/1.9 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  padding: 18px;
+  background: var(--ai-soft);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workspace :global(.ai-dialog) {
+  width: min(450px, 100%);
+  border: 1px solid var(--ai-line);
+  border-radius: 14px;
+  background: var(--ai-panel);
+  box-shadow: 0 18px 60px #0002;
+}
+.workspace :global(.ai-dialog) textarea {
+  width: 100%;
+  margin: 12px 0;
+  border: 1px solid var(--ai-line);
+  border-radius: 8px;
+  padding: 11px;
+  background: var(--ai-panel);
+  color: var(--ai-ink);
+  resize: vertical;
+}
+.workspace :global(.ai-dialog-actions) {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.workspace :global(.ai-dialog.ai-manual-dialog) {
+  width: min(520px, 100%);
+}
+.workspace :global(.ai-form-stack) {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+.workspace :global(.ai-date-grid) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.workspace :global(.ai-form-stack) :global(.ai-field) :is(select, input) {
+  width: 100%;
+  min-width: 0;
+}
+.workspace :global(.ai-validation) {
+  color: var(--ai-amber);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.workspace :global(.ai-validation):empty {
+  display: none;
+}
+.workspace :global(.ai-requests) {
+  margin-bottom: 18px;
+}
+.workspace :global(.ai-requests) > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 15px 17px;
+  font-size: 15px;
+  list-style: none;
+}
+.workspace :global(.ai-requests) > summary::-webkit-details-marker {
+  display: none;
+}
+.workspace :global(.ai-requests)[open] > summary {
+  border-bottom: 1px solid var(--ai-line);
+}
+.workspace :global(.ai-request-subtitle) {
+  color: var(--ai-muted);
+  font-size: 13px;
+  margin-top: 4px;
+}
+.workspace :global(.ai-zero-note) {
+  font-size: 12px;
+  color: var(--ai-muted);
+  display: block;
+  margin-top: 4px;
+  max-width: 115px;
+  margin-left: auto;
+}
+.workspace :global(.ai-request-period) {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.workspace :global(.ai-content) {
+  position: relative;
+}
+.workspace [data-lucide],
+.workspace svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.workspace :global(.ai-large-icon) {
+  width: 22px;
+  height: 22px;
+}
+
+.workspace {
+  max-width: 1280px;
+  margin-inline: auto;
+  min-width: 0;
+}
+.workspace :global(.ai-header) {
+  margin-top: 24px;
+}
+.workspace :global(.ai-breadcrumb) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  color: var(--ai-muted);
+  font-size: 14px;
+}
+.workspace :global(.ai-breadcrumb) a {
+  color: var(--ai-muted);
+}
+.workspace :global(.ai-back) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  margin-top: 20px;
+}
+.workspace :global(.ai-section-tabs) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 22px;
+}
+.workspace :global(.ai-section-tabs) a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 9px 13px;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.workspace :global(.ai-section-tabs) a[aria-current="page"] {
+  background: #214f94;
+  color: white;
+}
+.workspace :global(.ai-section-tabs) a[aria-disabled="true"] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.workspace :global(.ai-table) {
+  table-layout: auto;
+}
+.workspace :global(.ai-table) td {
+  overflow-wrap: anywhere;
+}
+.workspace :global(.ai-frame) > :global(.ai-table) {
+  margin: 0;
+}
+.workspace :global(.ai-findings) > :global(.ai-click-row) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-top: 1px solid var(--ai-line);
+}
+.workspace :global(.ai-findings) > :global(.ai-click-row):first-child {
+  border-top: 0;
+}
+.workspace :global(.ai-click-row):hover {
+  background: var(--ai-soft);
+}
+.workspace :global(.ai-note) p {
+  margin: 0;
+}
+.workspace :global(.ai-summary) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workspace :global(.ai-request-subtitle) {
+  margin-top: 4px;
+}
+.workspace :global(.ai-dialog) {
+  margin: auto;
+  width: min(900px, 94vw);
+  max-height: 90vh;
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 0;
+  border-radius: 14px;
+}
+.workspace :global(.ai-dialog.ai-manual-dialog) {
+  width: min(520px, 94vw);
+}
+.workspace :global(.ai-dialog)::backdrop {
+  background: #10203a66;
+}
+.workspace :global(.ai-dialog) > :global(.ai-panel-head) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ai-panel);
+}
+.workspace :global(.ai-form-stack) {
+  margin-top: 18px;
+}
+.workspace :global(.ai-form-stack) fieldset {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.workspace :global(.ai-field) {
+  min-width: 0;
+}
+.workspace :global(.ai-empty) {
+  text-align: center;
+}
+.workspace :global(.ai-footer) {
+  padding-top: 8px;
+}
+.workspace :global(.ai-details) > summary {
+  padding: 16px 18px;
+  font-size: 14px;
+  color: var(--ai-muted);
+  cursor: pointer;
+}
+@media (max-width: 900px) {
+  .workspace :global(.ai-grid) {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .workspace h1 {
+    font-size: 28px;
+  }
+  .workspace :global(.ai-header) {
+    flex-wrap: wrap;
+  }
+  .workspace :global(.ai-header-right) {
+    width: 100%;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .workspace :global(.ai-date-grid) {
+    grid-template-columns: 1fr;
+  }
+  .workspace :global(.ai-table),
+  .workspace :global(.ai-table) tbody {
+    display: block;
+    width: 100%;
+  }
+  .workspace :global(.ai-table) thead {
+    display: none;
+  }
+  .workspace :global(.ai-table) tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    padding: 16px;
+    border-bottom: 1px solid var(--ai-line);
+  }
+  .workspace :global(.ai-table) tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .workspace :global(.ai-table) td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    text-align: left;
+  }
+  .workspace :global(.ai-table) td:first-child {
+    grid-column: 1/-1;
+  }
+  .workspace :global(.ai-table) td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 13px;
+    color: var(--ai-muted);
+    margin-bottom: 4px;
+  }
+  .workspace :global(.ai-filters) {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .workspace :global(.ai-field) :is(input, select) {
+    width: 100%;
+    min-width: 0;
+    font-size: 18px;
+  }
+  .workspace :global(.ai-toolbar) > button {
+    margin-left: auto;
+  }
+  .workspace :global(.ai-zero-note) {
+    margin-left: 0;
+    max-width: none;
+  }
+  .workspace :global(.ai-section-tabs) {
+    gap: 2px;
+  }
+  .workspace :global(.ai-section-tabs) a {
+    padding: 9px 10px;
+    font-size: 14px;
+  }
+  .workspace :global(.ai-dialog-actions) {
+    flex-wrap: wrap;
+  }
+}
+
+.workspace select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: none;
+  box-shadow: none;
+}
+@media (max-width: 680px) {
+  .workspace :global(.ai-change) {
+    grid-template-columns: 1fr;
+  }
+  .workspace :global(.ai-fact) {
+    flex-wrap: wrap;
+  }
+}
+
+.workspace :global(.ai-filters) label { min-width:0; }
+.workspace :global(.ai-filters) input { min-width:0; max-width:100%; width:100%; }
+
+.workspace :global(.ai-dialog) { color:var(--ai-ink); }
+
+/* Keep existing Tailwind detail views on the same readable type scale. */
+.workspace :global(.text-xs) { font-size:13px; line-height:1.6; }
+.workspace :global(.text-sm) { font-size:15px; line-height:1.65; }

@@ -1,0 +1,19 @@
+{
+  "name": "f2_client_mix_change",
+  "description": "Catalogue F2: more than 20% of a merchant's requests in one hour come from a client other than its usual app. Usual clients are those with more than 5% of the merchant's requests over the previous 30 days.",
+  "severity": "medium",
+  "spec": {
+    "kind": "threshold",
+    "source": {"type": "rollup", "rollup_definition_id": "ROLLUP_DEFINITION_ID", "population": "all_activity"},
+    "group_by": "group",
+    "metric": {
+      "aggregate": "count",
+      "filter": {"partitions": {"unusual": {"lookback_days": 30, "max_share": 0.05, "min_baseline_rows": 50}}},
+      "ratio": {"denominator": {}, "min_denominator": 20}
+    },
+    "window": {"minutes": 60, "step_minutes": 60, "settle_seconds": 300},
+    "threshold": {"operator": ">", "value": 0.2},
+    "confirmation": {"consecutive_windows": 1, "resolve_after_windows": 1, "update_cooldown_minutes": 60},
+    "max_groups": 1000
+  }
+}

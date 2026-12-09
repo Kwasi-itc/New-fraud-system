@@ -1,0 +1,187 @@
+{
+  "name": "phase3_ratio_to_baseline_isolated",
+  "description": "(d') Same ratio_to_baseline candidate, but the baseline slot evaluates the same Aggregator without the profile (>= 1000000, never true), so the delta isolates the profile read and division.",
+  "requires": [
+    "extended_fields",
+    "profile"
+  ],
+  "slot_rule": {
+    "name": "Hourly volume vs baseline",
+    "score": 10,
+    "baseline_formula": {
+      "function": "gte",
+      "children": [
+        {
+          "function": "Aggregator",
+          "named_children": {
+            "tableName": {
+              "constant": "${object_type}"
+            },
+            "fieldName": {
+              "constant": "request_id"
+            },
+            "aggregator": {
+              "constant": "COUNT"
+            },
+            "filters": {
+              "function": "List",
+              "children": [
+                {
+                  "function": "Filter",
+                  "named_children": {
+                    "tableName": {
+                      "constant": "${object_type}"
+                    },
+                    "fieldName": {
+                      "constant": "key_id"
+                    },
+                    "operator": {
+                      "constant": "="
+                    },
+                    "value": {
+                      "function": "field_ref",
+                      "named_children": {
+                        "field": {
+                          "constant": "key_id"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "function": "Filter",
+                  "named_children": {
+                    "tableName": {
+                      "constant": "${object_type}"
+                    },
+                    "fieldName": {
+                      "constant": "requested_at"
+                    },
+                    "operator": {
+                      "constant": ">="
+                    },
+                    "value": {
+                      "function": "TimeAdd",
+                      "named_children": {
+                        "timestampField": {
+                          "function": "field_ref",
+                          "named_children": {
+                            "field": {
+                              "constant": "requested_at"
+                            }
+                          }
+                        },
+                        "duration": {
+                          "constant": "PT1H"
+                        },
+                        "sign": {
+                          "constant": "-"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "constant": 1000000
+        }
+      ]
+    },
+    "candidate_formula": {
+      "function": "gte",
+      "children": [
+        {
+          "function": "ratio_to_baseline",
+          "named_children": {
+            "aggregate": {
+              "function": "Aggregator",
+              "named_children": {
+                "tableName": {
+                  "constant": "${object_type}"
+                },
+                "fieldName": {
+                  "constant": "request_id"
+                },
+                "aggregator": {
+                  "constant": "COUNT"
+                },
+                "filters": {
+                  "function": "List",
+                  "children": [
+                    {
+                      "function": "Filter",
+                      "named_children": {
+                        "tableName": {
+                          "constant": "${object_type}"
+                        },
+                        "fieldName": {
+                          "constant": "key_id"
+                        },
+                        "operator": {
+                          "constant": "="
+                        },
+                        "value": {
+                          "function": "field_ref",
+                          "named_children": {
+                            "field": {
+                              "constant": "key_id"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "function": "Filter",
+                      "named_children": {
+                        "tableName": {
+                          "constant": "${object_type}"
+                        },
+                        "fieldName": {
+                          "constant": "requested_at"
+                        },
+                        "operator": {
+                          "constant": ">="
+                        },
+                        "value": {
+                          "function": "TimeAdd",
+                          "named_children": {
+                            "timestampField": {
+                              "function": "field_ref",
+                              "named_children": {
+                                "field": {
+                                  "constant": "requested_at"
+                                }
+                              }
+                            },
+                            "duration": {
+                              "constant": "PT1H"
+                            },
+                            "sign": {
+                              "constant": "-"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "profile": {
+              "constant": "si_bench_key_bytes"
+            },
+            "stat": {
+              "constant": "hourly_count_p99"
+            }
+          }
+        },
+        {
+          "constant": 3
+        }
+      ]
+    }
+  }
+}

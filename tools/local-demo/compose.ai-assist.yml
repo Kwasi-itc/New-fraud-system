@@ -1,0 +1,11 @@
+# Local demo override for the AI Assist worker, applied after docker-compose.adaptation-review.yml
+# (see `tools/local-demo/demo.sh ai-assist`). Paths resolve from the repository root.
+#
+# The worker uses the product image, the existing `adaptation-review` identity in .local/demo/auth-provider
+# and the config written by demo_ai_assist.py to .local/demo/adaptation-review. Provider credentials come only
+# from the git-ignored .local/ai-assist.env (env_file in docker-compose.adaptation-review.yml).
+services:
+  adaptation-review-service:
+    volumes:
+      # Canned tenant-setup responses for provider "replay" (no data leaves the machine).
+      - ./.local/demo/adaptation-review/replay:/etc/adaptation-review/replay:ro

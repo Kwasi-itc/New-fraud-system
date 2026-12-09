@@ -1,0 +1,588 @@
+{
+  "schema_version": 1,
+  "harness": "statistical_intelligence_bench",
+  "aggregate": {
+    "without_definitions": {
+      "runs": [
+        "phase3_ingest_without_definitions_c1_4_rr1",
+        "phase3_ingest_without_definitions_c1_4_rr2",
+        "phase3_ingest_without_definitions_c1_4_rr3",
+        "phase3_ingest_without_definitions_c50_200_rr4",
+        "phase3_ingest_without_definitions_c50_200_rr5"
+      ],
+      "git_shas": [
+        "h645 645eac4 via git archive (clean); go build; local processes; ENABLE_ROLLUP_AGGREGATES=true PROFILE_REFRESH_INTERVAL=30s"
+      ],
+      "fingerprints": [
+        "158987a8644fef37",
+        "48a0dea7ff1649d0",
+        "a9c02a21cbbd7c34",
+        "c3edeeada1a5f7a4",
+        "d3a2eb88134bdc49"
+      ],
+      "metrics": [
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_per_s",
+          "values": [
+            1777.8,
+            1995.8,
+            2303.8
+          ],
+          "runs": 3,
+          "median": 1995.8,
+          "min": 1777.8,
+          "max": 2303.8
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p50_ms",
+          "values": [
+            259.357,
+            246.298,
+            207.613
+          ],
+          "runs": 3,
+          "median": 246.298,
+          "min": 207.613,
+          "max": 259.357
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p99_ms",
+          "values": [
+            603.975,
+            403.29,
+            371.705
+          ],
+          "runs": 3,
+          "median": 403.29,
+          "min": 371.705,
+          "max": 603.975
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0,
+            200000.0
+          ],
+          "runs": 3,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_per_s",
+          "values": [
+            3141.2,
+            3861.0,
+            2873.8
+          ],
+          "runs": 3,
+          "median": 3141.2,
+          "min": 2873.8,
+          "max": 3861.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p50_ms",
+          "values": [
+            590.728,
+            505.646,
+            646.219
+          ],
+          "runs": 3,
+          "median": 590.728,
+          "min": 505.646,
+          "max": 646.219
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p99_ms",
+          "values": [
+            1291.559,
+            753.449,
+            1527.509
+          ],
+          "runs": 3,
+          "median": 1291.559,
+          "min": 753.449,
+          "max": 1527.509
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0,
+            200000.0
+          ],
+          "runs": 3,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "rows_per_s",
+          "values": [
+            7824.9,
+            7059.7
+          ],
+          "runs": 2,
+          "median": 7442.3,
+          "min": 7059.7,
+          "max": 7824.9
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "batch_p50_ms",
+          "values": [
+            3071.709,
+            3521.054
+          ],
+          "runs": 2,
+          "median": 3296.381,
+          "min": 3071.709,
+          "max": 3521.054
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "batch_p99_ms",
+          "values": [
+            4144.431,
+            3838.937
+          ],
+          "runs": 2,
+          "median": 3991.684,
+          "min": 3838.937,
+          "max": 4144.431
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0
+          ],
+          "runs": 2,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0
+          ],
+          "runs": 2,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "rows_per_s",
+          "values": [
+            6382.6,
+            6227.6
+          ],
+          "runs": 2,
+          "median": 6305.1,
+          "min": 6227.6,
+          "max": 6382.6
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "batch_p50_ms",
+          "values": [
+            14845.102,
+            14457.738
+          ],
+          "runs": 2,
+          "median": 14651.42,
+          "min": 14457.738,
+          "max": 14845.102
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "batch_p99_ms",
+          "values": [
+            16481.478,
+            17259.502
+          ],
+          "runs": 2,
+          "median": 16870.49,
+          "min": 16481.478,
+          "max": 17259.502
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0
+          ],
+          "runs": 2,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0
+          ],
+          "runs": 2,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        }
+      ]
+    },
+    "with_definitions": {
+      "runs": [
+        "phase3_ingest_with_definitions_c1_4_rr1",
+        "phase3_ingest_with_definitions_c1_4_rr2",
+        "phase3_ingest_with_definitions_c1_4_rr3",
+        "phase3_ingest_with_definitions_c50_200_rr4",
+        "phase3_ingest_with_definitions_c50_200_rr5"
+      ],
+      "git_shas": [
+        "h645 645eac4 via git archive (clean); go build; local processes; ENABLE_ROLLUP_AGGREGATES=true PROFILE_REFRESH_INTERVAL=30s"
+      ],
+      "fingerprints": [
+        "1620d6e61204a035",
+        "17b611bc5f52c7b3",
+        "548b8f74632ce008",
+        "7a415283f68f46ce",
+        "d87a1f2bcf3cafb4"
+      ],
+      "metrics": [
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_per_s",
+          "values": [
+            1434.9,
+            1741.3,
+            1645.5
+          ],
+          "runs": 3,
+          "median": 1645.5,
+          "min": 1434.9,
+          "max": 1741.3
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p50_ms",
+          "values": [
+            327.083,
+            274.578,
+            290.405
+          ],
+          "runs": 3,
+          "median": 290.405,
+          "min": 274.578,
+          "max": 327.083
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p99_ms",
+          "values": [
+            570.805,
+            445.133,
+            488.951
+          ],
+          "runs": 3,
+          "median": 488.951,
+          "min": 445.133,
+          "max": 570.805
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0,
+            200000.0
+          ],
+          "runs": 3,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_per_s",
+          "values": [
+            2827.4,
+            3675.0,
+            3844.6
+          ],
+          "runs": 3,
+          "median": 3675.0,
+          "min": 2827.4,
+          "max": 3844.6
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p50_ms",
+          "values": [
+            650.66,
+            523.188,
+            495.344
+          ],
+          "runs": 3,
+          "median": 523.188,
+          "min": 495.344,
+          "max": 650.66
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p99_ms",
+          "values": [
+            1357.596,
+            868.824,
+            789.949
+          ],
+          "runs": 3,
+          "median": 868.824,
+          "min": 789.949,
+          "max": 1357.596
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0,
+            200000.0
+          ],
+          "runs": 3,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "rows_per_s",
+          "values": [
+            5352.4,
+            5854.8
+          ],
+          "runs": 2,
+          "median": 5603.6,
+          "min": 5352.4,
+          "max": 5854.8
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "batch_p50_ms",
+          "values": [
+            4828.462,
+            4188.904
+          ],
+          "runs": 2,
+          "median": 4508.683,
+          "min": 4188.904,
+          "max": 4828.462
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "batch_p99_ms",
+          "values": [
+            6086.085,
+            4914.067
+          ],
+          "runs": 2,
+          "median": 5500.076,
+          "min": 4914.067,
+          "max": 6086.085
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0
+          ],
+          "runs": 2,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 50,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0
+          ],
+          "runs": 2,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "rows_per_s",
+          "values": [
+            4850.8,
+            5511.1
+          ],
+          "runs": 2,
+          "median": 5180.95,
+          "min": 4850.8,
+          "max": 5511.1
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "batch_p50_ms",
+          "values": [
+            19219.038,
+            17601.317
+          ],
+          "runs": 2,
+          "median": 18410.177,
+          "min": 17601.317,
+          "max": 19219.038
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "batch_p99_ms",
+          "values": [
+            21135.481,
+            18618.708
+          ],
+          "runs": 2,
+          "median": 19877.094,
+          "min": 18618.708,
+          "max": 21135.481
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0
+          ],
+          "runs": 2,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 200,
+          "metric": "rows_accepted",
+          "values": [
+            200000.0,
+            200000.0
+          ],
+          "runs": 2,
+          "median": 200000.0,
+          "min": 200000.0,
+          "max": 200000.0
+        }
+      ]
+    }
+  }
+}

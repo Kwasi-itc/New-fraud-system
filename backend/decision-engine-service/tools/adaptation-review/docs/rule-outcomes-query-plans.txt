@@ -1,0 +1,478 @@
+Query plans of the reviewer's rule_outcomes evidence (adaptation_review/rule_outcomes.py)
+==========================================================================================
+
+Measured on PostgreSQL 16 (disposable test database, default settings,
+work_mem 4MB) with every data-model, ingestion and decision-engine migration
+applied, including the decision-engine rule_performance migration.
+
+Data: 3 tenants, each with 10 scenarios x 30 rules x 90 days of hourly buckets
+(648,000 core.rule_performance_hourly rows per tenant, 1,944,000 in total) and
+200,000 case-linked decisions over 90 days (core.case_decision_facts and
+core.case_training_states, 600,000 each in total). The read is one tenant's
+default 7-day analysis window: 50,400 hourly buckets (300 rules) and 20,160
+case-linked decisions. Each statement was run twice; the first block of each
+pair below is the cold run, the "warm" blocks are second runs.
+
+Findings:
+- CASE_OUTCOMES_SQL reads the facts through case_decision_facts_scenario_created_idx
+  once per scenario of the tenant (nested loop over core.scenarios) and joins
+  the current case state by core.case_training_states (hash join, or its
+  primary key for fewer facts). Warm: 340-380 ms for 20,160 case-linked
+  decisions in the window, most of it grouping and sorting (spills at 4MB
+  work_mem). It runs once per tenant review (hourly), off the decision path,
+  within statement_timeout.
+- RULE_COUNTS_SQL has no index whose leading columns are (tenant_id,
+  bucket_start): the primary key is (tenant_id, scenario_id, rule_id,
+  bucket_start), so a tenant-wide window read either scans the tenant's whole
+  retained range of the primary key or (chosen here, 3 tenants) the table.
+  Warm: 85 ms; 260-360 ms cold. A candidate index (tenant_id, bucket_start),
+  measured in the last block, brings it to 32 ms. That index belongs to the
+  decision-engine migration (not this tool) and is recommended to its owner;
+  the reviewer is correct and bounded without it (retention prunes buckets
+  older than the rollup retention).
+
+== RULE_COUNTS_SQL (7-day window, tenant with 648,000 hourly rows and 200,000 case facts; 3 such tenants) ==
+Sort (actual time=256.055..259.725 rows=300 loops=1)
+  Sort Key: h.hits DESC, h.scenario_id, h.rule_id
+  Sort Method: quicksort  Memory: 83kB
+  Buffers: shared hit=2102 read=33331 dirtied=2176 written=1989
+  ->  Subquery Scan on h (actual time=255.469..259.538 rows=300 loops=1)
+        Buffers: shared hit=2102 read=33331 dirtied=2176 written=1989
+        ->  Limit (actual time=255.433..259.177 rows=300 loops=1)
+              Buffers: shared hit=2102 read=33331 dirtied=2176 written=1989
+              ->  Sort (actual time=255.432..259.113 rows=300 loops=1)
+                    Sort Key: (sum(rule_performance_hourly.hits)) DESC, rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                    Sort Method: quicksort  Memory: 64kB
+                    Buffers: shared hit=2102 read=33331 dirtied=2176 written=1989
+                    ->  GroupAggregate (actual time=226.463..258.795 rows=300 loops=1)
+                          Group Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                          Buffers: shared hit=2099 read=33331 dirtied=2176 written=1989
+                          ->  Gather Merge (actual time=226.359..245.394 rows=50400 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=2099 read=33331 dirtied=2176 written=1989
+                                ->  Sort (actual time=209.188..210.569 rows=16800 loops=3)
+                                      Sort Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                                      Sort Method: quicksort  Memory: 2724kB
+                                      Buffers: shared hit=2099 read=33331 dirtied=2176 written=1989
+                                      Worker 0:  Sort Method: quicksort  Memory: 2223kB
+                                      Worker 1:  Sort Method: quicksort  Memory: 2710kB
+                                      ->  Parallel Seq Scan on rule_performance_hourly (actual time=74.561..198.452 rows=16800 loops=3)
+                                            Filter: ((bucket_start >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 08:00:00+00'::timestamp with time zone) AND (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid))
+                                            Rows Removed by Filter: 631200
+                                            Buffers: shared hit=2016 read=33330 dirtied=2176 written=1989
+Planning:
+  Buffers: shared hit=86 read=5
+Planning Time: 0.968 ms
+Execution Time: 259.866 ms
+== CASE_OUTCOMES_SQL (7-day window, tenant with 648,000 hourly rows and 200,000 case facts; 3 such tenants) ==
+Limit (actual time=695.990..696.206 rows=104 loops=1)
+  Buffers: shared hit=64519 read=8780 written=611, temp read=2571 written=2048
+  CTE f
+    ->  Gather (actual time=90.201..180.267 rows=20160 loops=1)
+          Workers Planned: 2
+          Workers Launched: 2
+          Buffers: shared hit=64519 read=8780 written=611
+          ->  Hash Join (actual time=85.039..179.712 rows=6720 loops=3)
+                Hash Cond: (s.decision_id = f_4.decision_id)
+                Buffers: shared hit=64519 read=8780 written=611
+                ->  Parallel Seq Scan on case_training_states s (actual time=44.025..114.666 rows=66667 loops=3)
+                      Filter: ((case_status IS NOT NULL) AND (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid))
+                      Rows Removed by Filter: 133333
+                      Buffers: shared hit=4082 read=8163 written=94
+                ->  Hash (actual time=40.508..40.511 rows=20160 loops=3)
+                      Buckets: 32768 (originally 8192)  Batches: 1 (originally 1)  Memory Usage: 3445kB
+                      Buffers: shared hit=60341 read=615 written=517
+                      ->  Nested Loop (actual time=0.252..28.047 rows=20160 loops=3)
+                            Buffers: shared hit=60341 read=615 written=517
+                            ->  Seq Scan on scenarios sc (actual time=0.068..0.083 rows=10 loops=3)
+                                  Filter: (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid)
+                                  Rows Removed by Filter: 20
+                                  Buffers: shared hit=3
+                            ->  Index Scan using case_decision_facts_scenario_created_idx on case_decision_facts f_4 (actual time=0.059..2.421 rows=2016 loops=30)
+                                  Index Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (scenario_id = sc.id) AND (decision_created_at >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (decision_created_at < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                  Buffers: shared hit=60338 read=615 written=517
+  ->  Sort (actual time=695.988..696.008 rows=104 loops=1)
+        Sort Key: (CASE totals.kind WHEN 'scenario'::text THEN 0 WHEN 'rule'::text THEN 1 ELSE 2 END), ((totals.confirmed_risk + totals.false_positive)) DESC, totals.cases DESC, ((totals.scenario_id)::text), totals.rule_id, totals.alias, totals.band
+        Sort Method: quicksort  Memory: 51kB
+        Buffers: shared hit=64519 read=8780 written=611, temp read=2571 written=2048
+        ->  Subquery Scan on totals (actual time=636.566..695.831 rows=104 loops=1)
+              Buffers: shared hit=64519 read=8780 written=611, temp read=2571 written=2048
+              ->  GroupAggregate (actual time=636.559..695.712 rows=104 loops=1)
+                    Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                    Buffers: shared hit=64519 read=8780 written=611, temp read=2571 written=2048
+                    ->  Sort (actual time=635.767..661.450 rows=76608 loops=1)
+                          Sort Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                          Sort Method: external merge  Disk: 6704kB
+                          Buffers: shared hit=64519 read=8780 written=611, temp read=2571 written=2048
+                          ->  Hash Join (actual time=383.098..463.758 rows=76608 loops=1)
+                                Hash Cond: ((f.scenario_id = cs.scenario_id) AND (f.case_id = cs.case_id))
+                                Buffers: shared hit=64519 read=8780 written=611, temp read=1733 written=1208
+                                ->  HashAggregate (actual time=149.983..189.717 rows=76608 loops=1)
+                                      Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text), f.case_id
+                                      Batches: 5  Memory Usage: 6449kB  Disk Usage: 3712kB
+                                      Buffers: temp read=1733 written=770
+                                      ->  Append (actual time=0.035..99.891 rows=80640 loops=1)
+                                            Buffers: temp read=1317 written=1
+                                            ->  CTE Scan on f (actual time=0.034..3.757 rows=20160 loops=1)
+                                                  Buffers: temp read=439 written=1
+                                            ->  Nested Loop (actual time=0.058..28.966 rows=40320 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_1 (actual time=0.005..2.897 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on unnest r (actual time=0.000..0.001 rows=2 loops=20160)
+                                            ->  Nested Loop (actual time=0.090..60.957 rows=20160 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_2 (actual time=0.004..3.800 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on jsonb_each a (actual time=0.002..0.002 rows=1 loops=20160)
+                                ->  Hash (actual time=233.104..233.106 rows=20160 loops=1)
+                                      Buckets: 32768 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 1950kB
+                                      Buffers: shared hit=64519 read=8780 written=611, temp written=438
+                                      ->  Subquery Scan on cs (actual time=219.843..227.830 rows=20160 loops=1)
+                                            Buffers: shared hit=64519 read=8780 written=611, temp written=438
+                                            ->  Unique (actual time=219.839..225.443 rows=20160 loops=1)
+                                                  Buffers: shared hit=64519 read=8780 written=611, temp written=438
+                                                  ->  Sort (actual time=219.833..222.153 rows=20160 loops=1)
+                                                        Sort Key: f_3.scenario_id, f_3.case_id, f_3.updated_at DESC, f_3.last_sequence DESC
+                                                        Sort Method: quicksort  Memory: 2659kB
+                                                        Buffers: shared hit=64519 read=8780 written=611, temp written=438
+                                                        ->  CTE Scan on f f_3 (actual time=90.223..197.657 rows=20160 loops=1)
+                                                              Buffers: shared hit=64519 read=8780 written=611, temp written=438
+Planning:
+  Buffers: shared hit=174 read=10
+Planning Time: 1.913 ms
+Execution Time: 699.316 ms
+== default planner: RULE_COUNTS_SQL warm ==
+Sort (actual time=82.746..84.691 rows=300 loops=1)
+  Sort Key: h.hits DESC, h.scenario_id, h.rule_id
+  Sort Method: quicksort  Memory: 83kB
+  Buffers: shared hit=1517 read=33903 written=53
+  ->  Subquery Scan on h (actual time=82.424..84.566 rows=300 loops=1)
+        Buffers: shared hit=1517 read=33903 written=53
+        ->  Limit (actual time=82.421..84.388 rows=300 loops=1)
+              Buffers: shared hit=1517 read=33903 written=53
+              ->  Sort (actual time=82.420..84.365 rows=300 loops=1)
+                    Sort Key: (sum(rule_performance_hourly.hits)) DESC, rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                    Sort Method: quicksort  Memory: 64kB
+                    Buffers: shared hit=1517 read=33903 written=53
+                    ->  GroupAggregate (actual time=65.738..84.226 rows=300 loops=1)
+                          Group Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                          Buffers: shared hit=1517 read=33903 written=53
+                          ->  Gather Merge (actual time=65.671..76.329 rows=50400 loops=1)
+                                Workers Planned: 2
+                                Workers Launched: 2
+                                Buffers: shared hit=1517 read=33903 written=53
+                                ->  Sort (actual time=62.974..63.872 rows=16800 loops=3)
+                                      Sort Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                                      Sort Method: quicksort  Memory: 2661kB
+                                      Buffers: shared hit=1517 read=33903 written=53
+                                      Worker 0:  Sort Method: quicksort  Memory: 2258kB
+                                      Worker 1:  Sort Method: quicksort  Memory: 2738kB
+                                      ->  Parallel Seq Scan on rule_performance_hourly (actual time=20.050..57.715 rows=16800 loops=3)
+                                            Filter: ((bucket_start >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 08:00:00+00'::timestamp with time zone) AND (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid))
+                                            Rows Removed by Filter: 631200
+                                            Buffers: shared hit=1443 read=33903 written=53
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.142 ms
+Execution Time: 84.752 ms
+== default planner: CASE_OUTCOMES_SQL warm ==
+Limit (actual time=380.917..381.088 rows=104 loops=1)
+  Buffers: shared hit=65328 read=7971, temp read=2571 written=2047
+  CTE f
+    ->  Gather (actual time=24.232..50.687 rows=20160 loops=1)
+          Workers Planned: 2
+          Workers Launched: 2
+          Buffers: shared hit=65328 read=7971
+          ->  Hash Join (actual time=21.105..48.772 rows=6720 loops=3)
+                Hash Cond: (s.decision_id = f_4.decision_id)
+                Buffers: shared hit=65328 read=7971
+                ->  Parallel Seq Scan on case_training_states s (actual time=7.802..24.863 rows=66667 loops=3)
+                      Filter: ((case_status IS NOT NULL) AND (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid))
+                      Rows Removed by Filter: 133333
+                      Buffers: shared hit=4274 read=7971
+                ->  Hash (actual time=13.176..13.177 rows=20160 loops=3)
+                      Buckets: 32768 (originally 8192)  Batches: 1 (originally 1)  Memory Usage: 3445kB
+                      Buffers: shared hit=60956
+                      ->  Nested Loop (actual time=0.048..9.201 rows=20160 loops=3)
+                            Buffers: shared hit=60956
+                            ->  Seq Scan on scenarios sc (actual time=0.014..0.020 rows=10 loops=3)
+                                  Filter: (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid)
+                                  Rows Removed by Filter: 20
+                                  Buffers: shared hit=3
+                            ->  Index Scan using case_decision_facts_scenario_created_idx on case_decision_facts f_4 (actual time=0.010..0.668 rows=2016 loops=30)
+                                  Index Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (scenario_id = sc.id) AND (decision_created_at >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (decision_created_at < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                  Buffers: shared hit=60953
+  ->  Sort (actual time=380.916..380.925 rows=104 loops=1)
+        Sort Key: (CASE totals.kind WHEN 'scenario'::text THEN 0 WHEN 'rule'::text THEN 1 ELSE 2 END), ((totals.confirmed_risk + totals.false_positive)) DESC, totals.cases DESC, ((totals.scenario_id)::text), totals.rule_id, totals.alias, totals.band
+        Sort Method: quicksort  Memory: 51kB
+        Buffers: shared hit=65328 read=7971, temp read=2571 written=2047
+        ->  Subquery Scan on totals (actual time=329.208..380.764 rows=104 loops=1)
+              Buffers: shared hit=65328 read=7971, temp read=2571 written=2047
+              ->  GroupAggregate (actual time=329.205..380.683 rows=104 loops=1)
+                    Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                    Buffers: shared hit=65328 read=7971, temp read=2571 written=2047
+                    ->  Sort (actual time=328.576..350.971 rows=76608 loops=1)
+                          Sort Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                          Sort Method: external merge  Disk: 6704kB
+                          Buffers: shared hit=65328 read=7971, temp read=2571 written=2047
+                          ->  Hash Join (actual time=191.935..256.018 rows=76608 loops=1)
+                                Hash Cond: ((f.scenario_id = cs.scenario_id) AND (f.case_id = cs.case_id))
+                                Buffers: shared hit=65328 read=7971, temp read=1733 written=1207
+                                ->  HashAggregate (actual time=113.716..144.848 rows=76608 loops=1)
+                                      Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text), f.case_id
+                                      Batches: 5  Memory Usage: 6449kB  Disk Usage: 3712kB
+                                      Buffers: temp read=1733 written=769
+                                      ->  Append (actual time=0.014..80.593 rows=80640 loops=1)
+                                            Buffers: temp read=1317 written=1
+                                            ->  CTE Scan on f (actual time=0.013..2.757 rows=20160 loops=1)
+                                                  Buffers: temp read=439 written=1
+                                            ->  Nested Loop (actual time=0.011..27.214 rows=40320 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_1 (actual time=0.001..2.722 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on unnest r (actual time=0.000..0.001 rows=2 loops=20160)
+                                            ->  Nested Loop (actual time=0.024..45.192 rows=20160 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_2 (actual time=0.002..3.002 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on jsonb_each a (actual time=0.001..0.001 rows=1 loops=20160)
+                                ->  Hash (actual time=78.213..78.215 rows=20160 loops=1)
+                                      Buckets: 32768 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 1950kB
+                                      Buffers: shared hit=65328 read=7971, temp written=438
+                                      ->  Subquery Scan on cs (actual time=70.293..75.261 rows=20160 loops=1)
+                                            Buffers: shared hit=65328 read=7971, temp written=438
+                                            ->  Unique (actual time=70.291..73.432 rows=20160 loops=1)
+                                                  Buffers: shared hit=65328 read=7971, temp written=438
+                                                  ->  Sort (actual time=70.290..71.411 rows=20160 loops=1)
+                                                        Sort Key: f_3.scenario_id, f_3.case_id, f_3.updated_at DESC, f_3.last_sequence DESC
+                                                        Sort Method: quicksort  Memory: 2659kB
+                                                        Buffers: shared hit=65328 read=7971, temp written=438
+                                                        ->  CTE Scan on f f_3 (actual time=24.235..57.276 rows=20160 loops=1)
+                                                              Buffers: shared hit=65328 read=7971, temp written=438
+Planning:
+  Buffers: shared hit=5
+Planning Time: 0.767 ms
+Execution Time: 383.432 ms
+== enable_seqscan=off (index paths): RULE_COUNTS_SQL warm ==
+Sort (actual time=146.130..146.144 rows=300 loops=1)
+  Sort Key: h.hits DESC, h.scenario_id, h.rule_id
+  Sort Method: quicksort  Memory: 83kB
+  Buffers: shared hit=10371 read=1633 written=1243, temp read=654 written=655
+  ->  Subquery Scan on h (actual time=145.568..145.976 rows=300 loops=1)
+        Buffers: shared hit=10371 read=1633 written=1243, temp read=654 written=655
+        ->  Limit (actual time=145.486..145.624 rows=300 loops=1)
+              Buffers: shared hit=10371 read=1633 written=1243, temp read=654 written=655
+              ->  Sort (actual time=135.568..135.605 rows=300 loops=1)
+                    Sort Key: (sum(rule_performance_hourly.hits)) DESC, rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                    Sort Method: quicksort  Memory: 64kB
+                    Buffers: shared hit=10371 read=1633 written=1243, temp read=654 written=655
+                    ->  GroupAggregate (actual time=117.202..135.394 rows=300 loops=1)
+                          Group Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                          Buffers: shared hit=10371 read=1633 written=1243, temp read=654 written=655
+                          ->  Sort (actual time=117.084..121.874 rows=50400 loops=1)
+                                Sort Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                                Sort Method: external merge  Disk: 5232kB
+                                Buffers: shared hit=10371 read=1633 written=1243, temp read=654 written=655
+                                ->  Bitmap Heap Scan on rule_performance_hourly (actual time=89.188..97.190 rows=50400 loops=1)
+                                      Recheck Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (bucket_start >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                      Heap Blocks: exact=1200
+                                      Buffers: shared hit=10371 read=1633 written=1243
+                                      ->  Bitmap Index Scan on rule_performance_hourly_pkey (actual time=88.985..88.985 rows=50400 loops=1)
+                                            Index Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (bucket_start >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                            Buffers: shared hit=9171 read=1633 written=1243
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.242 ms
+Execution Time: 148.691 ms
+== enable_seqscan=off (index paths): CASE_OUTCOMES_SQL warm ==
+Limit (actual time=581.328..582.607 rows=104 loops=1)
+  Buffers: shared hit=66698, temp read=2571 written=2047
+  CTE f
+    ->  Gather (actual time=39.255..84.344 rows=20160 loops=1)
+          Workers Planned: 2
+          Workers Launched: 2
+          Buffers: shared hit=66698
+          ->  Hash Join (actual time=35.226..70.983 rows=6720 loops=3)
+                Hash Cond: (s.decision_id = f_4.decision_id)
+                Buffers: shared hit=66698
+                ->  Parallel Bitmap Heap Scan on case_training_states s (actual time=4.860..21.954 rows=66667 loops=3)
+                      Recheck Cond: (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid)
+                      Filter: (case_status IS NOT NULL)
+                      Heap Blocks: exact=1771
+                      Buffers: shared hit=5639
+                      ->  Bitmap Index Scan on case_training_states_pkey (actual time=13.998..13.998 rows=200000 loops=1)
+                            Index Cond: (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid)
+                            Buffers: shared hit=1556
+                ->  Hash (actual time=30.209..30.211 rows=20160 loops=3)
+                      Buckets: 32768 (originally 8192)  Batches: 1 (originally 1)  Memory Usage: 3445kB
+                      Buffers: shared hit=60961
+                      ->  Nested Loop (actual time=0.095..14.768 rows=20160 loops=3)
+                            Buffers: shared hit=60961
+                            ->  Index Scan using scenarios_tenant_name_idx on scenarios sc (actual time=0.038..0.048 rows=10 loops=3)
+                                  Index Cond: (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid)
+                                  Buffers: shared hit=8
+                            ->  Index Scan using case_decision_facts_scenario_created_idx on case_decision_facts f_4 (actual time=0.016..1.110 rows=2016 loops=30)
+                                  Index Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (scenario_id = sc.id) AND (decision_created_at >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (decision_created_at < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                  Buffers: shared hit=60953
+  ->  Sort (actual time=581.327..581.336 rows=104 loops=1)
+        Sort Key: (CASE totals.kind WHEN 'scenario'::text THEN 0 WHEN 'rule'::text THEN 1 ELSE 2 END), ((totals.confirmed_risk + totals.false_positive)) DESC, totals.cases DESC, ((totals.scenario_id)::text), totals.rule_id, totals.alias, totals.band
+        Sort Method: quicksort  Memory: 51kB
+        Buffers: shared hit=66698, temp read=2571 written=2047
+        ->  Subquery Scan on totals (actual time=534.923..581.188 rows=104 loops=1)
+              Buffers: shared hit=66698, temp read=2571 written=2047
+              ->  GroupAggregate (actual time=534.914..581.094 rows=104 loops=1)
+                    Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                    Buffers: shared hit=66698, temp read=2571 written=2047
+                    ->  Sort (actual time=534.297..554.561 rows=76608 loops=1)
+                          Sort Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                          Sort Method: external merge  Disk: 6704kB
+                          Buffers: shared hit=66698, temp read=2571 written=2047
+                          ->  Hash Join (actual time=351.513..414.208 rows=76608 loops=1)
+                                Hash Cond: ((f.scenario_id = cs.scenario_id) AND (f.case_id = cs.case_id))
+                                Buffers: shared hit=66698, temp read=1733 written=1207
+                                ->  HashAggregate (actual time=193.579..226.203 rows=76608 loops=1)
+                                      Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text), f.case_id
+                                      Batches: 5  Memory Usage: 6449kB  Disk Usage: 3712kB
+                                      Buffers: temp read=1733 written=769
+                                      ->  Append (actual time=0.020..87.477 rows=80640 loops=1)
+                                            Buffers: temp read=1317 written=1
+                                            ->  CTE Scan on f (actual time=0.015..2.950 rows=20160 loops=1)
+                                                  Buffers: temp read=439 written=1
+                                            ->  Nested Loop (actual time=0.014..23.728 rows=40320 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_1 (actual time=0.002..2.622 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on unnest r (actual time=0.000..0.000 rows=2 loops=20160)
+                                            ->  Nested Loop (actual time=0.030..55.403 rows=20160 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_2 (actual time=0.002..3.919 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on jsonb_each a (actual time=0.001..0.001 rows=1 loops=20160)
+                                ->  Hash (actual time=157.922..157.924 rows=20160 loops=1)
+                                      Buckets: 32768 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 1950kB
+                                      Buffers: shared hit=66698, temp written=438
+                                      ->  Subquery Scan on cs (actual time=148.031..153.709 rows=20160 loops=1)
+                                            Buffers: shared hit=66698, temp written=438
+                                            ->  Unique (actual time=148.029..151.917 rows=20160 loops=1)
+                                                  Buffers: shared hit=66698, temp written=438
+                                                  ->  Sort (actual time=148.026..149.583 rows=20160 loops=1)
+                                                        Sort Key: f_3.scenario_id, f_3.case_id, f_3.updated_at DESC, f_3.last_sequence DESC
+                                                        Sort Method: quicksort  Memory: 2659kB
+                                                        Buffers: shared hit=66698, temp written=438
+                                                        ->  CTE Scan on f f_3 (actual time=39.258..132.118 rows=20160 loops=1)
+                                                              Buffers: shared hit=66698, temp written=438
+Planning:
+  Buffers: shared hit=5
+Planning Time: 0.839 ms
+Execution Time: 586.410 ms
+== with candidate index (tenant_id, bucket_start): RULE_COUNTS_SQL warm ==
+Sort (actual time=31.352..31.363 rows=300 loops=1)
+  Sort Key: h.hits DESC, h.scenario_id, h.rule_id
+  Sort Method: quicksort  Memory: 83kB
+  Buffers: shared hit=1245, temp read=654 written=655
+  ->  Subquery Scan on h (actual time=31.150..31.278 rows=300 loops=1)
+        Buffers: shared hit=1245, temp read=654 written=655
+        ->  Limit (actual time=31.147..31.174 rows=300 loops=1)
+              Buffers: shared hit=1245, temp read=654 written=655
+              ->  Sort (actual time=31.146..31.158 rows=300 loops=1)
+                    Sort Key: (sum(rule_performance_hourly.hits)) DESC, rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                    Sort Method: quicksort  Memory: 64kB
+                    Buffers: shared hit=1245, temp read=654 written=655
+                    ->  GroupAggregate (actual time=23.320..31.093 rows=300 loops=1)
+                          Group Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                          Buffers: shared hit=1245, temp read=654 written=655
+                          ->  Sort (actual time=23.286..25.806 rows=50400 loops=1)
+                                Sort Key: rule_performance_hourly.scenario_id, rule_performance_hourly.rule_id
+                                Sort Method: external merge  Disk: 5232kB
+                                Buffers: shared hit=1245, temp read=654 written=655
+                                ->  Bitmap Heap Scan on rule_performance_hourly (actual time=1.862..6.980 rows=50400 loops=1)
+                                      Recheck Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (bucket_start >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                      Heap Blocks: exact=1200
+                                      Buffers: shared hit=1245
+                                      ->  Bitmap Index Scan on hourly_tenant_bucket_idx (actual time=1.772..1.772 rows=50400 loops=1)
+                                            Index Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (bucket_start >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (bucket_start < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                            Buffers: shared hit=45
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.170 ms
+Execution Time: 31.945 ms
+== with candidate index (tenant_id, bucket_start): CASE_OUTCOMES_SQL warm ==
+Limit (actual time=339.682..339.821 rows=104 loops=1)
+  Buffers: shared hit=65233 read=8066, temp read=2571 written=2045
+  CTE f
+    ->  Gather (actual time=37.637..83.418 rows=20160 loops=1)
+          Workers Planned: 2
+          Workers Launched: 2
+          Buffers: shared hit=65233 read=8066
+          ->  Hash Join (actual time=37.990..67.373 rows=6720 loops=3)
+                Hash Cond: (s.decision_id = f_4.decision_id)
+                Buffers: shared hit=65233 read=8066
+                ->  Parallel Seq Scan on case_training_states s (actual time=8.775..26.291 rows=66667 loops=3)
+                      Filter: ((case_status IS NOT NULL) AND (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid))
+                      Rows Removed by Filter: 133333
+                      Buffers: shared hit=4179 read=8066
+                ->  Hash (actual time=29.042..29.043 rows=20160 loops=3)
+                      Buckets: 32768 (originally 8192)  Batches: 1 (originally 1)  Memory Usage: 3445kB
+                      Buffers: shared hit=60956
+                      ->  Nested Loop (actual time=0.062..10.631 rows=20160 loops=3)
+                            Buffers: shared hit=60956
+                            ->  Seq Scan on scenarios sc (actual time=0.023..0.032 rows=10 loops=3)
+                                  Filter: (tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid)
+                                  Rows Removed by Filter: 20
+                                  Buffers: shared hit=3
+                            ->  Index Scan using case_decision_facts_scenario_created_idx on case_decision_facts f_4 (actual time=0.011..0.801 rows=2016 loops=30)
+                                  Index Cond: ((tenant_id = '232814fb-3bb3-43fa-b05b-69f44d283aed'::uuid) AND (scenario_id = sc.id) AND (decision_created_at >= '2026-12-01 08:00:00+00'::timestamp with time zone) AND (decision_created_at < '2026-12-08 08:00:00+00'::timestamp with time zone))
+                                  Buffers: shared hit=60953
+  ->  Sort (actual time=339.679..339.689 rows=104 loops=1)
+        Sort Key: (CASE totals.kind WHEN 'scenario'::text THEN 0 WHEN 'rule'::text THEN 1 ELSE 2 END), ((totals.confirmed_risk + totals.false_positive)) DESC, totals.cases DESC, ((totals.scenario_id)::text), totals.rule_id, totals.alias, totals.band
+        Sort Method: quicksort  Memory: 51kB
+        Buffers: shared hit=65233 read=8066, temp read=2571 written=2045
+        ->  Subquery Scan on totals (actual time=285.598..339.522 rows=104 loops=1)
+              Buffers: shared hit=65233 read=8066, temp read=2571 written=2045
+              ->  GroupAggregate (actual time=285.595..339.383 rows=104 loops=1)
+                    Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                    Buffers: shared hit=65233 read=8066, temp read=2571 written=2045
+                    ->  Sort (actual time=285.129..309.508 rows=76608 loops=1)
+                          Sort Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text)
+                          Sort Method: external merge  Disk: 6704kB
+                          Buffers: shared hit=65233 read=8066, temp read=2571 written=2045
+                          ->  Hash Join (actual time=196.815..236.145 rows=76608 loops=1)
+                                Hash Cond: ((f.scenario_id = cs.scenario_id) AND (f.case_id = cs.case_id))
+                                Buffers: shared hit=65233 read=8066, temp read=1733 written=1205
+                                ->  HashAggregate (actual time=90.199..110.481 rows=76608 loops=1)
+                                      Group Key: ('scenario'::text), f.scenario_id, (''::text), (''::text), (''::text), f.case_id
+                                      Batches: 5  Memory Usage: 6449kB  Disk Usage: 3704kB
+                                      Buffers: temp read=1733 written=767
+                                      ->  Append (actual time=0.029..63.642 rows=80640 loops=1)
+                                            Buffers: temp read=1317 written=1
+                                            ->  CTE Scan on f (actual time=0.029..2.308 rows=20160 loops=1)
+                                                  Buffers: temp read=439 written=1
+                                            ->  Nested Loop (actual time=0.015..22.391 rows=40320 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_1 (actual time=0.001..2.449 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on unnest r (actual time=0.000..0.000 rows=2 loops=20160)
+                                            ->  Nested Loop (actual time=0.027..34.539 rows=20160 loops=1)
+                                                  Buffers: temp read=439
+                                                  ->  CTE Scan on f f_2 (actual time=0.003..2.541 rows=20160 loops=1)
+                                                        Buffers: temp read=439
+                                                  ->  Function Scan on jsonb_each a (actual time=0.001..0.001 rows=1 loops=20160)
+                                ->  Hash (actual time=106.609..106.610 rows=20160 loops=1)
+                                      Buckets: 32768 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 1950kB
+                                      Buffers: shared hit=65233 read=8066, temp written=438
+                                      ->  Subquery Scan on cs (actual time=100.472..104.630 rows=20160 loops=1)
+                                            Buffers: shared hit=65233 read=8066, temp written=438
+                                            ->  Unique (actual time=100.469..103.197 rows=20160 loops=1)
+                                                  Buffers: shared hit=65233 read=8066, temp written=438
+                                                  ->  Sort (actual time=100.467..101.515 rows=20160 loops=1)
+                                                        Sort Key: f_3.scenario_id, f_3.case_id, f_3.updated_at DESC, f_3.last_sequence DESC
+                                                        Sort Method: quicksort  Memory: 2659kB
+                                                        Buffers: shared hit=65233 read=8066, temp written=438
+                                                        ->  CTE Scan on f f_3 (actual time=37.641..90.772 rows=20160 loops=1)
+                                                              Buffers: shared hit=65233 read=8066, temp written=438
+Planning:
+  Buffers: shared hit=5
+Planning Time: 1.094 ms
+Execution Time: 342.214 ms

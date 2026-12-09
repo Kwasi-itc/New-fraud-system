@@ -1,0 +1,13 @@
+{
+  "audience": "urn:fraud:decision-engine-service",
+  "capabilities": [
+    "anomaly-models:submit"
+  ],
+  "description": "Service access token signed by backend/platform-auth Signer.Sign (Go). The private key was generated in memory and discarded.",
+  "key_id": "anomaly-trainer-vector",
+  "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyOXEmK5yQHM6MYL8QZly\noSKdWH3bzKEGrvSRv4j3admSUsoRkkPxapmcSXX5Et2gIEk8l8vVGjIIDDfG+nbR\nRmj7/ix/CaZLbROqcugNykRPpkHBDNi9IQuKmYVJ12UwkuYsejdTyCsCKFElZHan\nBXU0YsZTZuqqRfQv2JVOuDVqJKb8lSxD5HPn2qJnjcg9GWPLaWBqSgJ9PtFxS5Xc\nFP2q7E6OzLwajSRFFjAd2h2y6oCGHAzgsExSNIWjYp7wbF539k8geEF9/sdGBkfT\nkUiOGV6ID/qM+9sSnmVJ1u/fLFipCtsVFTdQkk3LaYuJZiL2hAWGETUyG3fGK6qq\n+QIDAQAB\n-----END PUBLIC KEY-----\n",
+  "service_id": "anomaly-trainer",
+  "service_ttl_seconds": 60,
+  "tenant_id": "3f1b9a52-6c4d-4e8f-9a0b-1c2d3e4f5a6b",
+  "token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImFub21hbHktdHJhaW5lci12ZWN0b3IiLCJ0eXAiOiJhdCtqd3QifQ.eyJpc3MiOiJ1cm46ZnJhdWQ6c2VydmljZTphbm9tYWx5LXRyYWluZXIiLCJzdWIiOiJhbm9tYWx5LXRyYWluZXIiLCJhdWQiOlsidXJuOmZyYXVkOmRlY2lzaW9uLWVuZ2luZS1zZXJ2aWNlIl0sImV4cCI6MTc5NjMwNzE5MiwiaWF0IjoxNzk2MzA3MTMyLCJqdGkiOiI2OTRjODIyMi1kNDI4LTQ0YTctOTZkMC02MWY5NmYyOTg3NGEiLCJwcmluY2lwYWxfdHlwZSI6InNlcnZpY2UiLCJ0ZW5hbnRfaWQiOiIzZjFiOWE1Mi02YzRkLTRlOGYtOWEwYi0xYzJkM2U0ZjVhNmIiLCJjYXBhYmlsaXRpZXMiOlsiYW5vbWFseS1tb2RlbHM6c3VibWl0Il0sInNlcnZpY2VfaWQiOiJhbm9tYWx5LXRyYWluZXIiLCJzaWQiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDAiLCJvcmlnX3R5cGUiOiJzZXJ2aWNlIiwib3JpZ19pZCI6ImFub21hbHktdHJhaW5lciJ9.RzlgoltGzkWtcQ1geEKnAsAeLSu_xlpkEedhnfsBv2y4srYzjJOvKlONfcCbnhCj_0lrBWe31_E4gTgvLfb_VFAU6m4SynIVCc2AhEh4Hgl4I0DGBFLhzyawGl-KtSmKynxAt1lzdVJ-rr-9LxNm9L4z0yytH2HT2eJti5gzE0qWj0phzJ_ZGOi0ATX_3lZFS4_2L0-DqKYRf1nrp1igKgrs8pvzE8HsG0IldtNrn6qyYDYaNjoMiuL58RCROEjb-AytnyMT1zG30mC0yWp67kNnkw9HF4_2zeLHkI0-x93xd4efC_otQ7rqNe3SjDgjJtk8SA_Wa7rU7Y1WIM_CAg"
+}

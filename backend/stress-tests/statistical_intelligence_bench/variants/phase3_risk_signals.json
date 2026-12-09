@@ -1,0 +1,92 @@
+{
+  "name": "phase3_risk_signals",
+  "description": "(a) Carried risk state: risk_signal_score on the request's client_ip and has_risk_signal on its key_id (two subjects, so two grouped reads of core.risk_signals per decision). Baseline slots are tier-0 payload comparisons that never match, so both arms evaluate the same number of rules and write the same number of rule executions.",
+  "requires": [
+    "risk_signals"
+  ],
+  "slot_rules": [
+    {
+      "name": "Risk signal score on IP",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_1__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "gte",
+        "children": [
+          {
+            "function": "risk_signal_score",
+            "named_children": {
+              "subject_type": {
+                "constant": "ip"
+              },
+              "value": {
+                "function": "field_ref",
+                "named_children": {
+                  "field": {
+                    "constant": "client_ip"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "constant": 40
+          }
+        ]
+      }
+    },
+    {
+      "name": "Key has reported signal",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_2__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "has_risk_signal",
+        "named_children": {
+          "subject_type": {
+            "constant": "api_key"
+          },
+          "value": {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "key_id"
+              }
+            }
+          },
+          "signal": {
+            "constant": "si_bench_reported"
+          }
+        }
+      }
+    }
+  ]
+}

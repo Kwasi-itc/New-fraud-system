@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fraud:decision-engine:anomaly:tree_ensemble:v1",
+  "title": "Tree ensemble v1 (isolation forest)",
+  "description": "Code-independent anomaly model artifact scored in process by the decision engine. Version 1 defines the isolation forest objective. The engine validates every rule below (internal/domain/anomaly/artifact.go) and refuses an artifact it cannot reproduce on its own parity vectors. Semantics that JSON Schema cannot express are stated in the descriptions and in the decision-engine README, section 'Anomaly model plumbing'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "format_version", "model", "feature_set", "isolation_forest", "trees", "missing", "calibration", "parity", "training"],
+  "properties": {
+    "format": {"const": "tree_ensemble"},
+    "format_version": {"const": 1},
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "objective"],
+      "properties": {
+        "family": {"const": "isolation_forest"},
+        "objective": {
+          "const": "isolation_path_length",
+          "description": "Per tree, h_t(x) = depth of the leaf reached by x plus leaf_value of that leaf. E[h(x)] is the mean over trees. raw(x) = 2^(-E[h(x)] / isolation_forest.average_path_length_normalizer), in (0, 1], higher is more anomalous (Liu, Ting and Zhou 2008; equals -score_samples of scikit-learn's IsolationForest)."
+        }
+      }
+    },
+    "feature_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version_id", "hash", "inputs"],
+      "description": "Binds the input order to one feature set version. inputs must equal the version's expanded inputs: each feature in order, followed by '<name>__missing' when its null policy declares a missing indicator.",
+      "properties": {
+        "version_id": {"type": "string", "format": "uuid"},
+        "hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "content_hash of the feature set version."},
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "impute", "allow_missing"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "impute": {"type": "number", "description": "Value used when the input is missing. Must equal the feature's null_policy.impute; 0 for a missing indicator."},
+              "allow_missing": {"type": "boolean", "description": "Whether training data contained nulls for this input. A missing input with allow_missing=false makes the score null (null_reason missing_feature_not_tolerated). Always false for missing indicators."}
+            }
+          }
+        }
+      }
+    },
+    "isolation_forest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sample_size", "average_path_length_normalizer"],
+      "properties": {
+        "sample_size": {"type": "integer", "minimum": 2, "description": "psi, the subsample size used to grow each tree (scikit-learn max_samples_)."},
+        "average_path_length_normalizer": {"type": "number", "description": "c(psi), where c(n) = 0 for n <= 1, 1 for n = 2, else 2*(ln(n-1) + 0.5772156649015329) - 2*(n-1)/n. Must match within 1e-9 relative."}
+      }
+    },
+    "trees": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "description": "Each tree is parallel arrays indexed by node id; node 0 is the root and every node is reachable exactly once. Depth at most 32, at most 8191 nodes per tree and 1,000,000 in total.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["feature", "threshold", "left", "right", "leaf_value", "samples"],
+        "properties": {
+          "feature": {"type": "array", "items": {"type": "integer", "minimum": -1}, "description": "Input index tested by an internal node; -1 for a leaf."},
+          "threshold": {"type": "array", "items": {"type": "number"}, "description": "x goes left when input[feature] <= threshold, else right. 0 for leaves."},
+          "left": {"type": "array", "items": {"type": "integer", "minimum": -1}},
+          "right": {"type": "array", "items": {"type": "integer", "minimum": -1}},
+          "leaf_value": {"type": "array", "items": {"type": "number"}, "description": "For leaves, c(samples) (the path-length adjustment for unsplit points); 0 for internal nodes."},
+          "samples": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "Training samples reaching each leaf (1..sample_size); 0 for internal nodes."}
+        }
+      }
+    },
+    "missing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_missing_inputs"],
+      "properties": {
+        "max_missing_inputs": {"type": "integer", "minimum": 0, "description": "More missing inputs than this make the score null (null_reason too_many_missing_features). Missing inputs are imputed before traversal; v1 has no per-node default direction."}
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "points"],
+      "properties": {
+        "method": {"const": "piecewise_linear"},
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 1001,
+          "description": "[raw, score] pairs, raw strictly increasing in [0,1], score non-decreasing in [0,100]. The returned 0..100 score is linear interpolation, clamped to the first and last score outside the range. The reference trainer uses score = percentile rank of raw among the training rows.",
+          "items": {"type": "array", "prefixItems": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "number", "minimum": 0, "maximum": 100}], "minItems": 2, "maxItems": 2}
+        }
+      }
+    },
+    "parity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tolerance", "vectors"],
+      "properties": {
+        "tolerance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["raw", "score"],
+          "properties": {
+            "raw": {"type": "number", "minimum": 0, "maximum": 1e-6},
+            "score": {"type": "number", "minimum": 0, "maximum": 0.01}
+          }
+        },
+        "vectors": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "description": "Inputs with the outputs the trainer computed. The engine refuses to load the artifact unless it reproduces every vector within tolerance, and records the refusal.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["inputs", "raw", "score"],
+            "properties": {
+              "inputs": {"type": "array", "items": {"type": ["number", "null"]}, "description": "One entry per input; null for missing."},
+              "raw": {"type": "number"},
+              "score": {"type": "number"}
+            }
+          }
+        }
+      }
+    },
+    "training": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trained_at", "trainer", "trainer_version", "rows_used", "rows_excluded", "approximate"],
+      "properties": {
+        "trained_at": {"type": "string", "format": "date-time"},
+        "trainer": {"type": "string"},
+        "trainer_version": {"type": "string"},
+        "training_request_id": {"type": "string", "format": "uuid"},
+        "window_start": {"type": "string", "format": "date-time"},
+        "window_end": {"type": "string", "format": "date-time"},
+        "rows_used": {"type": "integer", "minimum": 0},
+        "rows_excluded": {"type": "integer", "minimum": 0},
+        "random_seed": {"type": "integer"},
+        "approximate": {"type": "boolean", "description": "True for the approximate backfilled first model (plan section 1)."},
+        "parameters": {"type": "object"}
+      }
+    },
+    "explanation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "inputs"
+      ],
+      "description": "Optional, additive. Per-input training distribution summaries the engine uses to phrase per-decision explanations. One entry per feature_set.inputs entry, in the same order and with the same names. Artifacts without this section keep scoring; their decisions record that no explanation is available for the model version.",
+      "properties": {
+        "method": {
+          "const": "marginal_distribution.v1"
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "rows",
+              "missing_share",
+              "quantiles"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Training rows where the input was present (not missing)."
+              },
+              "missing_share": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Fraction of training rows where the input was missing."
+              },
+              "quantiles": {
+                "type": "array",
+                "maxItems": 101,
+                "description": "[p, value] over the present values: p strictly increasing from 0 (minimum) to 1 (maximum), values non-decreasing. Empty when rows is 0, otherwise at least 2 points.",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "frequencies": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "description": "[value, share] for every distinct present value, values strictly increasing, shares in (0,1] summing to 1. Present only when the input had at most 64 distinct present values.",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

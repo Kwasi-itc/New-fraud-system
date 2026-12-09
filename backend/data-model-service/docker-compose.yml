@@ -1,0 +1,4 @@
+# Use the shared database and standardized identity configuration.
+# From this directory: docker compose up data-model-service
+include:
+  - ../../docker-compose.yml

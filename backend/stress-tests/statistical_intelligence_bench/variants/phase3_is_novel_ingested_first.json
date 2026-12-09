@@ -1,0 +1,47 @@
+{
+  "name": "phase3_is_novel_ingested_first",
+  "description": "(c') Same is_novel rule; each record is ingested first (untimed) and then decided inline with the same object_id, so the engine finds the record's seen-value marker (evidence trigger_time_source=record_marker). Both arms ingest first.",
+  "requires": [
+    "seen_set"
+  ],
+  "evaluation_mode": "ingest_then_inline",
+  "slot_rule": {
+    "name": "Novel IP for key",
+    "score": 10,
+    "baseline_formula": {
+      "function": "eq",
+      "children": [
+        {
+          "function": "field_ref",
+          "named_children": {
+            "field": {
+              "constant": "route"
+            }
+          }
+        },
+        {
+          "constant": "__si_bench_never_matches_1__"
+        }
+      ]
+    },
+    "candidate_formula": {
+      "function": "is_novel",
+      "named_children": {
+        "set": {
+          "constant": "si_bench_key_ips"
+        },
+        "value": {
+          "function": "field_ref",
+          "named_children": {
+            "field": {
+              "constant": "client_ip"
+            }
+          }
+        },
+        "lookback": {
+          "constant": "P30D"
+        }
+      }
+    }
+  }
+}

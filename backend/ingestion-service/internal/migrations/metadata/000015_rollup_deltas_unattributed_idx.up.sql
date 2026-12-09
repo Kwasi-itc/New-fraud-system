@@ -1,0 +1,11 @@
+-- Separate single-statement file so the build runs CONCURRENTLY, outside a
+-- transaction, and never blocks ingest writes to rollup_deltas. The partial
+-- index holds only deltas without a source record (written before migration
+-- 000014, or by an older ingestion binary during a rolling deployment), so
+-- it is normally empty and costs ingest nothing beyond the predicate check.
+-- It serves the chunked backfill's final check for such deltas
+-- (rollupBackfillUnattributedDeltasSQL). If a build is interrupted it leaves
+-- an INVALID index that IF NOT EXISTS would skip: drop it with
+-- DROP INDEX CONCURRENTLY core_ingestion.rollup_deltas_unattributed_idx
+-- and re-run the migration.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS rollup_deltas_unattributed_idx ON core_ingestion.rollup_deltas (tenant_id, definition_id) WHERE source_object_id IS NULL;

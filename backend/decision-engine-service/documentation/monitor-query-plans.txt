@@ -1,0 +1,736 @@
+# Monitor query plans and evaluation cost (decision-engine Phase 6)
+#
+# Captured 2026-12-07 by TestIntegrationMonitorQueryPlans
+# (internal/service/monitor_plans_test.go) on PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit,
+# disposable database with all data-model, ingestion and decision-engine migrations, ANALYZEd,
+# EXPLAIN (ANALYZE, BUFFERS, COSTS OFF). Reproduce with:
+#   DECISION_ENGINE_TEST_DATABASE_URL=... MONITOR_MEASURE=1 MONITOR_PLANS_OUT=$PWD/documentation/monitor-query-plans.txt \
+#     go test -count=1 -run TestIntegrationMonitorQueryPlans ./internal/service/
+# Laptop Docker container: timings are indicative only; the evidence is the access path.
+# The test fails on a sequential scan of any rollup, monitor or decisions table and on a missing expected index.
+# Monitors add no statement to the decision path: decision counts are folded from committed rows by a
+# background job, and rollups are maintained by ingestion as before.
+
+fixture: core.decisions=200000 core.monitor_case_deliveries=25125 core.monitor_decision_count_changes=60000 core.monitor_decision_count_feed=60000 core.monitor_decision_counts=161400 core.monitor_evaluation_revisions=12000 core.monitor_evaluations=100000 core.monitor_replay_jobs=30000 core.monitor_signal_observations=300000 core.monitor_signals=56500 core.monitor_states=5000 core.monitors=5000 core_ingestion.rollup_buckets=2168200 core_ingestion.rollup_definitions=5002 core_ingestion.rollup_deltas=50100
+fixture build: 29s
+
+# Scheduler (River periodic job monitor_schedule, every MONITOR_SCHEDULE_INTERVAL)
+
+claim due monitors (200) plan:
+Update on monitor_states s (actual time=0.647..2.364 rows=199 loops=1)
+  Buffers: shared hit=2240 read=37 dirtied=111 written=17
+  InitPlan 1 (returns $2)
+    ->  Limit (actual time=0.145..0.496 rows=199 loops=1)
+          Buffers: shared hit=269 read=3 dirtied=70 written=1
+          ->  LockRows (actual time=0.145..0.482 rows=199 loops=1)
+                Buffers: shared hit=269 read=3 dirtied=70 written=1
+                ->  Sort (actual time=0.136..0.164 rows=199 loops=1)
+                      Sort Key: monitor_states.next_due_at
+                      Sort Method: quicksort  Memory: 34kB
+                      Buffers: shared hit=70 read=3 written=1
+                      ->  Bitmap Heap Scan on monitor_states (actual time=0.044..0.106 rows=199 loops=1)
+                            Recheck Cond: ((next_due_at <= '2026-12-03 10:00:00+00'::timestamp with time zone) AND enabled)
+                            Filter: ((lease_until IS NULL) OR (lease_until < '2026-12-03 10:00:00+00'::timestamp with time zone))
+                            Heap Blocks: exact=70
+                            Buffers: shared hit=70 read=3 written=1
+                            ->  Bitmap Index Scan on monitor_states_due_idx (actual time=0.034..0.035 rows=199 loops=1)
+                                  Index Cond: (next_due_at <= '2026-12-03 10:00:00+00'::timestamp with time zone)
+                                  Buffers: shared read=3 written=1
+  ->  Tid Scan on monitor_states s (actual time=0.551..0.811 rows=199 loops=1)
+        TID Cond: (ctid = ANY ($2))
+        Buffers: shared hit=468 read=3 dirtied=70 written=1
+Planning:
+  Buffers: shared hit=60
+Planning Time: 0.155 ms
+Execution Time: 2.425 ms
+
+# Evaluation of one window (River job monitor_evaluate)
+
+settle check: pending deltas before the window end plan:
+Result (actual time=0.047..0.048 rows=1 loops=1)
+  Buffers: shared hit=2 read=3 written=1
+  InitPlan 1 (returns $0)
+    ->  Index Scan using idx_rollup_deltas_drain on rollup_deltas d (actual time=0.047..0.047 rows=0 loops=1)
+          Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid))
+          Filter: (event_time < '2026-12-03 10:00:00+00'::timestamp with time zone)
+          Rows Removed by Filter: 100
+          Buffers: shared hit=2 read=3 written=1
+Planning:
+  Buffers: shared hit=12 read=1
+Planning Time: 0.071 ms
+Execution Time: 0.053 ms
+
+rollup change poll since the last poll (nothing new) plan:
+Aggregate (actual time=0.056..0.057 rows=1 loops=1)
+  Buffers: shared read=3 written=1
+  CTE h
+    ->  Result (actual time=0.001..0.001 rows=1 loops=1)
+  InitPlan 2 (returns $1)
+    ->  CTE Scan on h (actual time=0.000..0.000 rows=1 loops=1)
+  ->  Limit (actual time=0.054..0.055 rows=0 loops=1)
+        Buffers: shared read=3 written=1
+        InitPlan 3 (returns $2)
+          ->  CTE Scan on h h_1 (actual time=0.001..0.002 rows=1 loops=1)
+        ->  Sort (actual time=0.054..0.054 rows=0 loops=1)
+              Sort Key: b.last_changed_at
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared read=3 written=1
+              ->  Bitmap Heap Scan on rollup_buckets b (actual time=0.047..0.047 rows=0 loops=1)
+                    Recheck Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (last_changed_at > '2026-12-07 11:09:51.957339+00'::timestamp with time zone) AND (last_changed_at <= $2))
+                    Buffers: shared read=3 written=1
+                    ->  Bitmap Index Scan on rollup_buckets_changed_idx (actual time=0.046..0.046 rows=0 loops=1)
+                          Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (last_changed_at > '2026-12-07 11:09:51.957339+00'::timestamp with time zone) AND (last_changed_at <= $2))
+                          Buffers: shared read=3 written=1
+Planning:
+  Buffers: shared hit=28 read=2
+Planning Time: 0.137 ms
+Execution Time: 0.073 ms
+
+rollup change poll after a rebuild (limit 10000 of 1.5M changed) plan:
+Aggregate (actual time=412.990..412.991 rows=1 loops=1)
+  Buffers: shared hit=2 read=28748 written=10158
+  CTE h
+    ->  Result (actual time=0.000..0.001 rows=1 loops=1)
+  InitPlan 2 (returns $1)
+    ->  CTE Scan on h (actual time=0.001..0.001 rows=1 loops=1)
+  ->  Limit (actual time=411.495..412.399 rows=10000 loops=1)
+        Buffers: shared hit=2 read=28748 written=10158
+        InitPlan 3 (returns $2)
+          ->  CTE Scan on h h_1 (actual time=0.001..0.001 rows=1 loops=1)
+        ->  Sort (actual time=411.494..411.831 rows=10000 loops=1)
+              Sort Key: b.last_changed_at
+              Sort Method: top-N heapsort  Memory: 1159kB
+              Buffers: shared hit=2 read=28748 written=10158
+              ->  Bitmap Heap Scan on rollup_buckets b (actual time=32.960..312.397 rows=1514000 loops=1)
+                    Recheck Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (last_changed_at > '0001-01-01 00:00:00+00'::timestamp with time zone) AND (last_changed_at <= $2))
+                    Heap Blocks: exact=27528
+                    Buffers: shared hit=2 read=28748 written=10158
+                    ->  Bitmap Index Scan on rollup_buckets_changed_idx (actual time=29.679..29.679 rows=1514000 loops=1)
+                          Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (last_changed_at > '0001-01-01 00:00:00+00'::timestamp with time zone) AND (last_changed_at <= $2))
+                          Buffers: shared hit=2 read=1220 written=29
+Planning Time: 0.095 ms
+Execution Time: 413.020 ms
+
+group enumeration (skip scan, batch of 501) plan:
+Limit (actual time=0.061..8.832 rows=501 loops=1)
+  Buffers: shared hit=1454 read=1089 written=4
+  CTE g
+    ->  Recursive Union (actual time=0.059..8.691 rows=501 loops=1)
+          Buffers: shared hit=1454 read=1089 written=4
+          ->  Limit (actual time=0.058..0.059 rows=1 loops=1)
+                Buffers: shared read=5
+                ->  Index Only Scan using rollup_buckets_pkey on rollup_buckets b_1 (actual time=0.058..0.058 rows=1 loops=1)
+                      Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (group_value > ''::text))
+                      Heap Fetches: 1
+                      Buffers: shared read=5
+          ->  WorkTable Scan on g g_1 (actual time=0.017..0.017 rows=1 loops=500)
+                Filter: (group_value IS NOT NULL)
+                Buffers: shared hit=1454 read=1084 written=4
+                SubPlan 1
+                  ->  Limit (actual time=0.017..0.017 rows=1 loops=500)
+                        Buffers: shared hit=1454 read=1084 written=4
+                        ->  Index Only Scan using rollup_buckets_pkey on rollup_buckets b (actual time=0.016..0.016 rows=1 loops=500)
+                              Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (group_value > g_1.group_value))
+                              Heap Fetches: 500
+                              Buffers: shared hit=1454 read=1084 written=4
+  ->  CTE Scan on g (actual time=0.061..8.792 rows=501 loops=1)
+        Filter: (group_value IS NOT NULL)
+        Buffers: shared hit=1454 read=1089 written=4
+Planning:
+  Buffers: shared hit=5 read=1
+Planning Time: 0.189 ms
+Execution Time: 8.874 ms
+
+cells: 500 groups x 9 ranges (window + 8 baseline weeks) plan:
+Nested Loop (actual time=8.049..71.398 rows=4500 loops=1)
+  Buffers: shared hit=14495 read=8005 written=64
+  ->  Function Scan on r (actual time=7.952..7.958 rows=9 loops=1)
+  ->  Nested Loop (actual time=0.029..6.991 rows=500 loops=9)
+        Buffers: shared hit=14495 read=8005 written=64
+        ->  Function Scan on unnest g (actual time=0.003..0.058 rows=500 loops=9)
+        ->  GroupAggregate (actual time=0.013..0.014 rows=1 loops=4500)
+              Group Key: b.partition_value
+              Buffers: shared hit=14495 read=8005 written=64
+              ->  Sort (actual time=0.012..0.012 rows=1 loops=4500)
+                    Sort Key: b.partition_value
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=14495 read=8005 written=64
+                    ->  Index Scan using rollup_buckets_pkey on rollup_buckets b (actual time=0.011..0.012 rows=1 loops=4500)
+                          Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (group_value = g.group_value) AND (bucket_start >= r.lo) AND (bucket_start < r.hi))
+                          Buffers: shared hit=14495 read=8005 written=64
+Planning:
+  Buffers: shared hit=28 read=8
+Planning Time: 0.233 ms
+Execution Time: 97.104 ms
+
+cells, population all_activity: 500 groups x 9 ranges (rollup_buckets_v1.all_*) plan:
+Nested Loop (actual time=7.696..37.065 rows=4500 loops=1)
+  Buffers: shared hit=22499 read=1
+  ->  Function Scan on r (actual time=7.639..7.642 rows=9 loops=1)
+  ->  Nested Loop (actual time=0.012..3.227 rows=500 loops=9)
+        Buffers: shared hit=22499 read=1
+        ->  Function Scan on unnest g (actual time=0.002..0.034 rows=500 loops=9)
+        ->  GroupAggregate (actual time=0.006..0.006 rows=1 loops=4500)
+              Group Key: b.partition_value
+              Buffers: shared hit=22499 read=1
+              ->  Sort (actual time=0.005..0.005 rows=1 loops=4500)
+                    Sort Key: b.partition_value
+                    Sort Method: quicksort  Memory: 25kB
+                    Buffers: shared hit=22499 read=1
+                    ->  Index Scan using rollup_buckets_pkey on rollup_buckets b (actual time=0.004..0.004 rows=1 loops=4500)
+                          Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid) AND (resolution = 3600) AND (group_value = g.group_value) AND (bucket_start >= r.lo) AND (bucket_start < r.hi))
+                          Buffers: shared hit=22499 read=1
+Planning:
+  Buffers: shared hit=9
+Planning Time: 0.149 ms
+Execution Time: 37.764 ms
+
+rollup definition with all_activity_from (once per run) plan:
+Nested Loop Left Join (actual time=0.017..0.018 rows=1 loops=1)
+  Buffers: shared read=3
+  ->  Index Scan using rollup_definitions_pkey on rollup_definitions d (actual time=0.013..0.014 rows=1 loops=1)
+        Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid))
+        Buffers: shared read=3
+  ->  Seq Scan on profile_definitions p (actual time=0.002..0.002 rows=0 loops=1)
+        Filter: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (definition_id = '96d2ef8d-6fe5-497f-a9ef-ff55d275aeaa'::uuid))
+Planning:
+  Buffers: shared hit=59 read=4 dirtied=1
+Planning Time: 0.271 ms
+Execution Time: 0.030 ms
+
+breached windows for baseline exclusion (8 weeks) plan:
+Index Scan using monitor_signal_observations_pkey on monitor_signal_observations (actual time=0.036..0.271 rows=10 loops=1)
+  Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (monitor_id = '00038c60-8a87-4ccd-abc2-c0be43cdf4e5'::uuid) AND (window_start >= '2026-10-08 09:00:00+00'::timestamp with time zone) AND (window_start < '2026-12-03 09:00:00+00'::timestamp with time zone))
+  Filter: breached
+  Rows Removed by Filter: 90
+  Buffers: shared read=103
+Planning:
+  Buffers: shared hit=11 read=4 dirtied=1
+Planning Time: 0.111 ms
+Execution Time: 0.277 ms
+
+decision cells: one window plan:
+HashAggregate (actual time=0.060..0.062 rows=4 loops=1)
+  Group Key: r.idx, c.scenario_id, c.outcome
+  Batches: 1  Memory Usage: 24kB
+  Buffers: shared read=7
+  ->  Nested Loop (actual time=0.039..0.051 rows=16 loops=1)
+        Buffers: shared read=7
+        ->  Function Scan on r (actual time=0.003..0.004 rows=1 loops=1)
+        ->  Bitmap Heap Scan on monitor_decision_counts c (actual time=0.033..0.043 rows=16 loops=1)
+              Recheck Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (bucket_start >= r.lo) AND (bucket_start < r.hi))
+              Heap Blocks: exact=4
+              Buffers: shared read=7
+              ->  Bitmap Index Scan on monitor_decision_counts_pkey (actual time=0.026..0.026 rows=16 loops=1)
+                    Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (bucket_start >= r.lo) AND (bucket_start < r.hi))
+                    Buffers: shared read=3
+Planning:
+  Buffers: shared hit=13 read=2
+Planning Time: 0.098 ms
+Execution Time: 0.091 ms
+
+# Decision-count aggregation (River periodic job monitor_decision_counts)
+
+decisions keyset batch (5000) plan:
+Limit (actual time=0.045..3.302 rows=5000 loops=1)
+  Buffers: shared hit=36 read=137
+  ->  Incremental Sort (actual time=0.045..3.026 rows=5000 loops=1)
+        Sort Key: created_at, ((id)::text)
+        Presorted Key: created_at
+        Full-sort Groups: 157  Sort Method: quicksort  Average Memory: 29kB  Peak Memory: 29kB
+        Buffers: shared hit=36 read=137
+        ->  Index Scan Backward using decisions_tenant_created_idx on decisions (actual time=0.022..2.414 rows=5001 loops=1)
+              Index Cond: ((tenant_id = 'd18b6463-5d0a-477d-81f5-9b6134e3a99c'::uuid) AND (ROW(created_at, id) > ROW('2026-12-02 08:00:00+00'::timestamp with time zone, '00000000-0000-0000-0000-000000000000'::uuid)) AND (created_at < '2026-12-03 08:55:00+00'::timestamp with time zone))
+              Buffers: shared hit=36 read=137
+Planning:
+  Buffers: shared hit=12 read=3
+Planning Time: 0.106 ms
+Execution Time: 3.478 ms
+
+# Case delivery (River periodic job monitor_case_delivery)
+
+claim due deliveries (50) plan:
+Update on monitor_case_deliveries x (actual time=0.458..1.345 rows=50 loops=1)
+  Buffers: shared hit=664 read=131 dirtied=83 written=2
+  CTE due
+    ->  Limit (actual time=0.033..0.377 rows=50 loops=1)
+          Buffers: shared hit=188 read=85 dirtied=34
+          ->  LockRows (actual time=0.032..0.373 rows=50 loops=1)
+                Buffers: shared hit=188 read=85 dirtied=34
+                ->  Nested Loop Anti Join (actual time=0.028..0.351 rows=50 loops=1)
+                      Buffers: shared hit=138 read=85
+                      ->  Index Scan using monitor_case_deliveries_due_idx on monitor_case_deliveries d (actual time=0.019..0.113 rows=50 loops=1)
+                            Index Cond: (available_at <= '2026-12-03 09:00:00+00'::timestamp with time zone)
+                            Filter: (((lease_until IS NULL) OR (lease_until < '2026-12-03 09:00:00+00'::timestamp with time zone)) AND (status = 'pending'::text))
+                            Buffers: shared hit=29 read=41
+                      ->  Index Scan using monitor_case_deliveries_tenant_id_signal_id_sequence_key on monitor_case_deliveries p (actual time=0.004..0.004 rows=0 loops=50)
+                            Index Cond: ((tenant_id = d.tenant_id) AND (signal_id = d.signal_id) AND (sequence < d.sequence))
+                            Filter: (status = 'pending'::text)
+                            Rows Removed by Filter: 4
+                            Buffers: shared hit=109 read=44
+  ->  Nested Loop (actual time=0.343..0.867 rows=50 loops=1)
+        Buffers: shared hit=297 read=126 dirtied=34
+        ->  CTE Scan on due (actual time=0.332..0.696 rows=50 loops=1)
+              Buffers: shared hit=188 read=85 dirtied=34
+        ->  Index Scan using monitor_case_deliveries_pkey on monitor_case_deliveries x (actual time=0.003..0.003 rows=1 loops=50)
+              Index Cond: ((tenant_id = due.tenant_id) AND (id = due.id))
+              Buffers: shared hit=109 read=41
+Planning:
+  Buffers: shared hit=43 read=8 dirtied=2
+Planning Time: 0.371 ms
+Execution Time: 1.385 ms
+
+delivered event: lock the signal's earlier outstanding rows plan:
+LockRows (actual time=0.013..0.014 rows=1 loops=1)
+  Buffers: shared hit=6 dirtied=2
+  ->  Index Scan using monitor_case_deliveries_tenant_id_signal_id_sequence_key on monitor_case_deliveries (actual time=0.009..0.010 rows=1 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (signal_id = '31d42c7e-3b41-4271-a79d-b81b2b10b1c0'::uuid) AND (sequence < 6))
+        Filter: ((superseded_at IS NULL) AND ((status = 'failed'::text) OR ((status = 'pending'::text) AND ((lease_until IS NULL) OR (lease_until < '2026-12-03 09:00:00+00'::timestamp with time zone)))))
+        Rows Removed by Filter: 4
+        Buffers: shared hit=5 dirtied=1
+Planning Time: 0.059 ms
+Execution Time: 0.022 ms
+
+# Delivery recovery (API re-drive and case_delivery_failed self-resolution; migrations 000053, 000054)
+
+re-drive: a signal's candidates (101) plan:
+Limit (actual time=0.006..0.006 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Index Scan using monitor_case_deliveries_tenant_id_signal_id_sequence_key on monitor_case_deliveries (actual time=0.005..0.006 rows=1 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (signal_id = '31d42c7e-3b41-4271-a79d-b81b2b10b1c0'::uuid))
+        Filter: ((failure_class IS NOT NULL) AND (superseded_at IS NULL) AND (status <> 'delivered'::text) AND ((status = 'failed'::text) OR ((available_at > '2026-12-03 09:00:00+00'::timestamp with time zone) AND ((lease_until IS NULL) OR (lease_until < '2026-12-03 09:00:00+00'::timestamp with time zone)))))
+        Rows Removed by Filter: 4
+        Buffers: shared hit=4
+Planning Time: 0.052 ms
+Execution Time: 0.011 ms
+
+re-drive: a monitor's candidates (201) plan:
+Limit (actual time=0.006..0.006 rows=1 loops=1)
+  Buffers: shared hit=3
+  ->  Incremental Sort (actual time=0.005..0.006 rows=1 loops=1)
+        Sort Key: created_at, ((id)::text)
+        Presorted Key: created_at
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+        Buffers: shared hit=3
+        ->  Index Scan using monitor_case_deliveries_attention_idx on monitor_case_deliveries (actual time=0.003..0.004 rows=1 loops=1)
+              Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (monitor_id = '29cf383b-bc80-4290-bddb-835f684428dd'::uuid))
+              Filter: ((status = 'failed'::text) OR ((available_at > '2026-12-03 09:00:00+00'::timestamp with time zone) AND ((lease_until IS NULL) OR (lease_until < '2026-12-03 09:00:00+00'::timestamp with time zone))))
+              Buffers: shared hit=3
+Planning Time: 0.048 ms
+Execution Time: 0.010 ms
+
+re-drive: lock candidates and their signals' pending rows plan:
+LockRows (actual time=0.031..0.032 rows=1 loops=1)
+  Buffers: shared hit=6 read=1
+  ->  Sort (actual time=0.027..0.027 rows=1 loops=1)
+        Sort Key: ((signal_id)::text), sequence
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=5 read=1
+        ->  Bitmap Heap Scan on monitor_case_deliveries (actual time=0.024..0.024 rows=1 loops=1)
+              Recheck Cond: (((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (id = ANY ('{a9613029-cebb-4aad-9982-3da8d2ef17ee}'::uuid[]))) OR ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (signal_id = ANY ('{31d42c7e-3b41-4271-a79d-b81b2b10b1c0}'::uuid[]))))
+              Filter: ((id = ANY ('{a9613029-cebb-4aad-9982-3da8d2ef17ee}'::uuid[])) OR ((signal_id = ANY ('{31d42c7e-3b41-4271-a79d-b81b2b10b1c0}'::uuid[])) AND (status = 'pending'::text) AND ((lease_until IS NULL) OR (lease_until < '2026-12-03 09:00:00+00'::timestamp with time zone))))
+              Rows Removed by Filter: 4
+              Heap Blocks: exact=2
+              Buffers: shared hit=5 read=1
+              ->  BitmapOr (actual time=0.015..0.016 rows=0 loops=1)
+                    Buffers: shared hit=3 read=1
+                    ->  Bitmap Index Scan on monitor_case_deliveries_pkey (actual time=0.013..0.014 rows=2 loops=1)
+                          Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (id = ANY ('{a9613029-cebb-4aad-9982-3da8d2ef17ee}'::uuid[])))
+                          Buffers: shared hit=1 read=1
+                    ->  Bitmap Index Scan on monitor_case_deliveries_tenant_id_signal_id_sequence_key (actual time=0.002..0.002 rows=5 loops=1)
+                          Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (signal_id = ANY ('{31d42c7e-3b41-4271-a79d-b81b2b10b1c0}'::uuid[])))
+                          Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.079 ms
+Execution Time: 0.047 ms
+
+re-drive: per-signal delivered and in-flight sequences plan:
+GroupAggregate (actual time=0.014..0.014 rows=1 loops=1)
+  Group Key: signal_id
+  Buffers: shared hit=4
+  ->  Sort (actual time=0.009..0.010 rows=5 loops=1)
+        Sort Key: signal_id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=4
+        ->  Index Scan using monitor_case_deliveries_tenant_id_signal_id_sequence_key on monitor_case_deliveries (actual time=0.003..0.005 rows=5 loops=1)
+              Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (signal_id = ANY ('{31d42c7e-3b41-4271-a79d-b81b2b10b1c0}'::uuid[])))
+              Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=2 read=1
+Planning Time: 0.053 ms
+Execution Time: 0.026 ms
+
+re-drive: re-queue plan:
+Update on monitor_case_deliveries (actual time=0.074..0.074 rows=0 loops=1)
+  Buffers: shared hit=19 read=1 dirtied=3
+  ->  Index Scan using monitor_case_deliveries_pkey on monitor_case_deliveries (actual time=0.005..0.005 rows=1 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (id = ANY ('{a9613029-cebb-4aad-9982-3da8d2ef17ee}'::uuid[])))
+        Buffers: shared hit=5
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.036 ms
+Execution Time: 0.081 ms
+
+resolve case_delivery_failed when nothing needs attention plan:
+Update on monitor_signals (actual time=0.007..0.007 rows=0 loops=1)
+  Buffers: shared hit=3
+  InitPlan 1 (returns $0)
+    ->  Index Only Scan using monitor_case_deliveries_attention_idx on monitor_case_deliveries d (actual time=0.006..0.006 rows=1 loops=1)
+          Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (monitor_id = '29cf383b-bc80-4290-bddb-835f684428dd'::uuid))
+          Filter: ((status = 'failed'::text) OR (failure_class = 'configuration'::text))
+          Heap Fetches: 1
+          Buffers: shared hit=3
+  ->  Result (actual time=0.006..0.006 rows=0 loops=1)
+        One-Time Filter: (NOT $0)
+        Buffers: shared hit=3
+        ->  Index Scan using monitor_signals_open_key on monitor_signals (never executed)
+              Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (monitor_id = '29cf383b-bc80-4290-bddb-835f684428dd'::uuid) AND (kind = 'operational'::text) AND (code = 'case_delivery_failed'::text) AND (group_key = ''::text))
+              Filter: (state = 'open'::text)
+Planning:
+  Buffers: shared hit=23 read=2 dirtied=1
+Planning Time: 0.172 ms
+Execution Time: 0.030 ms
+
+# API and AI Assist evidence read
+
+tenant signals page (51) plan:
+Limit (actual time=0.042..0.226 rows=51 loops=1)
+  Buffers: shared hit=151 read=57
+  ->  Index Scan using monitor_signals_recent_idx on monitor_signals s (actual time=0.041..0.222 rows=51 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (ROW(updated_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+        Buffers: shared hit=151 read=57
+        SubPlan 1
+          ->  Index Scan using monitors_pkey on monitors m (actual time=0.001..0.001 rows=1 loops=51)
+                Index Cond: ((tenant_id = s.tenant_id) AND (id = s.monitor_id))
+                Buffers: shared hit=150 read=3
+Planning:
+  Buffers: shared hit=83 read=7 dirtied=7
+Planning Time: 0.169 ms
+Execution Time: 0.242 ms
+
+tenant signals page filtered by monitor (51) plan:
+Limit (actual time=0.018..0.047 rows=10 loops=1)
+  Buffers: shared hit=35 read=8
+  ->  Index Scan using monitor_signals_monitor_recent_idx on monitor_signals s (actual time=0.018..0.046 rows=10 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (monitor_id = '00038c60-8a87-4ccd-abc2-c0be43cdf4e5'::uuid) AND (ROW(updated_at, id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+        Buffers: shared hit=35 read=8
+        SubPlan 1
+          ->  Index Scan using monitors_pkey on monitors m (actual time=0.001..0.001 rows=1 loops=10)
+                Index Cond: ((tenant_id = s.tenant_id) AND (id = s.monitor_id))
+                Buffers: shared hit=30
+Planning Time: 0.066 ms
+Execution Time: 0.058 ms
+
+open signal counts for a page of monitors (all of the tenant's) plan:
+GroupAggregate (actual time=0.045..0.059 rows=10 loops=1)
+  Group Key: monitor_id, kind
+  Buffers: shared read=4
+  ->  Index Only Scan using monitor_signals_open_key on monitor_signals (actual time=0.040..0.043 rows=10 loops=1)
+        Index Cond: (tenant_id = '00000000-0000-4000-8000-000000000006'::uuid)
+        Filter: (monitor_id = ANY ('{00038c60-8a87-4ccd-abc2-c0be43cdf4e5,1355e4f5-a421-4b26-a22e-532044c41589,45cf0f6a-60f2-42f6-ad1c-f3c1f1a5b7d9,70ea5b03-564a-421f-bf48-5fcddb557f8a,7a148b95-9bd3-46a0-ae97-4b06cf75f1ed,89f57652-e4dd-49f2-b4ce-607467b1cff8,a85415d6-e37d-4599-843b-0d7753860ba3,b67138fc-62e3-40e9-8cd3-20ba7f0d522b,d58e2754-b696-49cf-8103-84ab5576f648,d6878e7d-5d5a-466e-9ef4-b18c65e7fcc1}'::uuid[]))
+        Heap Fetches: 0
+        Buffers: shared read=4
+Planning:
+  Buffers: shared hit=5 read=1
+Planning Time: 0.108 ms
+Execution Time: 0.074 ms
+
+open signal counts for a page of monitors (2 of the tenant's) plan:
+GroupAggregate (actual time=0.007..0.009 rows=2 loops=1)
+  Group Key: monitor_id, kind
+  Buffers: shared hit=4
+  ->  Index Only Scan using monitor_signals_open_key on monitor_signals (actual time=0.004..0.005 rows=2 loops=1)
+        Index Cond: (tenant_id = '00000000-0000-4000-8000-000000000006'::uuid)
+        Filter: (monitor_id = ANY ('{00038c60-8a87-4ccd-abc2-c0be43cdf4e5,1355e4f5-a421-4b26-a22e-532044c41589}'::uuid[]))
+        Rows Removed by Filter: 8
+        Heap Fetches: 0
+        Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.066 ms
+Execution Time: 0.017 ms
+
+open signal summary (cap 999) plan:
+Result (actual time=0.019..0.020 rows=1 loops=1)
+  Buffers: shared hit=3 read=2
+  InitPlan 1 (returns $0)
+    ->  Aggregate (actual time=0.015..0.016 rows=1 loops=1)
+          Buffers: shared hit=1 read=2
+          ->  Limit (actual time=0.013..0.014 rows=10 loops=1)
+                Buffers: shared hit=1 read=2
+                ->  Index Only Scan using monitor_signals_open_kind_idx on monitor_signals (actual time=0.012..0.013 rows=10 loops=1)
+                      Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (kind = 'detection'::text))
+                      Heap Fetches: 0
+                      Buffers: shared hit=1 read=2
+  InitPlan 2 (returns $1)
+    ->  Aggregate (actual time=0.002..0.002 rows=1 loops=1)
+          Buffers: shared hit=2
+          ->  Limit (actual time=0.002..0.002 rows=0 loops=1)
+                Buffers: shared hit=2
+                ->  Index Only Scan using monitor_signals_open_kind_idx on monitor_signals monitor_signals_1 (actual time=0.002..0.002 rows=0 loops=1)
+                      Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (kind = 'operational'::text))
+                      Heap Fetches: 0
+                      Buffers: shared hit=2
+Planning Time: 0.075 ms
+Execution Time: 0.031 ms
+
+open signal summary, tenant above the cap (cap 999) plan:
+Result (actual time=0.335..0.335 rows=1 loops=1)
+  Buffers: shared hit=4 read=2
+  InitPlan 1 (returns $0)
+    ->  Aggregate (actual time=0.173..0.173 rows=1 loops=1)
+          Buffers: shared hit=2 read=1
+          ->  Limit (actual time=0.008..0.135 rows=1000 loops=1)
+                Buffers: shared hit=2 read=1
+                ->  Index Only Scan using monitor_signals_open_kind_idx on monitor_signals (actual time=0.008..0.067 rows=1000 loops=1)
+                      Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (kind = 'detection'::text))
+                      Heap Fetches: 0
+                      Buffers: shared hit=2 read=1
+  InitPlan 2 (returns $1)
+    ->  Aggregate (actual time=0.161..0.161 rows=1 loops=1)
+          Buffers: shared hit=2 read=1
+          ->  Limit (actual time=0.006..0.123 rows=1000 loops=1)
+                Buffers: shared hit=2 read=1
+                ->  Index Only Scan using monitor_signals_open_kind_idx on monitor_signals monitor_signals_1 (actual time=0.006..0.069 rows=1000 loops=1)
+                      Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (kind = 'operational'::text))
+                      Heap Fetches: 0
+                      Buffers: shared hit=2 read=1
+Planning Time: 0.076 ms
+Execution Time: 0.346 ms
+
+evaluations page with revisions (51) plan:
+Limit (actual time=0.067..0.384 rows=51 loops=1)
+  Buffers: shared hit=686 read=69
+  ->  Nested Loop Left Join (actual time=0.066..0.380 rows=51 loops=1)
+        Join Filter: (r.window_end = e.window_end)
+        Rows Removed by Join Filter: 591
+        Buffers: shared hit=686 read=69
+        ->  Index Scan Backward using monitor_evaluations_pkey on monitor_evaluations e (actual time=0.026..0.155 rows=51 loops=1)
+              Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (monitor_id = '00038c60-8a87-4ccd-abc2-c0be43cdf4e5'::uuid) AND (window_end < '9999-01-01 00:00:00+00'::timestamp with time zone))
+              Buffers: shared hit=1 read=55
+        ->  Index Scan using monitor_evaluation_revisions_pkey on monitor_evaluation_revisions r (actual time=0.001..0.003 rows=12 loops=51)
+              Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (monitor_id = '00038c60-8a87-4ccd-abc2-c0be43cdf4e5'::uuid))
+              Buffers: shared hit=685 read=14
+Planning:
+  Buffers: shared hit=78 read=4 dirtied=2
+Planning Time: 0.213 ms
+Execution Time: 0.395 ms
+
+case evidence: signal observations as of (201) plan:
+Limit (actual time=0.001..0.002 rows=0 loops=1)
+  Buffers: shared hit=2
+  ->  Index Scan Backward using monitor_signal_observations_signal_idx on monitor_signal_observations (actual time=0.001..0.001 rows=0 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (signal_id = 'ebf020a6-af0c-474e-bf27-cabff50b67b1'::uuid))
+        Filter: ((window_end <= '2026-12-03 09:00:00+00'::timestamp with time zone) AND ((revised_at IS NULL) OR (revised_at <= '2026-12-03 09:00:00+00'::timestamp with time zone) OR (original_breached IS NOT NULL)))
+        Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=40
+Planning Time: 0.075 ms
+Execution Time: 0.010 ms
+
+case evidence: signal breaches as of plan:
+Aggregate (actual time=0.002..0.002 rows=1 loops=1)
+  Buffers: shared hit=2
+  ->  Index Scan using monitor_signal_observations_signal_idx on monitor_signal_observations o (actual time=0.001..0.001 rows=0 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000006'::uuid) AND (signal_id = 'ebf020a6-af0c-474e-bf27-cabff50b67b1'::uuid))
+        Filter: ((window_end <= '2026-12-03 09:00:00+00'::timestamp with time zone) AND CASE WHEN (revised_at > '2026-12-03 09:00:00+00'::timestamp with time zone) THEN original_breached ELSE breached END)
+        Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=6 read=1
+Planning Time: 0.062 ms
+Execution Time: 0.010 ms
+
+# Late data
+
+late-decision changes after a sequence plan:
+Aggregate (actual time=0.030..0.030 rows=1 loops=1)
+  Buffers: shared read=4
+  ->  Index Scan using monitor_decision_count_changes_pkey on monitor_decision_count_changes (actual time=0.027..0.028 rows=10 loops=1)
+        Index Cond: ((tenant_id = '00000000-0000-4000-8000-000000000001'::uuid) AND (seq > '1990'::bigint))
+        Buffers: shared read=4
+Planning:
+  Buffers: shared hit=12 read=1
+Planning Time: 0.093 ms
+Execution Time: 0.037 ms
+
+decision feed drain (5000) plan:
+Delete on monitor_decision_count_feed f (actual time=3.121..5.206 rows=2000 loops=1)
+  Buffers: shared hit=4702 read=702 dirtied=682
+  ->  Hash Semi Join (actual time=3.111..4.022 rows=2000 loops=1)
+        Hash Cond: (f.decision_id = "ANY_subquery".decision_id)
+        Buffers: shared hit=702 read=702
+        ->  Bitmap Heap Scan on monitor_decision_count_feed f (actual time=0.283..0.830 rows=2000 loops=1)
+              Recheck Cond: (tenant_id = '00000000-0000-4000-8000-000000000001'::uuid)
+              Heap Blocks: exact=682
+              Buffers: shared hit=681 read=21
+              ->  Bitmap Index Scan on monitor_decision_count_feed_pkey (actual time=0.215..0.215 rows=2000 loops=1)
+                    Index Cond: (tenant_id = '00000000-0000-4000-8000-000000000001'::uuid)
+                    Buffers: shared read=20
+        ->  Hash (actual time=2.824..2.825 rows=2000 loops=1)
+              Buckets: 2048  Batches: 1  Memory Usage: 183kB
+              Buffers: shared hit=21 read=681
+              ->  Subquery Scan on "ANY_subquery" (actual time=2.279..2.675 rows=2000 loops=1)
+                    Buffers: shared hit=21 read=681
+                    ->  Limit (actual time=2.257..2.458 rows=2000 loops=1)
+                          Buffers: shared hit=21 read=681
+                          ->  Sort (actual time=2.257..2.349 rows=2000 loops=1)
+                                Sort Key: monitor_decision_count_feed.decision_id
+                                Sort Method: quicksort  Memory: 95kB
+                                Buffers: shared hit=21 read=681
+                                ->  Bitmap Heap Scan on monitor_decision_count_feed (actual time=0.137..1.951 rows=2000 loops=1)
+                                      Recheck Cond: (tenant_id = '00000000-0000-4000-8000-000000000001'::uuid)
+                                      Heap Blocks: exact=682
+                                      Buffers: shared hit=21 read=681
+                                      ->  Bitmap Index Scan on monitor_decision_count_feed_pkey (actual time=0.095..0.095 rows=2000 loops=1)
+                                            Index Cond: (tenant_id = '00000000-0000-4000-8000-000000000001'::uuid)
+                                            Buffers: shared hit=20
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.074 ms
+Execution Time: 5.291 ms
+
+# Runtime metrics
+
+database-wide monitor gauges (runtime-metrics monitors section) plan:
+Result (actual time=7.700..7.706 rows=1 loops=1)
+  Buffers: shared hit=15598 read=426 dirtied=3
+  InitPlan 1 (returns $0)
+    ->  Aggregate (actual time=0.463..0.464 rows=1 loops=1)
+          Buffers: shared hit=125 read=41
+          ->  Limit (actual time=0.454..0.459 rows=49 loops=1)
+                Buffers: shared hit=125 read=41
+                ->  Sort (actual time=0.453..0.455 rows=49 loops=1)
+                      Sort Key: monitor_states.next_due_at
+                      Sort Method: quicksort  Memory: 26kB
+                      Buffers: shared hit=125 read=41
+                      ->  Bitmap Heap Scan on monitor_states (actual time=0.419..0.444 rows=49 loops=1)
+                            Recheck Cond: ((next_due_at < (now() - '00:05:00'::interval)) AND enabled)
+                            Heap Blocks: exact=119
+                            Buffers: shared hit=125 read=41
+                            ->  Bitmap Index Scan on monitor_states_due_idx (actual time=0.272..0.272 rows=5248 loops=1)
+                                  Index Cond: (next_due_at < (now() - '00:05:00'::interval))
+                                  Buffers: shared hit=6 read=41
+  InitPlan 3 (returns $2)
+    ->  Result (actual time=0.692..0.692 rows=1 loops=1)
+          Buffers: shared hit=4970 dirtied=3
+          InitPlan 2 (returns $1)
+            ->  Limit (actual time=0.679..0.679 rows=1 loops=1)
+                  Buffers: shared hit=4970 dirtied=3
+                  ->  Index Only Scan using monitor_states_due_idx on monitor_states monitor_states_1 (actual time=0.678..0.678 rows=1 loops=1)
+                        Index Cond: (next_due_at IS NOT NULL)
+                        Heap Fetches: 5200
+                        Buffers: shared hit=4970 dirtied=3
+  InitPlan 4 (returns $3)
+    ->  Aggregate (actual time=0.738..0.739 rows=1 loops=1)
+          Buffers: shared hit=492 read=16
+          ->  Limit (actual time=0.181..0.697 rows=1072 loops=1)
+                Buffers: shared hit=492 read=16
+                ->  Bitmap Heap Scan on monitor_case_deliveries (actual time=0.181..0.638 rows=1072 loops=1)
+                      Recheck Cond: (status = 'pending'::text)
+                      Heap Blocks: exact=489
+                      Buffers: shared hit=492 read=16
+                      ->  Bitmap Index Scan on monitor_case_deliveries_due_idx (actual time=0.122..0.122 rows=1472 loops=1)
+                            Buffers: shared hit=3 read=16
+  InitPlan 6 (returns $5)
+    ->  Result (actual time=0.006..0.007 rows=1 loops=1)
+          Buffers: shared hit=3
+          InitPlan 5 (returns $4)
+            ->  Limit (actual time=0.003..0.004 rows=1 loops=1)
+                  Buffers: shared hit=3
+                  ->  Index Only Scan using monitor_case_deliveries_due_idx on monitor_case_deliveries monitor_case_deliveries_1 (actual time=0.003..0.003 rows=1 loops=1)
+                        Index Cond: (available_at IS NOT NULL)
+                        Heap Fetches: 1
+                        Buffers: shared hit=3
+  InitPlan 7 (returns $6)
+    ->  Aggregate (actual time=0.011..0.011 rows=1 loops=1)
+          Buffers: shared read=2
+          ->  Limit (actual time=0.011..0.011 rows=0 loops=1)
+                Buffers: shared read=2
+                ->  Index Scan using monitor_case_deliveries_retention_idx on monitor_case_deliveries monitor_case_deliveries_2 (actual time=0.010..0.010 rows=0 loops=1)
+                      Index Cond: (created_at > (now() - '1 day'::interval))
+                      Filter: (status = 'failed'::text)
+                      Buffers: shared read=2
+  InitPlan 8 (returns $7)
+    ->  Aggregate (actual time=0.854..0.855 rows=1 loops=1)
+          Buffers: shared read=301
+          ->  Bitmap Heap Scan on monitor_replay_jobs (actual time=0.053..0.839 rows=300 loops=1)
+                Recheck Cond: (status = 'queued'::text)
+                Heap Blocks: exact=300
+                Buffers: shared read=301
+                ->  Bitmap Index Scan on monitor_replay_jobs_active_idx (actual time=0.024..0.024 rows=300 loops=1)
+                      Index Cond: (status = 'queued'::text)
+                      Buffers: shared read=1
+  InitPlan 9 (returns $8)
+    ->  Aggregate (actual time=0.004..0.004 rows=1 loops=1)
+          Buffers: shared hit=1
+          ->  Index Only Scan using monitor_replay_jobs_active_idx on monitor_replay_jobs monitor_replay_jobs_1 (actual time=0.003..0.003 rows=0 loops=1)
+                Index Cond: (status = 'running'::text)
+                Heap Fetches: 0
+                Buffers: shared hit=1
+  InitPlan 10 (returns $9)
+    ->  Aggregate (actual time=4.922..4.923 rows=1 loops=1)
+          Buffers: shared hit=10007 read=66
+          ->  Limit (actual time=0.017..4.547 rows=10000 loops=1)
+                Buffers: shared hit=10007 read=66
+                ->  Index Only Scan using monitor_decision_count_feed_pkey on monitor_decision_count_feed (actual time=0.017..3.823 rows=10000 loops=1)
+                      Heap Fetches: 10000
+                      Buffers: shared hit=10007 read=66
+  InitPlan 11 (returns $10)
+    ->  Aggregate (actual time=0.005..0.005 rows=1 loops=1)
+          ->  Seq Scan on monitor_decision_count_cursors (actual time=0.002..0.002 rows=0 loops=1)
+Planning:
+  Buffers: shared hit=32 read=7
+Planning Time: 0.510 ms
+Execution Time: 7.770 ms
+
+delivery gauges by failure class (runtime-metrics monitors section) plan:
+Append (actual time=0.746..0.950 rows=5 loops=1)
+  Buffers: shared hit=673 read=8
+  ->  HashAggregate (actual time=0.746..0.747 rows=2 loops=1)
+        Group Key: COALESCE(p.failure_class, 'none'::text)
+        Batches: 1  Memory Usage: 24kB
+        Buffers: shared hit=508
+        ->  Subquery Scan on p (actual time=0.123..0.637 rows=1072 loops=1)
+              Buffers: shared hit=508
+              ->  Limit (actual time=0.122..0.562 rows=1072 loops=1)
+                    Buffers: shared hit=508
+                    ->  Bitmap Heap Scan on monitor_case_deliveries (actual time=0.122..0.502 rows=1072 loops=1)
+                          Recheck Cond: (status = 'pending'::text)
+                          Heap Blocks: exact=489
+                          Buffers: shared hit=508
+                          ->  Bitmap Index Scan on monitor_case_deliveries_due_idx (actual time=0.078..0.078 rows=1472 loops=1)
+                                Buffers: shared hit=19
+  ->  GroupAggregate (actual time=0.191..0.201 rows=3 loops=1)
+        Group Key: monitor_case_deliveries_1.failure_class
+        Buffers: shared hit=165 read=8
+        ->  Sort (actual time=0.183..0.189 rows=167 loops=1)
+              Sort Key: monitor_case_deliveries_1.failure_class
+              Sort Method: quicksort  Memory: 28kB
+              Buffers: shared hit=165 read=8
+              ->  Limit (actual time=0.113..0.162 rows=167 loops=1)
+                    Buffers: shared hit=165 read=8
+                    ->  Bitmap Heap Scan on monitor_case_deliveries monitor_case_deliveries_1 (actual time=0.113..0.154 rows=167 loops=1)
+                          Recheck Cond: ((failure_class IS NOT NULL) AND (status <> 'delivered'::text) AND (superseded_at IS NULL))
+                          Filter: (status = 'failed'::text)
+                          Rows Removed by Filter: 375
+                          Heap Blocks: exact=163
+                          Buffers: shared hit=165 read=8
+                          ->  Bitmap Index Scan on monitor_case_deliveries_attention_idx (actual time=0.042..0.042 rows=543 loops=1)
+                                Buffers: shared hit=2 read=8
+Planning Time: 0.095 ms
+Execution Time: 0.969 ms
+
+# Measured evaluation cost: 200 monitors x 1,000 groups, one hour of windows, 4 concurrent workers
+windows evaluated: 350 (100 hourly thresholds, 50 x 4 fifteen-minute thresholds, 50 hourly change points); series evaluated: 350000
+wall time for the cycle: 5.347s (65457.1 series/s)
+change_point_1h window duration_ms: n=50 p50=181 p95=232 max=233
+threshold_15m window duration_ms: n=200 p50=23 p95=32 max=40
+threshold_1h window duration_ms: n=100 p50=27 p95=36 max=50
+
+# Measured decision-count aggregation (background job; not on the decision path)
+decisions folded: 200000 in 2.133s (93779 decisions/s, batches of 5000)
+
+# Measured decision-count capture trigger cost (on the decision insert path)
+single-row insert p50 over 2000 statements: trigger disabled 409µs, examined not captured 341µs, captured 345µs
+one 10000-row insert: trigger disabled 249ms, examined not captured 215ms, captured 282ms

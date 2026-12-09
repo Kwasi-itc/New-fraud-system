@@ -1,0 +1,19 @@
+{
+  "name": "h2_failures_spread_across_merchants",
+  "description": "Catalogue H2: insufficient-funds payout failures for at least 3 merchants in one 15-minute window (the catalogue's 10 minutes rounded to the 15-minute bucket grid).",
+  "severity": "high",
+  "spec": {
+    "kind": "threshold",
+    "source": {"type": "rollup", "rollup_definition_id": "ROLLUP_DEFINITION_ID", "population": "all_activity"},
+    "group_by": "none",
+    "metric": {
+      "aggregate": "distinct_groups",
+      "filter": {"partitions": {"in": ["insufficient_funds"]}},
+      "min_group_count": 1
+    },
+    "window": {"minutes": 15, "step_minutes": 15, "settle_seconds": 120},
+    "threshold": {"operator": ">=", "value": 3},
+    "confirmation": {"consecutive_windows": 1, "resolve_after_windows": 4, "update_cooldown_minutes": 60},
+    "max_groups": 1000
+  }
+}

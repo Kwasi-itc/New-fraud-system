@@ -1,0 +1,4 @@
+# Use the shared database and standardized identity configuration.
+# From this directory: docker compose up ingestion-service ingestion-worker
+include:
+  - ../../docker-compose.yml

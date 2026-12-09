@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS core.phantom_decisions_run_outcome_score_idx;

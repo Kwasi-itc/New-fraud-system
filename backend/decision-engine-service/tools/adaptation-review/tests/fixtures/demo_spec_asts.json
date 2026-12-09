@@ -1,0 +1,2684 @@
+{
+ "_source": "Canonical ASTs built with tools/local-demo/demo_specs.py helpers (const, ref, fn, filt, within, agg, z_score, percentile_rank, ratio_to_baseline, is_novel, time_of_day_rarity); the demo seeds these shapes through the real validators. Keys are the example labels of adaptation_review/setup_instructions.txt.",
+ "examples": {
+  "field reference": {
+   "function": "field_ref",
+   "named_children": {
+    "field": {
+     "constant": "amount"
+    }
+   }
+  },
+  "comparison": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "amount"
+      }
+     }
+    },
+    {
+     "constant": 20000
+    }
+   ]
+  },
+  "and": {
+   "function": "and",
+   "children": [
+    {
+     "function": "eq",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "txn_type"
+        }
+       }
+      },
+      {
+       "constant": "payout"
+      }
+     ]
+    },
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      {
+       "constant": 20000
+      }
+     ]
+    }
+   ]
+  },
+  "or with a pattern": {
+   "function": "or",
+   "children": [
+    {
+     "function": "matches_pattern",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "narration"
+        }
+       }
+      },
+      {
+       "constant": "(?i)\\b(test|testing|probe|ping|check|verify)\\b"
+      }
+     ]
+    },
+    {
+     "function": "and",
+     "children": [
+      {
+       "function": "eq",
+       "children": [
+        {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "txn_type"
+          }
+         }
+        },
+        {
+         "constant": "collection"
+        }
+       ]
+      },
+      {
+       "function": "lte",
+       "children": [
+        {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "amount"
+          }
+         }
+        },
+        {
+         "constant": 1
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "two fields": {
+   "function": "eq",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "initiated_by"
+      }
+     }
+    },
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "approved_by"
+      }
+     }
+    }
+   ]
+  },
+  "z_score": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "z_score",
+     "named_children": {
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      "profile": {
+       "constant": "wa_key_amount"
+      }
+     }
+    },
+    {
+     "constant": 4
+    }
+   ]
+  },
+  "percentile_rank": {
+   "function": "and",
+   "children": [
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "percentile_rank",
+       "named_children": {
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "amount"
+          }
+         }
+        },
+        "profile": {
+         "constant": "wa_merchant_amount"
+        }
+       }
+      },
+      {
+       "constant": 99
+      }
+     ]
+    },
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      {
+       "constant": 5000
+      }
+     ]
+    }
+   ]
+  },
+  "is_novel and time_of_day_rarity": {
+   "function": "and",
+   "children": [
+    {
+     "function": "is_novel",
+     "named_children": {
+      "set": {
+       "constant": "db_client_beneficiaries"
+      },
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "beneficiary_account"
+        }
+       }
+      },
+      "lookback": {
+       "constant": "P30D"
+      }
+     }
+    },
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "time_of_day_rarity",
+       "named_children": {
+        "profile": {
+         "constant": "db_client_amount"
+        },
+        "timestamp": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "created_at"
+          }
+         }
+        }
+       }
+      },
+      {
+       "constant": 0.9
+      }
+     ]
+    }
+   ]
+  },
+  "time_of_day_rarity": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "time_of_day_rarity",
+     "named_children": {
+      "profile": {
+       "constant": "db_client_amount"
+      },
+      "timestamp": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "created_at"
+        }
+       }
+      }
+     }
+    },
+    {
+     "constant": 0.95
+    }
+   ]
+  },
+  "aggregate COUNT": {
+   "function": "Aggregator",
+   "named_children": {
+    "tableName": {
+     "constant": "wallet_transactions"
+    },
+    "fieldName": {
+     "constant": "object_id"
+    },
+    "aggregator": {
+     "constant": "COUNT"
+    },
+    "filters": {
+     "function": "List",
+     "children": [
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "key_id"
+        },
+        "operator": {
+         "constant": "="
+        },
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "key_id"
+          }
+         }
+        }
+       }
+      },
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "created_at"
+        },
+        "operator": {
+         "constant": ">="
+        },
+        "value": {
+         "function": "TimeAdd",
+         "named_children": {
+          "timestampField": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          },
+          "duration": {
+           "constant": "PT1H"
+          },
+          "sign": {
+           "constant": "-"
+          }
+         }
+        }
+       }
+      },
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "created_at"
+        },
+        "operator": {
+         "constant": "<="
+        },
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "created_at"
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "aggregate COUNT with two filters": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "Aggregator",
+     "named_children": {
+      "tableName": {
+       "constant": "wallet_transactions"
+      },
+      "fieldName": {
+       "constant": "object_id"
+      },
+      "aggregator": {
+       "constant": "COUNT"
+      },
+      "filters": {
+       "function": "List",
+       "children": [
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "key_id"
+          },
+          "operator": {
+           "constant": "="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "key_id"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "amount"
+          },
+          "operator": {
+           "constant": "<="
+          },
+          "value": {
+           "constant": 1
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": ">="
+          },
+          "value": {
+           "function": "TimeAdd",
+           "named_children": {
+            "timestampField": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            },
+            "duration": {
+             "constant": "PT30M"
+            },
+            "sign": {
+             "constant": "-"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": "<="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "constant": 3
+    }
+   ]
+  },
+  "aggregate COUNT_DISTINCT": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "Aggregator",
+     "named_children": {
+      "tableName": {
+       "constant": "wallet_transactions"
+      },
+      "fieldName": {
+       "constant": "key_id"
+      },
+      "aggregator": {
+       "constant": "COUNT_DISTINCT"
+      },
+      "filters": {
+       "function": "List",
+       "children": [
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "source_ip"
+          },
+          "operator": {
+           "constant": "="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "source_ip"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": ">="
+          },
+          "value": {
+           "function": "TimeAdd",
+           "named_children": {
+            "timestampField": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            },
+            "duration": {
+             "constant": "PT1H"
+            },
+            "sign": {
+             "constant": "-"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": "<="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "constant": 3
+    }
+   ]
+  },
+  "aggregate SUM and arithmetic": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "divide",
+     "children": [
+      {
+       "function": "Aggregator",
+       "named_children": {
+        "tableName": {
+         "constant": "disbursement_payouts"
+        },
+        "fieldName": {
+         "constant": "amount"
+        },
+        "aggregator": {
+         "constant": "SUM"
+        },
+        "filters": {
+         "function": "List",
+         "children": [
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "client_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "client_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "float_account_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "float_account_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": ">="
+            },
+            "value": {
+             "function": "TimeAdd",
+             "named_children": {
+              "timestampField": {
+               "function": "field_ref",
+               "named_children": {
+                "field": {
+                 "constant": "created_at"
+                }
+               }
+              },
+              "duration": {
+               "constant": "PT1H"
+              },
+              "sign": {
+               "constant": "-"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": "<="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "float_balance_before"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "constant": 0.6
+    }
+   ]
+  },
+  "ratio_to_baseline over an aggregate": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "ratio_to_baseline",
+     "named_children": {
+      "aggregate": {
+       "function": "Aggregator",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "amount"
+        },
+        "aggregator": {
+         "constant": "SUM"
+        },
+        "filters": {
+         "function": "List",
+         "children": [
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "merchant_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "merchant_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "txn_type"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "constant": "payout"
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": ">="
+            },
+            "value": {
+             "function": "TimeAdd",
+             "named_children": {
+              "timestampField": {
+               "function": "field_ref",
+               "named_children": {
+                "field": {
+                 "constant": "created_at"
+                }
+               }
+              },
+              "duration": {
+               "constant": "PT1H"
+              },
+              "sign": {
+               "constant": "-"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": "<="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      "profile": {
+       "constant": "wa_merchant_amount"
+      },
+      "stat": {
+       "constant": "hourly_sum_p95"
+      }
+     }
+    },
+    {
+     "constant": 4
+    }
+   ]
+  },
+  "trigger for every record": {
+   "constant": true
+  }
+ },
+ "demo_rules": {
+  "wa_large_payout": {
+   "function": "and",
+   "children": [
+    {
+     "function": "eq",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "txn_type"
+        }
+       }
+      },
+      {
+       "constant": "payout"
+      }
+     ]
+    },
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      {
+       "constant": 20000
+      }
+     ]
+    }
+   ]
+  },
+  "wa_amount_zscore_key": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "z_score",
+     "named_children": {
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      "profile": {
+       "constant": "wa_key_amount"
+      }
+     }
+    },
+    {
+     "constant": 4
+    }
+   ]
+  },
+  "wa_merchant_percentile": {
+   "function": "and",
+   "children": [
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "percentile_rank",
+       "named_children": {
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "amount"
+          }
+         }
+        },
+        "profile": {
+         "constant": "wa_merchant_amount"
+        }
+       }
+      },
+      {
+       "constant": 99
+      }
+     ]
+    },
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      {
+       "constant": 5000
+      }
+     ]
+    }
+   ]
+  },
+  "wa_merchant_hourly_burst": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "ratio_to_baseline",
+     "named_children": {
+      "aggregate": {
+       "function": "Aggregator",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "amount"
+        },
+        "aggregator": {
+         "constant": "SUM"
+        },
+        "filters": {
+         "function": "List",
+         "children": [
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "merchant_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "merchant_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "txn_type"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "constant": "payout"
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": ">="
+            },
+            "value": {
+             "function": "TimeAdd",
+             "named_children": {
+              "timestampField": {
+               "function": "field_ref",
+               "named_children": {
+                "field": {
+                 "constant": "created_at"
+                }
+               }
+              },
+              "duration": {
+               "constant": "PT1H"
+              },
+              "sign": {
+               "constant": "-"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": "<="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      "profile": {
+       "constant": "wa_merchant_amount"
+      },
+      "stat": {
+       "constant": "hourly_sum_p95"
+      }
+     }
+    },
+    {
+     "constant": 4
+    }
+   ]
+  },
+  "wa_dormant_merchant_payout": {
+   "function": "and",
+   "children": [
+    {
+     "function": "eq",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "txn_type"
+        }
+       }
+      },
+      {
+       "constant": "payout"
+      }
+     ]
+    },
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      {
+       "constant": 5000
+      }
+     ]
+    },
+    {
+     "function": "lte",
+     "children": [
+      {
+       "function": "Aggregator",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "object_id"
+        },
+        "aggregator": {
+         "constant": "COUNT"
+        },
+        "filters": {
+         "function": "List",
+         "children": [
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "merchant_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "merchant_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": ">="
+            },
+            "value": {
+             "function": "TimeAdd",
+             "named_children": {
+              "timestampField": {
+               "function": "field_ref",
+               "named_children": {
+                "field": {
+                 "constant": "created_at"
+                }
+               }
+              },
+              "duration": {
+               "constant": "P14D"
+              },
+              "sign": {
+               "constant": "-"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "wallet_transactions"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": "<="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      {
+       "constant": 5
+      }
+     ]
+    }
+   ]
+  },
+  "wa_new_ip_scripting_client": {
+   "function": "and",
+   "children": [
+    {
+     "function": "is_novel",
+     "named_children": {
+      "set": {
+       "constant": "wa_key_ips"
+      },
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "source_ip"
+        }
+       }
+      },
+      "lookback": {
+       "constant": "P30D"
+      }
+     }
+    },
+    {
+     "function": "is_novel",
+     "named_children": {
+      "set": {
+       "constant": "wa_key_agents"
+      },
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "user_agent"
+        }
+       }
+      },
+      "lookback": {
+       "constant": "P30D"
+      }
+     }
+    },
+    {
+     "function": "matches_pattern",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "user_agent"
+        }
+       }
+      },
+      {
+       "constant": "(?i)(curl|python-requests|go-http-client|wget|httpie|libwww|okhttp-scripted|postman)"
+      }
+     ]
+    }
+   ]
+  },
+  "wa_scripting_client": {
+   "function": "matches_pattern",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "user_agent"
+      }
+     }
+    },
+    {
+     "constant": "(?i)(curl|python-requests|go-http-client|wget|httpie|libwww|okhttp-scripted|postman)"
+    }
+   ]
+  },
+  "wa_ip_many_merchant_keys": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "Aggregator",
+     "named_children": {
+      "tableName": {
+       "constant": "wallet_transactions"
+      },
+      "fieldName": {
+       "constant": "key_id"
+      },
+      "aggregator": {
+       "constant": "COUNT_DISTINCT"
+      },
+      "filters": {
+       "function": "List",
+       "children": [
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "source_ip"
+          },
+          "operator": {
+           "constant": "="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "source_ip"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": ">="
+          },
+          "value": {
+           "function": "TimeAdd",
+           "named_children": {
+            "timestampField": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            },
+            "duration": {
+             "constant": "PT1H"
+            },
+            "sign": {
+             "constant": "-"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": "<="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "constant": 3
+    }
+   ]
+  },
+  "wa_probe_debit": {
+   "function": "or",
+   "children": [
+    {
+     "function": "matches_pattern",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "narration"
+        }
+       }
+      },
+      {
+       "constant": "(?i)\\b(test|testing|probe|ping|check|verify)\\b"
+      }
+     ]
+    },
+    {
+     "function": "and",
+     "children": [
+      {
+       "function": "eq",
+       "children": [
+        {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "txn_type"
+          }
+         }
+        },
+        {
+         "constant": "collection"
+        }
+       ]
+      },
+      {
+       "function": "lte",
+       "children": [
+        {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "amount"
+          }
+         }
+        },
+        {
+         "constant": 1
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "wa_probe_burst": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "Aggregator",
+     "named_children": {
+      "tableName": {
+       "constant": "wallet_transactions"
+      },
+      "fieldName": {
+       "constant": "object_id"
+      },
+      "aggregator": {
+       "constant": "COUNT"
+      },
+      "filters": {
+       "function": "List",
+       "children": [
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "key_id"
+          },
+          "operator": {
+           "constant": "="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "key_id"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "amount"
+          },
+          "operator": {
+           "constant": "<="
+          },
+          "value": {
+           "constant": 1
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": ">="
+          },
+          "value": {
+           "function": "TimeAdd",
+           "named_children": {
+            "timestampField": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            },
+            "duration": {
+             "constant": "PT30M"
+            },
+            "sign": {
+             "constant": "-"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "wallet_transactions"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": "<="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "constant": 3
+    }
+   ]
+  },
+  "wa_key_carries_signal": {
+   "function": "has_risk_signal",
+   "named_children": {
+    "subject_type": {
+     "constant": "api_key"
+    },
+    "value": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "key_id"
+      }
+     }
+    },
+    "signal": {
+     "constant": "flagged_by_rules"
+    }
+   }
+  },
+  "wa_wallet_risk_score": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "risk_signal_score",
+     "named_children": {
+      "subject_type": {
+       "constant": "wallet"
+      },
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "customer_wallet"
+        }
+       }
+      }
+     }
+    },
+    {
+     "constant": 30
+    }
+   ]
+  },
+  "wa_anomaly": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "anomaly_score",
+     "named_children": {
+      "alias": {
+       "constant": "wa_txn_anomaly"
+      }
+     }
+    },
+    {
+     "constant": 99
+    }
+   ]
+  },
+  "db_oversized_batch": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "z_score",
+     "named_children": {
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "batch_size"
+        }
+       }
+      },
+      "profile": {
+       "constant": "db_client_batch_size"
+      }
+     }
+    },
+    {
+     "constant": 4
+    }
+   ]
+  },
+  "db_very_large_batch": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "batch_size"
+      }
+     }
+    },
+    {
+     "constant": 500
+    }
+   ]
+  },
+  "db_amount_percentile": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "percentile_rank",
+     "named_children": {
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "amount"
+        }
+       }
+      },
+      "profile": {
+       "constant": "db_client_amount"
+      }
+     }
+    },
+    {
+     "constant": 99
+    }
+   ]
+  },
+  "db_hourly_burst": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "ratio_to_baseline",
+     "named_children": {
+      "aggregate": {
+       "function": "Aggregator",
+       "named_children": {
+        "tableName": {
+         "constant": "disbursement_payouts"
+        },
+        "fieldName": {
+         "constant": "amount"
+        },
+        "aggregator": {
+         "constant": "SUM"
+        },
+        "filters": {
+         "function": "List",
+         "children": [
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "client_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "client_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": ">="
+            },
+            "value": {
+             "function": "TimeAdd",
+             "named_children": {
+              "timestampField": {
+               "function": "field_ref",
+               "named_children": {
+                "field": {
+                 "constant": "created_at"
+                }
+               }
+              },
+              "duration": {
+               "constant": "PT1H"
+              },
+              "sign": {
+               "constant": "-"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": "<="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      "profile": {
+       "constant": "db_client_amount"
+      },
+      "stat": {
+       "constant": "hourly_sum_p99"
+      }
+     }
+    },
+    {
+     "constant": 3
+    }
+   ]
+  },
+  "db_float_drain": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "divide",
+     "children": [
+      {
+       "function": "Aggregator",
+       "named_children": {
+        "tableName": {
+         "constant": "disbursement_payouts"
+        },
+        "fieldName": {
+         "constant": "amount"
+        },
+        "aggregator": {
+         "constant": "SUM"
+        },
+        "filters": {
+         "function": "List",
+         "children": [
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "client_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "client_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "float_account_id"
+            },
+            "operator": {
+             "constant": "="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "float_account_id"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": ">="
+            },
+            "value": {
+             "function": "TimeAdd",
+             "named_children": {
+              "timestampField": {
+               "function": "field_ref",
+               "named_children": {
+                "field": {
+                 "constant": "created_at"
+                }
+               }
+              },
+              "duration": {
+               "constant": "PT1H"
+              },
+              "sign": {
+               "constant": "-"
+              }
+             }
+            }
+           }
+          },
+          {
+           "function": "Filter",
+           "named_children": {
+            "tableName": {
+             "constant": "disbursement_payouts"
+            },
+            "fieldName": {
+             "constant": "created_at"
+            },
+            "operator": {
+             "constant": "<="
+            },
+            "value": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       }
+      },
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "float_balance_before"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "constant": 0.6
+    }
+   ]
+  },
+  "db_new_beneficiary_unusual_hour": {
+   "function": "and",
+   "children": [
+    {
+     "function": "is_novel",
+     "named_children": {
+      "set": {
+       "constant": "db_client_beneficiaries"
+      },
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "beneficiary_account"
+        }
+       }
+      },
+      "lookback": {
+       "constant": "P30D"
+      }
+     }
+    },
+    {
+     "function": "gte",
+     "children": [
+      {
+       "function": "time_of_day_rarity",
+       "named_children": {
+        "profile": {
+         "constant": "db_client_amount"
+        },
+        "timestamp": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "created_at"
+          }
+         }
+        }
+       }
+      },
+      {
+       "constant": 0.9
+      }
+     ]
+    }
+   ]
+  },
+  "db_unusual_hour": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "time_of_day_rarity",
+     "named_children": {
+      "profile": {
+       "constant": "db_client_amount"
+      },
+      "timestamp": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "created_at"
+        }
+       }
+      }
+     }
+    },
+    {
+     "constant": 0.95
+    }
+   ]
+  },
+  "db_maker_checker": {
+   "function": "eq",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "initiated_by"
+      }
+     }
+    },
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "approved_by"
+      }
+     }
+    }
+   ]
+  },
+  "db_new_beneficiary_self_approved": {
+   "function": "and",
+   "children": [
+    {
+     "function": "is_novel",
+     "named_children": {
+      "set": {
+       "constant": "db_client_beneficiaries"
+      },
+      "value": {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "beneficiary_account"
+        }
+       }
+      },
+      "lookback": {
+       "constant": "P30D"
+      }
+     }
+    },
+    {
+     "function": "eq",
+     "children": [
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "initiated_by"
+        }
+       }
+      },
+      {
+       "function": "field_ref",
+       "named_children": {
+        "field": {
+         "constant": "approved_by"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "db_client_carries_signal": {
+   "function": "has_risk_signal",
+   "named_children": {
+    "subject_type": {
+     "constant": "client"
+    },
+    "value": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "client_id"
+      }
+     }
+    },
+    "signal": {
+     "constant": "flagged_by_rules"
+    }
+   }
+  },
+  "db_anomaly": {
+   "function": "gte",
+   "children": [
+    {
+     "function": "anomaly_score",
+     "named_children": {
+      "alias": {
+       "constant": "db_payout_anomaly"
+      }
+     }
+    },
+    {
+     "constant": 99
+    }
+   ]
+  }
+ },
+ "demo_features": {
+  "wallet-api/amount": {
+   "function": "field_ref",
+   "named_children": {
+    "field": {
+     "constant": "amount"
+    }
+   }
+  },
+  "wallet-api/is_payout": {
+   "function": "eq",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "txn_type"
+      }
+     }
+    },
+    {
+     "constant": "payout"
+    }
+   ]
+  },
+  "wallet-api/amount_z_key": {
+   "function": "z_score",
+   "named_children": {
+    "value": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "amount"
+      }
+     }
+    },
+    "profile": {
+     "constant": "wa_key_amount"
+    }
+   }
+  },
+  "wallet-api/amount_pct_merchant": {
+   "function": "percentile_rank",
+   "named_children": {
+    "value": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "amount"
+      }
+     }
+    },
+    "profile": {
+     "constant": "wa_merchant_amount"
+    }
+   }
+  },
+  "wallet-api/hour_rarity": {
+   "function": "time_of_day_rarity",
+   "named_children": {
+    "profile": {
+     "constant": "wa_merchant_amount"
+    },
+    "timestamp": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "created_at"
+      }
+     }
+    }
+   }
+  },
+  "wallet-api/scripting_agent": {
+   "function": "matches_pattern",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "user_agent"
+      }
+     }
+    },
+    {
+     "constant": "(?i)(curl|python-requests|go-http-client|wget|httpie|libwww|okhttp-scripted|postman)"
+    }
+   ]
+  },
+  "wallet-api/key_txn_1h": {
+   "function": "Aggregator",
+   "named_children": {
+    "tableName": {
+     "constant": "wallet_transactions"
+    },
+    "fieldName": {
+     "constant": "object_id"
+    },
+    "aggregator": {
+     "constant": "COUNT"
+    },
+    "filters": {
+     "function": "List",
+     "children": [
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "key_id"
+        },
+        "operator": {
+         "constant": "="
+        },
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "key_id"
+          }
+         }
+        }
+       }
+      },
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "created_at"
+        },
+        "operator": {
+         "constant": ">="
+        },
+        "value": {
+         "function": "TimeAdd",
+         "named_children": {
+          "timestampField": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          },
+          "duration": {
+           "constant": "PT1H"
+          },
+          "sign": {
+           "constant": "-"
+          }
+         }
+        }
+       }
+      },
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "created_at"
+        },
+        "operator": {
+         "constant": "<="
+        },
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "created_at"
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "wallet-api/keys_per_ip_1h": {
+   "function": "Aggregator",
+   "named_children": {
+    "tableName": {
+     "constant": "wallet_transactions"
+    },
+    "fieldName": {
+     "constant": "key_id"
+    },
+    "aggregator": {
+     "constant": "COUNT_DISTINCT"
+    },
+    "filters": {
+     "function": "List",
+     "children": [
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "source_ip"
+        },
+        "operator": {
+         "constant": "="
+        },
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "source_ip"
+          }
+         }
+        }
+       }
+      },
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "created_at"
+        },
+        "operator": {
+         "constant": ">="
+        },
+        "value": {
+         "function": "TimeAdd",
+         "named_children": {
+          "timestampField": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          },
+          "duration": {
+           "constant": "PT1H"
+          },
+          "sign": {
+           "constant": "-"
+          }
+         }
+        }
+       }
+      },
+      {
+       "function": "Filter",
+       "named_children": {
+        "tableName": {
+         "constant": "wallet_transactions"
+        },
+        "fieldName": {
+         "constant": "created_at"
+        },
+        "operator": {
+         "constant": "<="
+        },
+        "value": {
+         "function": "field_ref",
+         "named_children": {
+          "field": {
+           "constant": "created_at"
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  "wallet-api/network": {
+   "function": "field_ref",
+   "named_children": {
+    "field": {
+     "constant": "network"
+    }
+   }
+  },
+  "disbursements/amount": {
+   "function": "field_ref",
+   "named_children": {
+    "field": {
+     "constant": "amount"
+    }
+   }
+  },
+  "disbursements/batch_size": {
+   "function": "field_ref",
+   "named_children": {
+    "field": {
+     "constant": "batch_size"
+    }
+   }
+  },
+  "disbursements/batch_z_client": {
+   "function": "z_score",
+   "named_children": {
+    "value": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "batch_size"
+      }
+     }
+    },
+    "profile": {
+     "constant": "db_client_batch_size"
+    }
+   }
+  },
+  "disbursements/amount_pct_client": {
+   "function": "percentile_rank",
+   "named_children": {
+    "value": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "amount"
+      }
+     }
+    },
+    "profile": {
+     "constant": "db_client_amount"
+    }
+   }
+  },
+  "disbursements/hour_rarity": {
+   "function": "time_of_day_rarity",
+   "named_children": {
+    "profile": {
+     "constant": "db_client_amount"
+    },
+    "timestamp": {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "created_at"
+      }
+     }
+    }
+   }
+  },
+  "disbursements/self_approved": {
+   "function": "eq",
+   "children": [
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "initiated_by"
+      }
+     }
+    },
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "approved_by"
+      }
+     }
+    }
+   ]
+  },
+  "disbursements/client_float_share_1h": {
+   "function": "divide",
+   "children": [
+    {
+     "function": "Aggregator",
+     "named_children": {
+      "tableName": {
+       "constant": "disbursement_payouts"
+      },
+      "fieldName": {
+       "constant": "amount"
+      },
+      "aggregator": {
+       "constant": "SUM"
+      },
+      "filters": {
+       "function": "List",
+       "children": [
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "disbursement_payouts"
+          },
+          "fieldName": {
+           "constant": "client_id"
+          },
+          "operator": {
+           "constant": "="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "client_id"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "disbursement_payouts"
+          },
+          "fieldName": {
+           "constant": "float_account_id"
+          },
+          "operator": {
+           "constant": "="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "float_account_id"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "disbursement_payouts"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": ">="
+          },
+          "value": {
+           "function": "TimeAdd",
+           "named_children": {
+            "timestampField": {
+             "function": "field_ref",
+             "named_children": {
+              "field": {
+               "constant": "created_at"
+              }
+             }
+            },
+            "duration": {
+             "constant": "PT1H"
+            },
+            "sign": {
+             "constant": "-"
+            }
+           }
+          }
+         }
+        },
+        {
+         "function": "Filter",
+         "named_children": {
+          "tableName": {
+           "constant": "disbursement_payouts"
+          },
+          "fieldName": {
+           "constant": "created_at"
+          },
+          "operator": {
+           "constant": "<="
+          },
+          "value": {
+           "function": "field_ref",
+           "named_children": {
+            "field": {
+             "constant": "created_at"
+            }
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "function": "field_ref",
+     "named_children": {
+      "field": {
+       "constant": "float_balance_before"
+      }
+     }
+    }
+   ]
+  },
+  "disbursements/channel": {
+   "function": "field_ref",
+   "named_children": {
+    "field": {
+     "constant": "channel"
+    }
+   }
+  }
+ }
+}

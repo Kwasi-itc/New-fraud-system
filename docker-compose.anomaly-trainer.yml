@@ -1,0 +1,52 @@
+# Anomaly trainer (tools/anomaly-trainer). Add after docker-compose.yml and the
+# deployment's gateway/database overrides, and enable the profile:
+#   docker compose -f docker-compose.yml -f docker-compose.anomaly-trainer.yml --profile anomaly-trainer up -d anomaly-trainer
+# Operator runbook (key ring regeneration, read-only role SQL, restart order,
+# EC2): docs/statistical-intelligence-deployment.md, section 6.2. In short: the
+# anomaly-trainer signing identity in the platform key ring (setup-platform.mjs
+# locally, deploy/ec2/run.sh configure on EC2; receivers restarted with the
+# regenerated public-keys.json) and the read-only database role, whose URL is
+# ANOMALY_TRAINER_DATABASE_URL. On EC2, deploy/ec2/run.sh adds this overlay and
+# its profile when ANOMALY_TRAINER_DATABASE_URL is set in .local/ec2/compose.env.
+services:
+  anomaly-trainer:
+    profiles: [anomaly-trainer]
+    build:
+      context: ./tools/anomaly-trainer
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    # A job abandons at its next checkpoint on SIGTERM; one that already
+    # submitted completes first.
+    stop_grace_period: 90s
+    env_file:
+      # PLATFORM_AUTH_SIGNING_KEY_ID (and the receiver settings the trainer ignores),
+      # written by backend/auth-service/scripts/setup-platform.mjs.
+      - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/anomaly-trainer.env
+    environment:
+      DATABASE_URL: ${ANOMALY_TRAINER_DATABASE_URL:?set ANOMALY_TRAINER_DATABASE_URL to the read-only anomaly trainer role}
+      DECISION_ENGINE_URL: ${ANOMALY_TRAINER_DECISION_ENGINE_URL:-http://decision-engine-service:8082}
+      PLATFORM_AUTH_SERVICE_ID: anomaly-trainer
+      PLATFORM_AUTH_SIGNING_KEY_FILE: /run/secrets/anomaly-trainer-private.pem
+      ANOMALY_TRAINER_SERVICE_CONFIG: /etc/anomaly-trainer/service.json
+    volumes:
+      - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/anomaly-trainer-private.pem:/run/secrets/anomaly-trainer-private.pem:ro
+      - ${ANOMALY_TRAINER_SERVICE_CONFIG_FILE:-./tools/anomaly-trainer/service.example.json}:/etc/anomaly-trainer/service.json:ro
+    depends_on:
+      decision-engine-migrate: {condition: service_completed_successfully}
+      decision-engine-service: {condition: service_started}
+    healthcheck:
+      test: [CMD, python, -m, anomaly_trainer, --healthcheck]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          # Peak is about 8 * max_rows * (features + inputs) bytes plus ~150 MiB;
+          # 1.5 GiB covers the default max_rows (500,000) at the 64-feature maximum.
+          memory: ${ANOMALY_TRAINER_MEMORY_LIMIT:-1536m}
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: "3"}

@@ -1,0 +1,18 @@
+# Local demo overrides, applied after docker-compose.yml, docker-compose.gateway.yml and
+# docker-compose.anomaly-trainer.yml (see tools/local-demo/demo.sh). Paths resolve from the
+# repository root (the directory of the first compose file).
+#
+# Only demo cadences change here: the services, migrations and authorization are the product's.
+# Short intervals make profiles, training requests and the promotion gate visible within minutes
+# instead of hours; they cost a few extra small periodic queries.
+services:
+  ingestion-worker:
+    environment:
+      # Profiles are recomputed for dirty entities every 30 s (default 1 h).
+      PROFILE_REFRESH_INTERVAL: 30s
+
+  decision-engine-worker:
+    environment:
+      # Training requests are scheduled and shadow candidates gated every minute (default 15 min).
+      ANOMALY_TRAINING_SCHEDULE_INTERVAL: 1m
+      ANOMALY_GATE_INTERVAL: 1m

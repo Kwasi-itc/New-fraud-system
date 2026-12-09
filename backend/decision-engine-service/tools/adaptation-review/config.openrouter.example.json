@@ -1,0 +1,14 @@
+{
+  "contract_command": ["/usr/local/bin/adaptation-contract"],
+  "artifact_directory": "/data/artifacts",
+  "provider": "openrouter",
+  "openrouter": {
+    "model": "REPLACE_WITH_OPENROUTER_MODEL_SLUG",
+    "api_key_env": "OPENROUTER_API_KEY",
+    "max_tokens": 32000,
+    "provider_routing": {"data_collection": "deny", "zdr": true, "require_parameters": true}
+  },
+  "retry": {"max_retries": 3, "base_backoff_seconds": 2, "max_backoff_seconds": 30, "max_retry_after_seconds": 120},
+  "codex_timeout_seconds": 600,
+  "evidence_fields": {"transactions": ["amount", "currency"]}
+}

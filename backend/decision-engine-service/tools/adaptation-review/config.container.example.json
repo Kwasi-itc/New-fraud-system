@@ -1,0 +1,7 @@
+{
+  "contract_command": ["/usr/local/bin/adaptation-contract"],
+  "codex_command": ["/usr/local/bin/codex"],
+  "codex_home": "/data/codex",
+  "artifact_directory": "/data/artifacts",
+  "evidence_fields": {"transactions": ["amount", "currency"]}
+}

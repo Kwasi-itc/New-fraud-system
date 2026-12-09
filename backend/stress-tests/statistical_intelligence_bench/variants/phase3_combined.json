@@ -1,0 +1,336 @@
+{
+  "name": "phase3_combined",
+  "description": "(e) A realistic statistical rule set: every function of (a)-(d) as its own rule (6 rules) on top of scenario A. Inline evaluation of records that are not ingested (the decision_path shape); is_novel answers at the decision time. Baseline slots are tier-0 payload comparisons that never match, so both arms evaluate the same number of rules and write the same number of rule executions.",
+  "requires": [
+    "extended_fields",
+    "profile",
+    "seen_set",
+    "risk_signals"
+  ],
+  "evaluation_mode": "inline",
+  "slot_rules": [
+    {
+      "name": "Risk signal score on IP",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_1__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "gte",
+        "children": [
+          {
+            "function": "risk_signal_score",
+            "named_children": {
+              "subject_type": {
+                "constant": "ip"
+              },
+              "value": {
+                "function": "field_ref",
+                "named_children": {
+                  "field": {
+                    "constant": "client_ip"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "constant": 40
+          }
+        ]
+      }
+    },
+    {
+      "name": "Key has reported signal",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_2__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "has_risk_signal",
+        "named_children": {
+          "subject_type": {
+            "constant": "api_key"
+          },
+          "value": {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "key_id"
+              }
+            }
+          },
+          "signal": {
+            "constant": "si_bench_reported"
+          }
+        }
+      }
+    },
+    {
+      "name": "Response size z-score",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_3__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "gte",
+        "children": [
+          {
+            "function": "z_score",
+            "named_children": {
+              "value": {
+                "function": "field_ref",
+                "named_children": {
+                  "field": {
+                    "constant": "response_bytes"
+                  }
+                }
+              },
+              "profile": {
+                "constant": "si_bench_key_bytes"
+              }
+            }
+          },
+          {
+            "constant": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "Response size percentile",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_4__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "gte",
+        "children": [
+          {
+            "function": "percentile_rank",
+            "named_children": {
+              "value": {
+                "function": "field_ref",
+                "named_children": {
+                  "field": {
+                    "constant": "response_bytes"
+                  }
+                }
+              },
+              "profile": {
+                "constant": "si_bench_key_bytes"
+              }
+            }
+          },
+          {
+            "constant": 99
+          }
+        ]
+      }
+    },
+    {
+      "name": "Hourly volume vs baseline",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_5__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "gte",
+        "children": [
+          {
+            "function": "ratio_to_baseline",
+            "named_children": {
+              "aggregate": {
+                "function": "Aggregator",
+                "named_children": {
+                  "tableName": {
+                    "constant": "${object_type}"
+                  },
+                  "fieldName": {
+                    "constant": "request_id"
+                  },
+                  "aggregator": {
+                    "constant": "COUNT"
+                  },
+                  "filters": {
+                    "function": "List",
+                    "children": [
+                      {
+                        "function": "Filter",
+                        "named_children": {
+                          "tableName": {
+                            "constant": "${object_type}"
+                          },
+                          "fieldName": {
+                            "constant": "key_id"
+                          },
+                          "operator": {
+                            "constant": "="
+                          },
+                          "value": {
+                            "function": "field_ref",
+                            "named_children": {
+                              "field": {
+                                "constant": "key_id"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "function": "Filter",
+                        "named_children": {
+                          "tableName": {
+                            "constant": "${object_type}"
+                          },
+                          "fieldName": {
+                            "constant": "requested_at"
+                          },
+                          "operator": {
+                            "constant": ">="
+                          },
+                          "value": {
+                            "function": "TimeAdd",
+                            "named_children": {
+                              "timestampField": {
+                                "function": "field_ref",
+                                "named_children": {
+                                  "field": {
+                                    "constant": "requested_at"
+                                  }
+                                }
+                              },
+                              "duration": {
+                                "constant": "PT1H"
+                              },
+                              "sign": {
+                                "constant": "-"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "profile": {
+                "constant": "si_bench_key_bytes"
+              },
+              "stat": {
+                "constant": "hourly_count_p99"
+              }
+            }
+          },
+          {
+            "constant": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "Novel IP for key",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_6__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "is_novel",
+        "named_children": {
+          "set": {
+            "constant": "si_bench_key_ips"
+          },
+          "value": {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "client_ip"
+              }
+            }
+          },
+          "lookback": {
+            "constant": "P30D"
+          }
+        }
+      }
+    }
+  ]
+}

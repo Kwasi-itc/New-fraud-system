@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS core.adaptation_proposals_scenario_options_idx;

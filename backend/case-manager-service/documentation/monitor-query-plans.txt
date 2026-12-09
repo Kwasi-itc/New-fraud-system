@@ -1,0 +1,68 @@
+Case-manager monitor case reads: pinned query plans (migration 000018)
+=====================================================================
+
+Pinned by TestMonitorCaseReadQueryPlans
+(internal/store/postgres/monitor_case_reads_integration_test.go). The test
+fails if either plan sequentially scans or sorts case_monitor_signals, or does
+not use the 000018 index named below.
+
+Data: PostgreSQL 16 (postgres:16 container), disposable database; two tenants,
+40 monitor cases each, 150 attached signals per case (12,000 rows), VACUUM
+ANALYZE. Regenerate with CASE_MANAGER_PLAN_OUTPUT=<file>.
+
+Reads:
+  * MonitorSummariesSQL: the `monitor` summary of every monitor case on one
+    case-queue page (one statement for the page; the overview uses it with one
+    id). Per case: one descent of case_monitor_signals_case_updated_idx for the
+    latest signal and two index-only scans capped at 101/100 entries for the
+    counts (INCLUDE (state)). Cost is O(page size x 101), independent of a
+    case's history length.
+  * MonitorSignalPageSQL: GET .../cases/{caseId}/links/monitor_signals,
+    keyset on (created_at DESC, signal_id DESC) through
+    case_monitor_signals_case_created_idx; reads limit+1 index entries.
+
+Note: an earlier draft counted with row_number() over a key-only index; the
+planner then read the case's whole PK range and sorted it (150 rows/case,
+"Sort ... Index Scan using case_monitor_signals_pkey"). The covering index
+fixed that; the test guards against regressions.
+
+-- MonitorSummariesSQL (40 cases x 150 signals, page of 40 case ids)
+Nested Loop (actual rows=40 loops=1)
+  Buffers: shared hit=558
+  ->  Nested Loop (actual rows=40 loops=1)
+        Buffers: shared hit=359
+        ->  Nested Loop (actual rows=40 loops=1)
+              Buffers: shared hit=160
+              ->  Function Scan on unnest c (actual rows=40 loops=1)
+              ->  Limit (actual rows=1 loops=40)
+                    Buffers: shared hit=160
+                    ->  Index Scan using case_monitor_signals_case_updated_idx on case_monitor_signals x (actual rows=1 loops=40)
+                          Index Cond: ((tenant_id = '82c3ad64-34b6-49c5-b643-26440c86dfec'::uuid) AND (case_id = c.case_id))
+                          Buffers: shared hit=160
+        ->  Aggregate (actual rows=1 loops=40)
+              Buffers: shared hit=199
+              ->  Limit (actual rows=101 loops=40)
+                    Buffers: shared hit=199
+                    ->  Index Only Scan using case_monitor_signals_case_updated_idx on case_monitor_signals x_1 (actual rows=101 loops=40)
+                          Index Cond: ((tenant_id = '82c3ad64-34b6-49c5-b643-26440c86dfec'::uuid) AND (case_id = c.case_id))
+                          Heap Fetches: 0
+                          Buffers: shared hit=199
+  ->  Aggregate (actual rows=1 loops=40)
+        Buffers: shared hit=199
+        ->  Limit (actual rows=100 loops=40)
+              Buffers: shared hit=199
+              ->  Index Only Scan using case_monitor_signals_case_updated_idx on case_monitor_signals x_2 (actual rows=100 loops=40)
+                    Index Cond: ((tenant_id = '82c3ad64-34b6-49c5-b643-26440c86dfec'::uuid) AND (case_id = c.case_id))
+                    Heap Fetches: 0
+                    Buffers: shared hit=199
+Planning:
+  Buffers: shared hit=85
+
+-- MonitorSignalPageSQL (first page of 50)
+Limit (actual rows=51 loops=1)
+  Buffers: shared hit=6
+  ->  Index Scan using case_monitor_signals_case_created_idx on case_monitor_signals (actual rows=51 loops=1)
+        Index Cond: ((tenant_id = '82c3ad64-34b6-49c5-b643-26440c86dfec'::uuid) AND (case_id = 'df79e6f0-bea4-4301-9b02-68072de6525a'::uuid) AND (ROW(created_at, signal_id) < ROW('9999-01-01 00:00:00+00'::timestamp with time zone, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+        Buffers: shared hit=6
+Planning:
+  Buffers: shared hit=12

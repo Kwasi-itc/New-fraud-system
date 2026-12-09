@@ -1,0 +1,410 @@
+openapi: 3.0.3
+info:
+  title: Case Manager Service API (partial)
+  version: 0.1.0
+  description: |-
+    Partial OpenAPI document for case-manager-service. It covers the monitor-signal intake, the case queue, open-case
+    counts, case detail, case overview and case relationships (links). Coverage is enforced by TestOpenAPIDocumentedRoutesExist
+    (internal/httpapi/openapi_test.go) for the documented subset only.
+
+    Not yet documented (registered in internal/httpapi/router.go): /healthz, /readyz, /v1/service-info, inbox
+    administration (/v1/tenants/{tenantId}/inboxes...), /case-analytics, /case-session, /decision-case-memberships,
+    /manual-screening-investigations, /case-bulk, /cases/{caseId}/evidence-access/{kind}/{resourceId},
+    /cases/{caseId}/explore and /explore/attach, case reports, /cases/{caseId}/close, GET/POST /cases (list and create),
+    PATCH /cases/{caseId}, case decisions, decision transfers, events, comments, tags, files, uploads, assignment,
+    snooze, escalation, tag administration, /v1/screening-events/*, /internal/v1/tenants/{tenantId}/inboxes/{inboxId},
+    /internal/v1/workflow-actions, /internal/v1/ai-case-reviews/{reviewId}/run, /internal/v1/auto-assignment/run and
+    client inbox access (/v1/tenants/{tenantId}/clients/{clientId}/inboxes...). Their contracts are described in
+    README.md, INTAKE_CONTRACT.md and INVESTIGATOR_CONTRACT.md.
+
+    Training state: case-manager exposes no HTTP route for case training state. It is the sender: its worker posts
+    case training-state events to decision-engine's POST /internal/case-training-state (TRAINING_STATE_CONTRACT.md),
+    which is documented in decision-engine's OpenAPI document.
+
+    Errors. Service errors are `{"error": "<message>", "code": "<code>"}` with code validation_error (400),
+    forbidden (403), not_found (404), conflict (409), capacity_reached (409), timeout (504) or internal_error (500).
+    A malformed path UUID answers 400 `{"error": "invalid tenantId"}` (or the parameter name) without `code`.
+    Authentication and route-policy failures come from the platform-auth middleware (401/403) before the handler runs.
+tags:
+  - name: Monitor signals
+    description: Decision-engine monitor signal intake (INTAKE_CONTRACT.md, "Monitor signals").
+  - name: Cases
+    description: Case queue, case detail, overview and relationships.
+servers:
+  - url: http://localhost:8085
+security:
+  - bearer: []
+paths:
+  /internal/v1/monitor-signals:
+    post:
+      tags: [Monitor signals]
+      operationId: receiveMonitorSignal
+      summary: Receive a monitor signal event
+      description: |-
+        Service principals only (token audience urn:fraud:case-manager-service), capability `workflows:execute`; the body
+        `tenant_id` must equal the token tenant. opened/updated attach the signal to the case routed for
+        (monitor.id, signal.group_key) while that case is not closed, otherwise a new case of type `monitor` is created
+        in `case.inbox_id`. resolved appends a note to the case the signal is attached to and never creates, closes or
+        reopens a case. Idempotent by `delivery_id`: an identical retry returns the recorded answer; a different body for
+        a known delivery id is 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MonitorSignalInput'}
+      responses:
+        '200':
+          description: Applied (or replayed) event.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MonitorSignalResult'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/case-queue:
+    get:
+      tags: [Cases]
+      operationId: caseQueue
+      summary: Case queue page
+      description: |-
+        Human users, capability `cases:read`. Non-administrators (no `cases:access-all`) see cases of inboxes they are
+        members of. Boosted cases first, then newest first; keyset paginated. Monitor cases carry the bounded `monitor`
+        summary (one batched read per page; no signal history is loaded).
+      parameters:
+        - {$ref: '#/components/parameters/TenantID'}
+        - {name: status, in: query, schema: {type: array, items: {$ref: '#/components/schemas/CaseStatus'}}, style: form, explode: true}
+        - {name: inbox_id, in: query, schema: {type: array, items: {type: string, format: uuid}}, style: form, explode: true}
+        - {name: name, in: query, description: Case name contains (case-insensitive)., schema: {type: string}}
+        - {name: assignee_id, in: query, schema: {type: string}}
+        - {name: unassigned, in: query, schema: {type: string, enum: ['true', 'false']}}
+        - {name: include_snoozed, in: query, schema: {type: string, enum: ['true', 'false']}}
+        - {name: overdue, in: query, schema: {type: string, enum: ['true', 'false']}}
+        - {name: review_level, in: query, schema: {type: string, enum: [probable_false_positive, investigate, escalate]}}
+        - {name: tag_id, in: query, schema: {type: string, format: uuid}}
+        - {name: related_to, in: query, description: Cases sharing a decision pivot or object with this case., schema: {type: string, format: uuid}}
+        - {name: decision_id, in: query, schema: {type: string, format: uuid}}
+        - {name: created_from, in: query, schema: {type: string, format: date-time}}
+        - {name: created_to, in: query, schema: {type: string, format: date-time}}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: Queue page.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QueuePage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/case-counts:
+    get:
+      tags: [Cases]
+      operationId: openCaseCounts
+      summary: Open-case counts for the live dashboard
+      description: |-
+        Human users, capability `cases:read`. Counts the cases that are not closed in the inboxes the caller can read:
+        every inbox of the tenant with `cases:access-all`, otherwise the inboxes the user is a member of (as the case
+        queue). Each count reads at most cap+1 entries of the partial index cases_open_assignee_idx (index-only; plan in
+        documentation/case-counts-query-plan.txt); a count above the cap (9,999) is reported as the cap with
+        `capped=true` (show "9,999+").
+      parameters:
+        - {$ref: '#/components/parameters/TenantID'}
+      responses:
+        '200':
+          description: Open-case counts.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpenCaseCounts'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/cases/{caseId}:
+    get:
+      tags: [Cases]
+      operationId: getCase
+      summary: Case detail
+      description: |-
+        Capability `cases:read`. Human users need inbox membership (or `cases:access-all`); client principals need a
+        client inbox grant. Includes decisions, screenings, tags, files, events, contributors and, for monitor cases,
+        `monitor_signals` (at most 100, newest attachment first; page further with links/monitor_signals).
+      parameters:
+        - {$ref: '#/components/parameters/TenantID'}
+        - {$ref: '#/components/parameters/CaseID'}
+      responses:
+        '200':
+          description: The case.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [case]
+                properties:
+                  case: {$ref: '#/components/schemas/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/cases/{caseId}/overview:
+    get:
+      tags: [Cases]
+      operationId: caseOverview
+      summary: Case overview
+      description: |-
+        Human users, capability `cases:read` and inbox membership (or `cases:access-all`). The case with SLA, tags,
+        contributors and assignee name; monitor cases carry the `monitor` summary. Relationships are paged through
+        links/{kind}.
+      parameters:
+        - {$ref: '#/components/parameters/TenantID'}
+        - {$ref: '#/components/parameters/CaseID'}
+      responses:
+        '200':
+          description: The case overview.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [case]
+                properties:
+                  case: {$ref: '#/components/schemas/Case'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /v1/tenants/{tenantId}/cases/{caseId}/links/{kind}:
+    get:
+      tags: [Cases]
+      operationId: caseLinks
+      summary: Page a case relationship
+      description: |-
+        Human users, capability `cases:read` and inbox membership. Newest first, keyset paginated. `items` are the
+        stored rows of the relationship: case events, decision links, screening links, files, or (kind
+        `monitor_signals`) attached monitor signals in the CaseMonitorSignal shape.
+      parameters:
+        - {$ref: '#/components/parameters/TenantID'}
+        - {$ref: '#/components/parameters/CaseID'}
+        - name: kind
+          in: path
+          required: true
+          schema: {type: string, enum: [events, decisions, screenings, files, monitor_signals]}
+        - {$ref: '#/components/parameters/Cursor'}
+        - {$ref: '#/components/parameters/Limit'}
+      responses:
+        '200':
+          description: One page.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LinkPage'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Platform-auth token (human session, client or service principal) for audience urn:fraud:case-manager-service.
+  parameters:
+    TenantID:
+      name: tenantId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    CaseID:
+      name: caseId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque `next_cursor` of the previous page.
+      schema: {type: string, maxLength: 512}
+    Limit:
+      name: limit
+      in: query
+      description: Page size, 1 to 500 (default 50).
+      schema: {type: integer, minimum: 1, maximum: 500, default: 50}
+  responses:
+    Error:
+      description: Error.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    OpenCaseCounts:
+      type: object
+      required: [open, unassigned, capped, cap]
+      properties:
+        open: {type: integer, minimum: 0, maximum: 9999, description: Open cases (pending or investigating) in the inboxes the caller can read.}
+        unassigned: {type: integer, minimum: 0, maximum: 9999, description: Open cases without an assignee.}
+        capped: {type: boolean, description: True when either count exceeded cap and is reported as cap.}
+        cap: {type: integer, enum: [9999]}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string, description: Human-readable message.}
+        code: {type: string, enum: [validation_error, forbidden, not_found, conflict, capacity_reached, timeout, internal_error]}
+    CaseStatus:
+      type: string
+      enum: [pending, investigating, closed]
+    MonitorSignalInput:
+      type: object
+      required: [version, delivery_id, tenant_id, event, sequence, monitor, signal, evidence]
+      properties:
+        version: {type: integer, enum: [1]}
+        delivery_id: {type: string, format: uuid, description: Idempotency key (with a hash of the body).}
+        tenant_id: {type: string, format: uuid}
+        event: {type: string, enum: [opened, updated, resolved]}
+        sequence: {type: integer, minimum: 1, description: Increases per signal; opened is 1. Stale sequences change nothing.}
+        monitor:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string, maxLength: 200}
+            kind: {type: string}
+            version: {type: integer, format: int64}
+            severity: {type: string, maxLength: 32}
+        signal:
+          type: object
+          required: [id, state, opened_at]
+          properties:
+            id: {type: string, format: uuid}
+            state: {type: string, enum: [open, resolved], description: open for opened/updated, resolved for resolved.}
+            group_key: {type: string, maxLength: 1024}
+            group_field: {type: string, maxLength: 200}
+            opened_at: {type: string, format: date-time}
+            first_window_start: {type: string, format: date-time, nullable: true}
+            last_window_end: {type: string, format: date-time, nullable: true}
+            windows_breached: {type: integer}
+            peak_observed: {type: number, nullable: true}
+            resolved_at: {type: string, format: date-time, nullable: true}
+            resolution: {type: string, maxLength: 64}
+        evidence:
+          type: object
+          additionalProperties: true
+          description: Decision-engine MonitorEvidence (JSON object, at most 32 KiB). `summary` becomes the case event note.
+        case:
+          type: object
+          description: Required for opened and updated.
+          properties:
+            inbox_id: {type: string, format: uuid}
+            title: {type: string, minLength: 1, maxLength: 500}
+        links:
+          type: object
+          additionalProperties: {type: string}
+    MonitorSignalResult:
+      type: object
+      required: [case_id, created]
+      properties:
+        case_id: {type: string, format: uuid, nullable: true, description: Null when a resolution found no case.}
+        created: {type: boolean}
+    QueuePage:
+      type: object
+      required: [cases, counts]
+      properties:
+        cases:
+          type: array
+          items: {$ref: '#/components/schemas/Case'}
+        counts:
+          type: object
+          description: Matching cases per status (all pages).
+          additionalProperties: {type: integer, format: int64}
+        next_cursor: {type: string}
+    LinkPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            description: A relationship row; for kind monitor_signals a CaseMonitorSignal.
+        next_cursor: {type: string}
+    Case:
+      type: object
+      required: [id, tenant_id, inbox_id, name, status, outcome, type, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        tenant_id: {type: string, format: uuid}
+        inbox_id: {type: string, format: uuid}
+        name: {type: string}
+        status: {$ref: '#/components/schemas/CaseStatus'}
+        outcome: {type: string, enum: [unset, false_positive, valuable_alert, confirmed_risk]}
+        type: {type: string, enum: [decision, continuous_screening, manual_screening, monitor]}
+        sla_due_at: {type: string, format: date-time}
+        assigned_to: {type: string}
+        assigned_to_name: {type: string}
+        snoozed_until: {type: string, format: date-time}
+        boost_reason: {type: string}
+        review_level: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        monitor: {$ref: '#/components/schemas/CaseMonitorSummary'}
+        monitor_signals:
+          type: array
+          description: Case detail only (GET /cases/{caseId}); at most 100.
+          items: {$ref: '#/components/schemas/CaseMonitorSignal'}
+        decisions: {type: array, items: {type: object, additionalProperties: true}}
+        screenings: {type: array, items: {type: object, additionalProperties: true}}
+        tags: {type: array, items: {type: object, additionalProperties: true}}
+        files: {type: array, items: {type: object, additionalProperties: true}}
+        events: {type: array, items: {type: object, additionalProperties: true}}
+        contributors: {type: array, items: {type: object, additionalProperties: true}}
+    CaseMonitorSummary:
+      type: object
+      description: |-
+        Monitor cases only, on the case queue and overview. The case's most recently updated attached signal (its latest
+        delivered state and window evidence) and capped counts. Absent on other case types and on a monitor case with no
+        attached signal.
+      required: [signal_id, monitor_id, monitor_name, group_field, group_key, severity, state, last_event, windows_breached,
+        observed, expected, threshold, summary, updated_at, signals, open_signals, signals_capped]
+      properties:
+        signal_id: {type: string, format: uuid}
+        monitor_id: {type: string, format: uuid}
+        monitor_name: {type: string}
+        group_field: {type: string}
+        group_key: {type: string}
+        severity: {type: string}
+        state: {type: string, enum: [open, resolved]}
+        resolution: {type: string}
+        last_event: {type: string, enum: [opened, updated, resolved]}
+        first_window_start: {type: string, format: date-time}
+        last_window_end: {type: string, format: date-time}
+        windows_breached: {type: integer}
+        observed: {type: number, nullable: true, description: evidence.observed of the latest delivered event.}
+        expected: {type: number, nullable: true, description: evidence.expected (change-point baseline median).}
+        threshold: {type: number, nullable: true, description: evidence.threshold.}
+        summary: {type: string}
+        updated_at: {type: string, format: date-time}
+        signals: {type: integer, maximum: 100, description: Attached signals, capped at 100.}
+        open_signals: {type: integer, maximum: 100, description: Open signals among the 100 most recently updated attachments.}
+        signals_capped: {type: boolean, description: The case has more than 100 attached signals.}
+    CaseMonitorSignal:
+      type: object
+      required: [tenant_id, case_id, signal_id, monitor_id, monitor_name, group_key, group_field, severity, state, last_sequence,
+        last_event, summary, evidence, windows_breached, opened_at, created_at, updated_at]
+      properties:
+        tenant_id: {type: string, format: uuid}
+        case_id: {type: string, format: uuid}
+        signal_id: {type: string, format: uuid}
+        monitor_id: {type: string, format: uuid}
+        monitor_name: {type: string}
+        group_key: {type: string}
+        group_field: {type: string}
+        severity: {type: string}
+        state: {type: string, enum: [open, resolved]}
+        resolution: {type: string}
+        last_sequence: {type: integer}
+        last_event: {type: string, enum: [opened, updated, resolved]}
+        summary: {type: string}
+        evidence: {type: object, additionalProperties: true}
+        first_window_start: {type: string, format: date-time}
+        last_window_end: {type: string, format: date-time}
+        windows_breached: {type: integer}
+        opened_at: {type: string, format: date-time}
+        resolved_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time, description: When the signal was first attached to this case.}
+        updated_at: {type: string, format: date-time}

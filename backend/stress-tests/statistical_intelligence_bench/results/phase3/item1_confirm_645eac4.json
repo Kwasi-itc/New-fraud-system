@@ -1,0 +1,1050 @@
+{
+  "schema_version": 1,
+  "harness": "statistical_intelligence_bench",
+  "aggregate": {
+    "head_ff19c3e": {
+      "runs": [
+        "item1_head_r2",
+        "item1_head_r3",
+        "item1_head_r6"
+      ],
+      "git_shas": [
+        "head ff19c3e via git archive (clean); go build; local processes; fresh stack per run"
+      ],
+      "fingerprints": [
+        "0abf8d6bd1463a7b",
+        "51ed015f20e6f6d0",
+        "b52f6f312c685cb6"
+      ],
+      "metrics": [
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "throughput_per_s",
+          "values": [
+            149.99,
+            137.61,
+            119.77
+          ],
+          "runs": 3,
+          "median": 137.61,
+          "min": 119.77,
+          "max": 149.99
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "p50_ms",
+          "values": [
+            6.364,
+            7.014,
+            7.752
+          ],
+          "runs": 3,
+          "median": 7.014,
+          "min": 6.364,
+          "max": 7.752
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "p95_ms",
+          "values": [
+            7.928,
+            8.687,
+            11.077
+          ],
+          "runs": 3,
+          "median": 8.687,
+          "min": 7.928,
+          "max": 11.077
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "p99_ms",
+          "values": [
+            11.557,
+            11.0,
+            13.804
+          ],
+          "runs": 3,
+          "median": 11.557,
+          "min": 11.0,
+          "max": 13.804
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "throughput_per_s",
+          "values": [
+            194.61,
+            192.06,
+            179.39
+          ],
+          "runs": 3,
+          "median": 192.06,
+          "min": 179.39,
+          "max": 194.61
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "p50_ms",
+          "values": [
+            151.137,
+            158.963,
+            159.946
+          ],
+          "runs": 3,
+          "median": 158.963,
+          "min": 151.137,
+          "max": 159.946
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "p95_ms",
+          "values": [
+            835.788,
+            802.908,
+            886.826
+          ],
+          "runs": 3,
+          "median": 835.788,
+          "min": 802.908,
+          "max": 886.826
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "p99_ms",
+          "values": [
+            1256.594,
+            1313.44,
+            1427.404
+          ],
+          "runs": 3,
+          "median": 1313.44,
+          "min": 1256.594,
+          "max": 1427.404
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "errors",
+          "values": [
+            3.0,
+            3.0,
+            43.0
+          ],
+          "runs": 3,
+          "median": 3.0,
+          "min": 3.0,
+          "max": 43.0
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "throughput_per_s",
+          "values": [
+            150.63,
+            202.44,
+            184.36
+          ],
+          "runs": 3,
+          "median": 184.36,
+          "min": 150.63,
+          "max": 202.44
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "p50_ms",
+          "values": [
+            813.868,
+            658.828,
+            709.289
+          ],
+          "runs": 3,
+          "median": 709.289,
+          "min": 658.828,
+          "max": 813.868
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "p95_ms",
+          "values": [
+            3769.372,
+            2738.978,
+            3068.819
+          ],
+          "runs": 3,
+          "median": 3068.819,
+          "min": 2738.978,
+          "max": 3769.372
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "p99_ms",
+          "values": [
+            6712.815,
+            4231.121,
+            5011.978
+          ],
+          "runs": 3,
+          "median": 5011.978,
+          "min": 4231.121,
+          "max": 6712.815
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "errors",
+          "values": [
+            14.0,
+            6.0,
+            12.0
+          ],
+          "runs": 3,
+          "median": 12.0,
+          "min": 6.0,
+          "max": 14.0
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "achieved_decisions_per_s",
+          "values": [
+            50.0,
+            50.0,
+            50.0
+          ],
+          "runs": 3,
+          "median": 50.0,
+          "min": 50.0,
+          "max": 50.0
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "dropped",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "decision_p50_ms",
+          "values": [
+            7.119,
+            7.267,
+            7.358
+          ],
+          "runs": 3,
+          "median": 7.267,
+          "min": 7.119,
+          "max": 7.358
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "decision_p95_ms",
+          "values": [
+            9.321,
+            9.605,
+            9.838
+          ],
+          "runs": 3,
+          "median": 9.605,
+          "min": 9.321,
+          "max": 9.838
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "decision_p99_ms",
+          "values": [
+            11.216,
+            10.899,
+            13.308
+          ],
+          "runs": 3,
+          "median": 11.216,
+          "min": 10.899,
+          "max": 13.308
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "end_to_end_p99_ms",
+          "values": [
+            15.063,
+            15.395,
+            19.672
+          ],
+          "runs": 3,
+          "median": 15.395,
+          "min": 15.063,
+          "max": 19.672
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "achieved_decisions_per_s",
+          "values": [
+            200.0,
+            199.8,
+            200.0
+          ],
+          "runs": 3,
+          "median": 200.0,
+          "min": 199.8,
+          "max": 200.0
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "dropped",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "decision_p50_ms",
+          "values": [
+            10.585,
+            11.659,
+            13.263
+          ],
+          "runs": 3,
+          "median": 11.659,
+          "min": 10.585,
+          "max": 13.263
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "decision_p95_ms",
+          "values": [
+            14.718,
+            17.116,
+            18.765
+          ],
+          "runs": 3,
+          "median": 17.116,
+          "min": 14.718,
+          "max": 18.765
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "decision_p99_ms",
+          "values": [
+            19.564,
+            34.239,
+            32.618
+          ],
+          "runs": 3,
+          "median": 32.618,
+          "min": 19.564,
+          "max": 34.239
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "end_to_end_p99_ms",
+          "values": [
+            27.848,
+            52.55,
+            46.973
+          ],
+          "runs": 3,
+          "median": 46.973,
+          "min": 27.848,
+          "max": 52.55
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "errors",
+          "values": [
+            0.0,
+            6.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 6.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_per_s",
+          "values": [
+            2561.7,
+            2599.5,
+            2591.9
+          ],
+          "runs": 3,
+          "median": 2591.9,
+          "min": 2561.7,
+          "max": 2599.5
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p50_ms",
+          "values": [
+            190.577,
+            190.027,
+            189.855
+          ],
+          "runs": 3,
+          "median": 190.027,
+          "min": 189.855,
+          "max": 190.577
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p99_ms",
+          "values": [
+            237.057,
+            241.227,
+            230.544
+          ],
+          "runs": 3,
+          "median": 237.057,
+          "min": 230.544,
+          "max": 241.227
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_accepted",
+          "values": [
+            20000.0,
+            20000.0,
+            20000.0
+          ],
+          "runs": 3,
+          "median": 20000.0,
+          "min": 20000.0,
+          "max": 20000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_per_s",
+          "values": [
+            5218.6,
+            5106.5,
+            4876.0
+          ],
+          "runs": 3,
+          "median": 5106.5,
+          "min": 4876.0,
+          "max": 5218.6
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p50_ms",
+          "values": [
+            390.397,
+            395.725,
+            413.942
+          ],
+          "runs": 3,
+          "median": 395.725,
+          "min": 390.397,
+          "max": 413.942
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p99_ms",
+          "values": [
+            416.906,
+            428.142,
+            460.04
+          ],
+          "runs": 3,
+          "median": 428.142,
+          "min": 416.906,
+          "max": 460.04
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "errors",
+          "values": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "runs": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_accepted",
+          "values": [
+            20000.0,
+            20000.0,
+            20000.0
+          ],
+          "runs": 3,
+          "median": 20000.0,
+          "min": 20000.0,
+          "max": 20000.0
+        }
+      ]
+    },
+    "h645_confirm": {
+      "runs": [
+        "item1_h645_confirm"
+      ],
+      "git_shas": [
+        "h645 645eac4 via git archive (clean); go build; local processes; fresh stack; Phase 0 settings"
+      ],
+      "fingerprints": [
+        "bfdc0137282b5391"
+      ],
+      "metrics": [
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "throughput_per_s",
+          "values": [
+            176.18
+          ],
+          "runs": 1,
+          "median": 176.18,
+          "min": 176.18,
+          "max": 176.18
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "p50_ms",
+          "values": [
+            5.5
+          ],
+          "runs": 1,
+          "median": 5.5,
+          "min": 5.5,
+          "max": 5.5
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "p95_ms",
+          "values": [
+            6.304
+          ],
+          "runs": 1,
+          "median": 6.304,
+          "min": 6.304,
+          "max": 6.304
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "p99_ms",
+          "values": [
+            7.98
+          ],
+          "runs": 1,
+          "median": 7.98,
+          "min": 7.98,
+          "max": 7.98
+        },
+        {
+          "workload": "decision_path",
+          "level": 1,
+          "metric": "errors",
+          "values": [
+            0.0
+          ],
+          "runs": 1,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "throughput_per_s",
+          "values": [
+            259.3
+          ],
+          "runs": 1,
+          "median": 259.3,
+          "min": 259.3,
+          "max": 259.3
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "p50_ms",
+          "values": [
+            111.461
+          ],
+          "runs": 1,
+          "median": 111.461,
+          "min": 111.461,
+          "max": 111.461
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "p95_ms",
+          "values": [
+            605.543
+          ],
+          "runs": 1,
+          "median": 605.543,
+          "min": 605.543,
+          "max": 605.543
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "p99_ms",
+          "values": [
+            980.309
+          ],
+          "runs": 1,
+          "median": 980.309,
+          "min": 980.309,
+          "max": 980.309
+        },
+        {
+          "workload": "decision_path",
+          "level": 50,
+          "metric": "errors",
+          "values": [
+            64.0
+          ],
+          "runs": 1,
+          "median": 64.0,
+          "min": 64.0,
+          "max": 64.0
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "throughput_per_s",
+          "values": [
+            211.89
+          ],
+          "runs": 1,
+          "median": 211.89,
+          "min": 211.89,
+          "max": 211.89
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "p50_ms",
+          "values": [
+            543.401
+          ],
+          "runs": 1,
+          "median": 543.401,
+          "min": 543.401,
+          "max": 543.401
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "p95_ms",
+          "values": [
+            2798.013
+          ],
+          "runs": 1,
+          "median": 2798.013,
+          "min": 2798.013,
+          "max": 2798.013
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "p99_ms",
+          "values": [
+            5682.406
+          ],
+          "runs": 1,
+          "median": 5682.406,
+          "min": 5682.406,
+          "max": 5682.406
+        },
+        {
+          "workload": "decision_path",
+          "level": 200,
+          "metric": "errors",
+          "values": [
+            73.0
+          ],
+          "runs": 1,
+          "median": 73.0,
+          "min": 73.0,
+          "max": 73.0
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "achieved_decisions_per_s",
+          "values": [
+            50.0
+          ],
+          "runs": 1,
+          "median": 50.0,
+          "min": 50.0,
+          "max": 50.0
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "dropped",
+          "values": [
+            0.0
+          ],
+          "runs": 1,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "decision_p50_ms",
+          "values": [
+            7.288
+          ],
+          "runs": 1,
+          "median": 7.288,
+          "min": 7.288,
+          "max": 7.288
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "decision_p95_ms",
+          "values": [
+            9.463
+          ],
+          "runs": 1,
+          "median": 9.463,
+          "min": 9.463,
+          "max": 9.463
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "decision_p99_ms",
+          "values": [
+            10.892
+          ],
+          "runs": 1,
+          "median": 10.892,
+          "min": 10.892,
+          "max": 10.892
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "end_to_end_p99_ms",
+          "values": [
+            15.413
+          ],
+          "runs": 1,
+          "median": 15.413,
+          "min": 15.413,
+          "max": 15.413
+        },
+        {
+          "workload": "request_level",
+          "level": 50.0,
+          "metric": "errors",
+          "values": [
+            0.0
+          ],
+          "runs": 1,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "achieved_decisions_per_s",
+          "values": [
+            200.0
+          ],
+          "runs": 1,
+          "median": 200.0,
+          "min": 200.0,
+          "max": 200.0
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "dropped",
+          "values": [
+            0.0
+          ],
+          "runs": 1,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "decision_p50_ms",
+          "values": [
+            8.457
+          ],
+          "runs": 1,
+          "median": 8.457,
+          "min": 8.457,
+          "max": 8.457
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "decision_p95_ms",
+          "values": [
+            14.225
+          ],
+          "runs": 1,
+          "median": 14.225,
+          "min": 14.225,
+          "max": 14.225
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "decision_p99_ms",
+          "values": [
+            20.458
+          ],
+          "runs": 1,
+          "median": 20.458,
+          "min": 20.458,
+          "max": 20.458
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "end_to_end_p99_ms",
+          "values": [
+            28.616
+          ],
+          "runs": 1,
+          "median": 28.616,
+          "min": 28.616,
+          "max": 28.616
+        },
+        {
+          "workload": "request_level",
+          "level": 200.0,
+          "metric": "errors",
+          "values": [
+            0.0
+          ],
+          "runs": 1,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_per_s",
+          "values": [
+            2550.5
+          ],
+          "runs": 1,
+          "median": 2550.5,
+          "min": 2550.5,
+          "max": 2550.5
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p50_ms",
+          "values": [
+            194.35
+          ],
+          "runs": 1,
+          "median": 194.35,
+          "min": 194.35,
+          "max": 194.35
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "batch_p99_ms",
+          "values": [
+            237.421
+          ],
+          "runs": 1,
+          "median": 237.421,
+          "min": 237.421,
+          "max": 237.421
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "errors",
+          "values": [
+            0.0
+          ],
+          "runs": 1,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 1,
+          "metric": "rows_accepted",
+          "values": [
+            20000.0
+          ],
+          "runs": 1,
+          "median": 20000.0,
+          "min": 20000.0,
+          "max": 20000.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_per_s",
+          "values": [
+            6147.9
+          ],
+          "runs": 1,
+          "median": 6147.9,
+          "min": 6147.9,
+          "max": 6147.9
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p50_ms",
+          "values": [
+            316.613
+          ],
+          "runs": 1,
+          "median": 316.613,
+          "min": 316.613,
+          "max": 316.613
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "batch_p99_ms",
+          "values": [
+            355.968
+          ],
+          "runs": 1,
+          "median": 355.968,
+          "min": 355.968,
+          "max": 355.968
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "errors",
+          "values": [
+            0.0
+          ],
+          "runs": 1,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        {
+          "workload": "batch_ingest",
+          "level": 4,
+          "metric": "rows_accepted",
+          "values": [
+            20000.0
+          ],
+          "runs": 1,
+          "median": 20000.0,
+          "min": 20000.0,
+          "max": 20000.0
+        }
+      ]
+    }
+  }
+}

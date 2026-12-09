@@ -1,0 +1,7 @@
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${ADAPTATION_POSTGRES_PORT:-5433}:5432"
+  data-model-service:
+    ports: !override
+      - "127.0.0.1:${ADAPTATION_DATA_MODEL_PORT:-8080}:8080"

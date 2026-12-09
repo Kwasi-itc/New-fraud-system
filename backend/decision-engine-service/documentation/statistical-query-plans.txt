@@ -1,0 +1,227 @@
+# Statistical rule function query plans (decision-engine Phase 3)
+#
+# Captured 2026-12-03 by TestIntegrationStatisticalQueryPlans
+# (internal/service/statistics_integration_test.go) on PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1),
+# disposable database, data-model + ingestion (through 000008_seen_value_record_markers)
+# + decision-engine migrations, ANALYZEd, EXPLAIN (ANALYZE, BUFFERS, COSTS OFF). Reproduce with:
+#   DECISION_ENGINE_TEST_DATABASE_URL=... go test -count=1 -v -run TestIntegrationStatisticalQueryPlans ./internal/service/
+# Local laptop container: timings are indicative only; the evidence is the
+# access path. The row reads are primary-key probes; the definition lookups
+# read only core_ingestion.profile_definitions_v1 / seen_value_definitions_v1
+# and are one probe of the unique (tenant_id, name[, scope]) index (plus one
+# rollup_definitions primary-key probe for profiles). Misses (unknown name or
+# tenant) are the same single probe. The test fails on a sequential scan of
+# any row or definition table.
+#
+# The seen-value observation (one statement per is_novel call, cached per
+# decision) also probes the trigger record's marker in
+# core_ingestion.entity_seen_value_records (ingestion migration 000008) by its
+# primary key (tenant_id, definition_id, object_id); the fixture holds one
+# marker per seen pair (1,000,000 rows). The second observation plan is the
+# inline case of a record that is not ingested yet (no value row, no marker).
+#
+# The definition-only tenants (2,000 x 5 profiles and 5 sets) keep the
+# definition tables large enough that the planner chooses between a scan and
+# an index; on tiny definition tables it may legitimately seq-scan them.
+
+fixture: 40000 entity_profiles rows, 1000000 entity_seen_values rows, 1000000 entity_seen_value_records rows across 20 tenants; 10020 profile definitions, 10020 seen-value set definitions across 2020 tenants
+entity profile row plan:
+Nested Loop (actual time=0.019..0.019 rows=1 loops=1)
+  Buffers: shared hit=9 read=1 written=1
+  ->  Nested Loop (actual time=0.015..0.016 rows=1 loops=1)
+        Buffers: shared hit=6 read=1 written=1
+        ->  Index Scan using entity_profiles_pkey on entity_profiles p (actual time=0.010..0.010 rows=1 loops=1)
+              Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (definition_id = '98f65432-ee66-4736-828e-98a5f872be5f'::uuid) AND (entity_value = 'm-1500'::text) AND (partition_value = ''::text))
+              Buffers: shared hit=3 read=1 written=1
+        ->  Index Scan using profile_definitions_tenant_id_name_scope_key on profile_definitions pd (actual time=0.004..0.004 rows=1 loops=1)
+              Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'merchant_amount'::text) AND (scope = 'entity'::text))
+              Filter: (definition_id = '98f65432-ee66-4736-828e-98a5f872be5f'::uuid)
+              Buffers: shared hit=3
+  ->  Index Scan using rollup_definitions_pkey on rollup_definitions rd (actual time=0.002..0.002 rows=1 loops=1)
+        Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (id = '98f65432-ee66-4736-828e-98a5f872be5f'::uuid))
+        Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=183
+Planning Time: 0.135 ms
+Execution Time: 0.031 ms
+seen-value observation plan:
+Nested Loop Left Join (actual time=0.054..0.056 rows=1 loops=1)
+  Buffers: shared hit=11 read=12 written=12
+  ->  Nested Loop Left Join (actual time=0.038..0.039 rows=1 loops=1)
+        Buffers: shared hit=6 read=9 written=9
+        ->  Nested Loop Left Join (actual time=0.017..0.018 rows=1 loops=1)
+              Buffers: shared hit=3 read=4 written=4
+              ->  Result (actual time=0.000..0.000 rows=1 loops=1)
+              ->  Nested Loop (actual time=0.017..0.017 rows=1 loops=1)
+                    Buffers: shared hit=3 read=4 written=4
+                    ->  Index Scan using entity_seen_value_entities_pkey on entity_seen_value_entities e (actual time=0.014..0.014 rows=1 loops=1)
+                          Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (definition_id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid) AND (entity_value = '1500'::text))
+                          Buffers: shared read=4 written=4
+                    ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d (actual time=0.002..0.003 rows=1 loops=1)
+                          Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'account_devices'::text))
+                          Filter: (id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid)
+                          Buffers: shared hit=3
+        ->  Nested Loop (actual time=0.020..0.020 rows=1 loops=1)
+              Buffers: shared hit=3 read=5 written=5
+              ->  Index Scan using entity_seen_values_pkey on entity_seen_values v (actual time=0.018..0.018 rows=1 loops=1)
+                    Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (definition_id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid) AND (entity_value = '1500'::text) AND (seen_value = 'dev-7'::text))
+                    Buffers: shared read=5 written=5
+              ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d_1 (actual time=0.001..0.001 rows=1 loops=1)
+                    Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'account_devices'::text))
+                    Filter: (id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid)
+                    Buffers: shared hit=3
+  ->  Nested Loop (actual time=0.016..0.016 rows=1 loops=1)
+        Buffers: shared hit=5 read=3 written=3
+        ->  Index Scan using entity_seen_value_records_pkey on entity_seen_value_records r (actual time=0.014..0.015 rows=1 loops=1)
+              Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (definition_id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid) AND (object_id = 'tx-1500-7'::text))
+              Buffers: shared hit=2 read=3 written=3
+        ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d_2 (actual time=0.001..0.001 rows=1 loops=1)
+              Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'account_devices'::text))
+              Filter: (id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid)
+              Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=74 read=1 written=1
+Planning Time: 0.200 ms
+Execution Time: 0.069 ms
+seen-value observation (record not ingested) plan:
+Nested Loop Left Join (actual time=0.017..0.018 rows=1 loops=1)
+  Buffers: shared hit=13 read=2
+  ->  Nested Loop Left Join (actual time=0.009..0.010 rows=1 loops=1)
+        Buffers: shared hit=11
+        ->  Nested Loop Left Join (actual time=0.005..0.006 rows=1 loops=1)
+              Buffers: shared hit=7
+              ->  Result (actual time=0.000..0.000 rows=1 loops=1)
+              ->  Nested Loop (actual time=0.005..0.005 rows=1 loops=1)
+                    Buffers: shared hit=7
+                    ->  Index Scan using entity_seen_value_entities_pkey on entity_seen_value_entities e (actual time=0.003..0.003 rows=1 loops=1)
+                          Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (definition_id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid) AND (entity_value = '1500'::text))
+                          Buffers: shared hit=4
+                    ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d (actual time=0.001..0.001 rows=1 loops=1)
+                          Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'account_devices'::text))
+                          Filter: (id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid)
+                          Buffers: shared hit=3
+        ->  Nested Loop (actual time=0.003..0.003 rows=0 loops=1)
+              Buffers: shared hit=4
+              ->  Index Scan using entity_seen_values_pkey on entity_seen_values v (actual time=0.003..0.003 rows=0 loops=1)
+                    Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (definition_id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid) AND (entity_value = '1500'::text) AND (seen_value = 'dev-new'::text))
+                    Buffers: shared hit=4
+              ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d_1 (never executed)
+                    Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'account_devices'::text))
+                    Filter: (id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid)
+  ->  Nested Loop (actual time=0.007..0.007 rows=0 loops=1)
+        Buffers: shared hit=2 read=2
+        ->  Index Scan using entity_seen_value_records_pkey on entity_seen_value_records r (actual time=0.007..0.007 rows=0 loops=1)
+              Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (definition_id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid) AND (object_id = 'tx-not-ingested'::text))
+              Buffers: shared hit=2 read=2
+        ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d_2 (never executed)
+              Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'account_devices'::text))
+              Filter: (id = '8884b973-1918-4a72-9cc0-6a57a56f3db3'::uuid)
+Planning Time: 0.124 ms
+Execution Time: 0.029 ms
+profile definition lookup (hit) plan:
+Nested Loop (actual time=0.004..0.005 rows=1 loops=1)
+  Buffers: shared hit=6
+  ->  Index Scan using profile_definitions_tenant_id_name_scope_key on profile_definitions pd (actual time=0.002..0.002 rows=1 loops=1)
+        Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'merchant_amount'::text) AND (scope = 'entity'::text))
+        Buffers: shared hit=3
+  ->  Index Scan using rollup_definitions_pkey on rollup_definitions rd (actual time=0.001..0.001 rows=1 loops=1)
+        Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (id = pd.definition_id))
+        Buffers: shared hit=3
+Planning Time: 0.047 ms
+Execution Time: 0.009 ms
+profile definition lookup (unknown name) plan:
+Nested Loop (actual time=0.002..0.002 rows=0 loops=1)
+  Buffers: shared hit=2
+  ->  Index Scan using profile_definitions_tenant_id_name_scope_key on profile_definitions pd (actual time=0.002..0.002 rows=0 loops=1)
+        Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'no_such_profile'::text) AND (scope = 'entity'::text))
+        Buffers: shared hit=2
+  ->  Index Scan using rollup_definitions_pkey on rollup_definitions rd (never executed)
+        Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (id = pd.definition_id))
+Planning Time: 0.048 ms
+Execution Time: 0.007 ms
+profile definition lookup (unknown tenant) plan:
+Nested Loop (actual time=0.004..0.004 rows=0 loops=1)
+  Buffers: shared hit=1 read=1
+  ->  Index Scan using profile_definitions_tenant_id_name_scope_key on profile_definitions pd (actual time=0.004..0.004 rows=0 loops=1)
+        Index Cond: ((tenant_id = 'b97fe4d3-3eb5-42fa-8e18-dd3bb6198fec'::uuid) AND (name = 'merchant_amount'::text) AND (scope = 'entity'::text))
+        Buffers: shared hit=1 read=1
+  ->  Index Scan using rollup_definitions_pkey on rollup_definitions rd (never executed)
+        Index Cond: ((tenant_id = 'b97fe4d3-3eb5-42fa-8e18-dd3bb6198fec'::uuid) AND (id = pd.definition_id))
+Planning Time: 0.041 ms
+Execution Time: 0.009 ms
+seen-value set lookup (hit) plan:
+Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d (actual time=0.003..0.003 rows=1 loops=1)
+  Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'account_devices'::text))
+  Buffers: shared hit=3
+Planning Time: 0.021 ms
+Execution Time: 0.006 ms
+seen-value set lookup (unknown name) plan:
+Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d (actual time=0.001..0.001 rows=0 loops=1)
+  Index Cond: ((tenant_id = '0a42ec60-c697-4f26-895a-60c2e67fa8e8'::uuid) AND (name = 'no_such_set'::text))
+  Buffers: shared hit=2
+Planning Time: 0.012 ms
+Execution Time: 0.003 ms
+seen-value set lookup (unknown tenant) plan:
+Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d (actual time=0.004..0.004 rows=0 loops=1)
+  Index Cond: ((tenant_id = 'f6cdb670-b0ef-483a-8ddd-eafc99ae8196'::uuid) AND (name = 'account_devices'::text))
+  Buffers: shared hit=1 read=1
+Planning Time: 0.013 ms
+Execution Time: 0.005 ms
+
+# ---------------------------------------------------------------------------
+# is_novel exclusion-aware probe (added 2026-12-04; ingestion through
+# 000012_seen_value_record_pair_index). Same test, same fixture plus a hot
+# pair (20,000 sightings by other records in the 30-day window, the newest
+# 5,000 excluded from training) and covers for 5% of ordinary markers.
+# The observation read above now also selects sighted_at_approximate and
+# sighted_not_before from the same marker row: no new access path.
+#
+# The probe runs only when is_novel answered "seen" (at most once per
+# (set, entity, value, object, window) per decision; cached). It is a
+# backward range scan of entity_seen_value_records_pair_idx bounded by
+# LIMIT 64, with one training_excluded_records primary-key probe per marker
+# examined (the view's training_excluded EXISTS). Worst case: 64 markers,
+# all excluded (~200 shared buffers). Measured through the pool, 400 runs:
+#   hot pair, every examined marker excluded: p50 0.37 ms, p99 1.91 ms
+#   ordinary pair, first marker not excluded:  p50 0.20 ms, p99 0.36 ms
+# within the 5 ms p99 statistical-read budget (the test fails above it).
+exclusion probe (hot pair, newest markers excluded) plan:
+Aggregate (actual time=0.186..0.186 rows=1 loops=1)
+  Buffers: shared hit=202
+  ->  Limit (actual time=0.025..0.182 rows=64 loops=1)
+        Buffers: shared hit=202
+        ->  Nested Loop (actual time=0.025..0.179 rows=64 loops=1)
+              Buffers: shared hit=202
+              ->  Index Scan Backward using entity_seen_value_records_pair_idx on entity_seen_value_records r (actual time=0.012..0.023 rows=64 loops=1)
+                    Index Cond: ((tenant_id = '<tenant>'::uuid) AND (definition_id = '<set>'::uuid) AND (entity_value = '7'::text) AND (seen_value = 'dev-hot'::text) AND (sighted_at >= '2026-11-04 09:04:27.000077+00'::timestamp with time zone) AND (sighted_at < '2026-12-04 09:04:27.000077+00'::timestamp with time zone))
+                    Filter: ((object_id <> 'tx-self'::text) AND ((NOT sighted_at_approximate) OR (sighted_not_before >= '2026-11-04 09:04:27.000077+00'::timestamp with time zone)))
+                    Buffers: shared hit=7
+              ->  Materialize (actual time=0.000..0.000 rows=1 loops=64)
+                    Buffers: shared hit=3
+                    ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d (actual time=0.003..0.003 rows=1 loops=1)
+                          Index Cond: ((tenant_id = '<tenant>'::uuid) AND (name = 'account_devices'::text))
+                          Filter: (id = '<set>'::uuid)
+                          Buffers: shared hit=3
+              SubPlan 1
+                ->  Index Only Scan using training_excluded_records_pkey on training_excluded_records e (actual time=0.002..0.002 rows=1 loops=64)
+                      Index Cond: ((tenant_id = r.tenant_id) AND (object_type = d.table_name) AND (object_id = r.object_id))
+                      Heap Fetches: 64
+                      Buffers: shared hit=192
+Planning:
+  Buffers: shared hit=107
+Planning Time: 0.210 ms
+Execution Time: 0.200 ms
+exclusion probe (ordinary pair) plan:
+Aggregate (actual time=0.027..0.027 rows=1 loops=1)
+  Buffers: shared hit=9 read=2
+  ->  Limit (actual time=0.025..0.026 rows=1 loops=1)
+        ->  Nested Loop (actual time=0.025..0.026 rows=1 loops=1)
+              ->  Index Scan Backward using entity_seen_value_records_pair_idx on entity_seen_value_records r (actual time=0.020..0.020 rows=1 loops=1)
+                    Index Cond: ((tenant_id = '<tenant>'::uuid) AND (definition_id = '<set>'::uuid) AND (entity_value = '1500'::text) AND (seen_value = 'dev-7'::text) AND (sighted_at >= ...) AND (sighted_at < ...))
+                    Filter: ((object_id <> 'tx-self'::text) AND ((NOT sighted_at_approximate) OR (sighted_not_before >= ...)))
+              ->  Index Scan using seen_value_definitions_tenant_id_name_key on seen_value_definitions d (actual time=0.001..0.001 rows=1 loops=1)
+              SubPlan 1
+                ->  Index Only Scan using training_excluded_records_pkey on training_excluded_records e (actual time=0.003..0.003 rows=0 loops=1)
+                      Index Cond: ((tenant_id = r.tenant_id) AND (object_type = d.table_name) AND (object_id = r.object_id))
+Planning Time: 0.130 ms
+Execution Time: 0.035 ms

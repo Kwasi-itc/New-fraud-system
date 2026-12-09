@@ -1,0 +1,98 @@
+{
+  "name": "phase3_profile_zscore_percentile",
+  "description": "(b) z_score and percentile_rank of response_bytes against the key's ready profile si_bench_key_bytes. Both read the same profile row (one primary-key read per decision, cached). Baseline slots are tier-0 payload comparisons that never match, so both arms evaluate the same number of rules and write the same number of rule executions.",
+  "requires": [
+    "extended_fields",
+    "profile"
+  ],
+  "slot_rules": [
+    {
+      "name": "Response size z-score",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_1__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "gte",
+        "children": [
+          {
+            "function": "z_score",
+            "named_children": {
+              "value": {
+                "function": "field_ref",
+                "named_children": {
+                  "field": {
+                    "constant": "response_bytes"
+                  }
+                }
+              },
+              "profile": {
+                "constant": "si_bench_key_bytes"
+              }
+            }
+          },
+          {
+            "constant": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "Response size percentile",
+      "score": 10,
+      "baseline_formula": {
+        "function": "eq",
+        "children": [
+          {
+            "function": "field_ref",
+            "named_children": {
+              "field": {
+                "constant": "route"
+              }
+            }
+          },
+          {
+            "constant": "__si_bench_never_matches_2__"
+          }
+        ]
+      },
+      "candidate_formula": {
+        "function": "gte",
+        "children": [
+          {
+            "function": "percentile_rank",
+            "named_children": {
+              "value": {
+                "function": "field_ref",
+                "named_children": {
+                  "field": {
+                    "constant": "response_bytes"
+                  }
+                }
+              },
+              "profile": {
+                "constant": "si_bench_key_bytes"
+              }
+            }
+          },
+          {
+            "constant": 99
+          }
+        ]
+      }
+    }
+  ]
+}

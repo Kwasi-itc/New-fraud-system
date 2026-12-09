@@ -1,0 +1,21 @@
+{
+  "name": "g8_iam_sso_change",
+  "description": "Catalogue G8: a permission-set or role-policy change in any cloud account outside the declared change window (Saturday 22:00 to Sunday 02:00 UTC).",
+  "severity": "critical",
+  "spec": {
+    "kind": "threshold",
+    "source": {"type": "rollup", "rollup_definition_id": "ROLLUP_DEFINITION_ID", "population": "all_activity"},
+    "group_by": "group",
+    "metric": {
+      "aggregate": "count",
+      "filter": {"partitions": {"in": ["AttachRolePolicy", "PutRolePolicy", "DetachRolePolicy", "DeleteRolePolicy",
+        "CreatePermissionSet", "UpdatePermissionSet", "DeletePermissionSet", "PutInlinePolicyToPermissionSet",
+        "AttachManagedPolicyToPermissionSet", "ProvisionPermissionSet"]}}
+    },
+    "window": {"minutes": 15, "step_minutes": 15, "settle_seconds": 120},
+    "threshold": {"operator": ">=", "value": 1},
+    "confirmation": {"consecutive_windows": 1, "resolve_after_windows": 1, "update_cooldown_minutes": 60},
+    "suppression_windows": [{"days": ["sat"], "start": "22:00", "end": "02:00"}],
+    "max_groups": 1000
+  }
+}

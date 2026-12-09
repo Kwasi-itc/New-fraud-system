@@ -1,0 +1,47 @@
+{
+  "name": "phase3_is_novel",
+  "description": "(c) is_novel(client_ip for key_id, P30D) against the active seen-value set si_bench_key_ips, inline fields, record never ingested: Te is the decision time (evidence trigger_time_source=decision_time). Baseline slot is a tier-0 payload comparison that never matches, so both arms evaluate the same number of rules.",
+  "requires": [
+    "seen_set"
+  ],
+  "evaluation_mode": "inline",
+  "slot_rule": {
+    "name": "Novel IP for key",
+    "score": 10,
+    "baseline_formula": {
+      "function": "eq",
+      "children": [
+        {
+          "function": "field_ref",
+          "named_children": {
+            "field": {
+              "constant": "route"
+            }
+          }
+        },
+        {
+          "constant": "__si_bench_never_matches_1__"
+        }
+      ]
+    },
+    "candidate_formula": {
+      "function": "is_novel",
+      "named_children": {
+        "set": {
+          "constant": "si_bench_key_ips"
+        },
+        "value": {
+          "function": "field_ref",
+          "named_children": {
+            "field": {
+              "constant": "client_ip"
+            }
+          }
+        },
+        "lookback": {
+          "constant": "P30D"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "id": "collections-amount-anomalies",
+  "version": 1,
+  "title": "Collections: unusual amounts",
+  "summary": "Rules for collection (debit) requests whose amount is far above what the collecting account usually takes, or large for a recently opened account.",
+  "description": "Every rule scores one collection record at decision time. The multiples and amounts are starting points to backtest. Amount parameters are in the currency of the amount field.",
+  "prefix": "rcl",
+  "time_role": "event_time",
+  "roles": [
+    {"id": "event_time", "label": "Event time", "description": "When the collection was requested.", "types": ["timestamp"], "name_hints": ["created_at", "event_time", "occurred_at", "timestamp", "requested_at", "time"]},
+    {"id": "account", "label": "Collecting account", "description": "Merchant or account that collects the funds.", "types": ["string"], "name_hints": ["merchant_id", "client_id", "account_id", "payee_id", "collector_id"]},
+    {"id": "amount", "label": "Amount", "description": "Collection amount.", "types": ["float", "int"], "name_hints": ["amount", "collection_amount", "value", "total"]},
+    {"id": "transaction_type", "label": "Transaction type", "description": "Field that tells collections apart from other transactions on the same table.", "types": ["string"], "name_hints": ["txn_type", "transaction_type", "type", "direction", "kind"]},
+    {"id": "account_opened_at", "label": "Account opened at", "description": "When the collecting account was onboarded, copied onto each record.", "types": ["timestamp"], "name_hints": ["account_opened_at", "merchant_onboarded_at", "onboarded_at", "opened_at", "registered_at", "activated_at"]}
+  ],
+  "parameters": [
+    {"id": "collection_type", "label": "Collection type value", "description": "Value of the transaction type field that marks a collection.", "type": "text", "default": "collection", "max_bytes": 100}
+  ],
+  "definitions": [
+    {"id": "account_amount", "kind": "profile", "name": "account_collection_amount", "description": "Collection amounts of each collecting account over 90 days.", "entity_role": "account", "value_role": "amount", "value_window_days": 90, "min_samples": 30}
+  ],
+  "lists": [],
+  "scenario": {
+    "title": "Collections: unusual amounts (starter)",
+    "description": "Starter rules from the collections pack. Review, test and backtest before publishing.",
+    "thresholds": {"review": 30, "block_and_review": 60, "decline": 100},
+    "trigger": [
+      {"formula": {"function": "eq", "children": [{"$role": "transaction_type"}, {"$param": "collection_type"}]}, "note": "Scores only records whose transaction type is the collection value."},
+      {"formula": {"function": "eq", "children": [{"constant": 1}, {"constant": 1}]}, "note": "Scores every record on the table (no transaction type field bound)."}
+    ]
+  },
+  "rules": [
+    {
+      "id": "amount_far_above_baseline",
+      "name": "Collection far above the account's usual amount",
+      "description": "The amount divided by the account's 95th percentile collection amount reaches the multiple.",
+      "rationale": "A collection many times larger than anything the account usually takes is a common sign of a taken-over account or a mistake worth stopping. Unknown (skipped) until the account has enough history.",
+      "score": 40,
+      "parameters": [
+        {"id": "multiple", "label": "Multiple of the 95th percentile", "type": "number", "default": 10, "min": 1, "max": 100000}
+      ],
+      "variants": [
+        {"formula": {"function": "gte", "children": [
+          {"function": "ratio_to_baseline", "named_children": {"aggregate": {"$role": "amount"}, "profile": {"$definition": "account_amount"}, "stat": {"constant": "p95"}}},
+          {"$param": "multiple"}
+        ]}}
+      ]
+    },
+    {
+      "id": "recent_account_large_amount",
+      "name": "Large collection on a recently opened account",
+      "description": "The account was opened less than the age limit before this collection and the amount is at or above the limit.",
+      "rationale": "Accounts opened shortly before a large collection are often set up for a single fraudulent run.",
+      "score": 30,
+      "parameters": [
+        {"id": "min_amount", "label": "Amount limit", "type": "number", "default": 10000, "min": 0},
+        {"id": "max_age", "label": "Account age limit", "type": "duration", "default": "P30D"}
+      ],
+      "variants": [
+        {"formula": {"function": "and", "children": [
+          {"function": "gte", "children": [{"$role": "amount"}, {"$param": "min_amount"}]},
+          {"function": "gt", "children": [
+            {"function": "TimeAdd", "named_children": {"timestampField": {"$role": "account_opened_at"}, "duration": {"$param": "max_age"}, "sign": {"constant": "+"}}},
+            {"$role": "event_time"}
+          ]}
+        ]}}
+      ]
+    }
+  ],
+  "limitations": [
+    "Reference formats are not learned, so a reference that breaks the account's usual pattern is not detected.",
+    "The amount profile answers unknown, and the rule is skipped, until the account has enough collections."
+  ]
+}

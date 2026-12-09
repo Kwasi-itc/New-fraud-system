@@ -1,0 +1,190 @@
+# Test-run retention and statistics query plans (README "Test runs"; migrations 000049, 000050, 000051)
+#
+# Captured by TestIntegrationTestRunRetentionQueryPlans (internal/service/test_run_retention_plans_test.go)
+# on PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit,
+# disposable database, VACUUM ANALYZEd, EXPLAIN (ANALYZE, BUFFERS, COSTS OFF); deletes run in a rolled-back transaction.
+# Reproduce with:
+#   DECISION_ENGINE_TEST_DATABASE_URL=... TEST_RUN_RETENTION_PLANS_OUT=$PWD/documentation/test-run-retention-query-plans.txt \
+#     go test -count=1 -run TestIntegrationTestRunRetentionQueryPlans ./internal/service/
+# Laptop container: timings are indicative only; the evidence is the access path. Each delete is bounded by its LIMIT
+# (TEST_RUN_PRUNE_BATCH_SIZE, default 500; 500 here); cascades from a phantom decision probe
+# phantom_rule_executions_decision_idx and test_run_comparisons_phantom_decision_idx per row (foreign-key triggers do not
+# appear in EXPLAIN; their cost shows as trigger time).
+
+fixture: test_runs=2001 phantom_decisions=220000 phantom_rule_executions=440000 test_run_comparisons=225000
+
+prunable runs (list of 200) plan:
+Limit (actual time=0.262..0.468 rows=200 loops=1)
+  Buffers: shared hit=196 read=5 written=5
+  ->  Incremental Sort (actual time=0.261..0.452 rows=200 loops=1)
+        Sort Key: (CASE WHEN (status = 'down'::text) THEN updated_at ELSE expires_at END), ((tenant_id)::text), ((id)::text)
+        Presorted Key: (CASE WHEN (status = 'down'::text) THEN updated_at ELSE expires_at END)
+        Full-sort Groups: 5  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+        Buffers: shared hit=196 read=5 written=5
+        ->  Index Scan using test_runs_ended_at_idx on test_runs (actual time=0.027..0.370 rows=201 loops=1)
+              Index Cond: (CASE WHEN (status = 'down'::text) THEN updated_at ELSE expires_at END < '2026-09-02 12:00:00+00'::timestamp with time zone)
+              Buffers: shared hit=196 read=5 written=5
+Planning:
+  Buffers: shared hit=24 read=1 written=1
+Planning Time: 0.193 ms
+Execution Time: 0.499 ms
+
+lock prunable run plan:
+LockRows (actual time=0.042..0.043 rows=1 loops=1)
+  Buffers: shared hit=4 read=1 written=1
+  ->  Index Scan using test_runs_tenant_id_id_key on test_runs (actual time=0.033..0.034 rows=1 loops=1)
+        Index Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+        Filter: (CASE WHEN (status = 'down'::text) THEN updated_at ELSE expires_at END < '2026-09-02 12:00:00+00'::timestamp with time zone)
+        Buffers: shared hit=2 read=1 written=1
+Planning Time: 0.098 ms
+Execution Time: 0.058 ms
+
+delete 500 phantom decisions (cascading 1,000 rule executions and 500 comparisons) plan:
+Delete on phantom_decisions (actual time=8.331..8.332 rows=0 loops=1)
+  Buffers: shared hit=2525 read=402 dirtied=10 written=372
+  InitPlan 1 (returns $0)
+    ->  Limit (actual time=6.239..6.295 rows=500 loops=1)
+          Buffers: shared hit=2 read=402 written=372
+          ->  Sort (actual time=6.238..6.260 rows=500 loops=1)
+                Sort Key: phantom_decisions_1.created_at DESC
+                Sort Method: top-N heapsort  Memory: 60kB
+                Buffers: shared hit=2 read=402 written=372
+                ->  Bitmap Heap Scan on phantom_decisions phantom_decisions_1 (actual time=0.518..4.570 rows=20000 loops=1)
+                      Recheck Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+                      Heap Blocks: exact=385
+                      Buffers: shared hit=2 read=402 written=372
+                      ->  Bitmap Index Scan on phantom_decisions_run_outcome_score_idx (actual time=0.471..0.471 rows=20000 loops=1)
+                            Index Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+                            Buffers: shared hit=2 read=17 written=17
+  ->  Bitmap Heap Scan on phantom_decisions (actual time=8.047..8.113 rows=500 loops=1)
+        Recheck Cond: (id = ANY ($0))
+        Heap Blocks: exact=10
+        Buffers: shared hit=1515 read=402 written=372
+        ->  Bitmap Index Scan on phantom_decisions_pkey (actual time=8.041..8.041 rows=500 loops=1)
+              Index Cond: (id = ANY ($0))
+              Buffers: shared hit=1505 read=402 written=372
+Planning:
+  Buffers: shared hit=10
+Planning Time: 0.088 ms
+Trigger for constraint phantom_rule_executions_phantom_decision_id_fkey: time=4.656 calls=500
+Trigger for constraint test_run_comparisons_phantom_decision_id_fkey: time=3.877 calls=500
+Execution Time: 17.034 ms
+
+delete 500 comparisons without a phantom decision plan:
+Delete on test_run_comparisons (actual time=1.337..1.356 rows=0 loops=1)
+  Buffers: shared hit=2178 read=15 dirtied=90 written=15
+  InitPlan 1 (returns $0)
+    ->  Limit (actual time=0.032..0.189 rows=500 loops=1)
+          Buffers: shared hit=2 read=11 written=11
+          ->  Index Only Scan using test_run_comparisons_category_idx on test_run_comparisons test_run_comparisons_1 (actual time=0.032..0.144 rows=500 loops=1)
+                Index Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+                Heap Fetches: 0
+                Buffers: shared hit=2 read=11 written=11
+  ->  Bitmap Heap Scan on test_run_comparisons (actual time=1.056..1.215 rows=500 loops=1)
+        Recheck Cond: (id = ANY ($0))
+        Heap Blocks: exact=90
+        Buffers: shared hit=1588 read=15 written=15
+        ->  Bitmap Index Scan on test_run_comparisons_pkey (actual time=1.045..1.045 rows=500 loops=1)
+              Index Cond: (id = ANY ($0))
+              Buffers: shared hit=1498 read=15 written=15
+Planning:
+  Buffers: shared hit=4 read=1 written=1
+Planning Time: 0.118 ms
+Execution Time: 1.368 ms
+
+# Test-run statistics (GET .../decision-data-by-score, GET .../data-by-rule-execution), one statement each for the
+# large run (20,000 phantom decisions, 40,000 rule executions). Before migration 000050 and this change, the summary
+# loaded every phantom decision row of the run ("before" plan below) and the rule statistics issued that read plus
+# one rule-execution read per phantom decision: 1 + 20,000 statements for this run (TestIntegrationTestRunStatsQueryCount
+# measured 11 and 401 statements for runs of 10 and 400 phantom decisions; now 1 and 1).
+
+before: phantom decisions of the run, all columns (the former ListByTestRun) plan:
+Sort (actual time=4.637..5.912 rows=20000 loops=1)
+  Sort Key: created_at DESC
+  Sort Method: quicksort  Memory: 3528kB
+  Buffers: shared hit=404
+  ->  Bitmap Heap Scan on phantom_decisions (actual time=0.350..2.292 rows=20000 loops=1)
+        Recheck Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+        Heap Blocks: exact=385
+        Buffers: shared hit=404
+        ->  Bitmap Index Scan on phantom_decisions_run_outcome_score_idx (actual time=0.305..0.305 rows=20000 loops=1)
+              Index Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+              Buffers: shared hit=19
+Planning:
+  Buffers: shared hit=33
+Planning Time: 0.112 ms
+Execution Time: 6.812 ms
+
+decision summary by outcome and score plan:
+GroupAggregate (actual time=2.992..2.992 rows=1 loops=1)
+  Group Key: outcome, score
+  Buffers: shared hit=30
+  ->  Index Only Scan using phantom_decisions_run_outcome_score_idx on phantom_decisions (actual time=0.011..1.469 rows=20000 loops=1)
+        Index Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+        Heap Fetches: 520
+        Buffers: shared hit=30
+Planning:
+  Buffers: shared hit=6 read=2 written=2
+Planning Time: 0.152 ms
+Execution Time: 3.006 ms
+
+rule statistics plan:
+GroupAggregate (actual time=107.104..107.107 rows=1 loops=1)
+  Group Key: x.rule_id
+  Buffers: shared hit=99806 read=598 written=547
+  ->  Sort (actual time=94.682..96.782 rows=40000 loops=1)
+        Sort Key: x.rule_id
+        Sort Method: quicksort  Memory: 3241kB
+        Buffers: shared hit=99806 read=598 written=547
+        ->  Nested Loop (actual time=0.329..88.815 rows=40000 loops=1)
+              Buffers: shared hit=99806 read=598 written=547
+              ->  Bitmap Heap Scan on phantom_decisions d (actual time=0.318..3.268 rows=20000 loops=1)
+                    Recheck Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+                    Heap Blocks: exact=385
+                    Buffers: shared hit=404
+                    ->  Bitmap Index Scan on phantom_decisions_run_outcome_score_idx (actual time=0.278..0.278 rows=20000 loops=1)
+                          Index Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = 'b157ed27-2604-48ff-a52f-59ec4964a64a'::uuid))
+                          Buffers: shared hit=19
+              ->  Index Scan using phantom_rule_executions_decision_idx on phantom_rule_executions x (actual time=0.003..0.004 rows=2 loops=20000)
+                    Index Cond: (phantom_decision_id = d.id)
+                    Buffers: shared hit=99402 read=598 written=547
+Planning:
+  Buffers: shared hit=17
+Planning Time: 0.130 ms
+Execution Time: 107.153 ms
+
+rule statistics (a run of 100 phantom decisions) plan:
+GroupAggregate (actual time=0.768..0.769 rows=1 loops=1)
+  Group Key: x.rule_id
+  Buffers: shared hit=500 read=6 written=6
+  ->  Sort (actual time=0.692..0.701 rows=200 loops=1)
+        Sort Key: x.rule_id
+        Sort Method: quicksort  Memory: 35kB
+        Buffers: shared hit=500 read=6 written=6
+        ->  Nested Loop (actual time=0.066..0.634 rows=200 loops=1)
+              Buffers: shared hit=500 read=6 written=6
+              ->  Bitmap Heap Scan on phantom_decisions d (actual time=0.050..0.087 rows=100 loops=1)
+                    Recheck Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = '231c4df4-88a0-491c-88be-c6b668c6aa77'::uuid))
+                    Heap Blocks: exact=3
+                    Buffers: shared hit=3 read=3 written=3
+                    ->  Bitmap Index Scan on phantom_decisions_run_outcome_score_idx (actual time=0.044..0.044 rows=100 loops=1)
+                          Index Cond: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = '231c4df4-88a0-491c-88be-c6b668c6aa77'::uuid))
+                          Buffers: shared hit=2 read=1 written=1
+              ->  Index Scan using phantom_rule_executions_decision_idx on phantom_rule_executions x (actual time=0.004..0.005 rows=2 loops=100)
+                    Index Cond: (phantom_decision_id = d.id)
+                    Buffers: shared hit=497 read=3 written=3
+Planning Time: 0.184 ms
+Execution Time: 0.805 ms
+
+# Live-only rule changes of one phantom decision (GET .../phantom-decisions/{id}/rule-executions, migration 000051):
+# one row through the existing partial index on phantom_decision_id; tenant and test run are checked on that row.
+
+live-only rule changes of one phantom decision plan:
+Index Scan using test_run_comparisons_phantom_decision_idx on test_run_comparisons (actual time=0.017..0.018 rows=1 loops=1)
+  Index Cond: (phantom_decision_id = 'de66ee0b-9454-4272-92e4-eca7e2c9afe0'::uuid)
+  Filter: ((tenant_id = 'd638f6cd-6d29-45dd-bcd3-45d649b592ef'::uuid) AND (test_run_id = '231c4df4-88a0-491c-88be-c6b668c6aa77'::uuid))
+  Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=10
+Planning Time: 0.089 ms
+Execution Time: 0.027 ms

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS core_ingestion.entity_seen_value_records_pair_idx;

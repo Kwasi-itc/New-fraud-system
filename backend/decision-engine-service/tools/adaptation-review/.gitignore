@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+config.local.json
+artifacts/
+env.local.json
+service.local.json

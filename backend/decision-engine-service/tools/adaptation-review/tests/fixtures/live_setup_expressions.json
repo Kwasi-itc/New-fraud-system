@@ -1,0 +1,209 @@
+{
+ "_source": "Expressions from a live OpenRouter tenant_setup_v1 run against the synthetic demo tenant (attempts 1 and 3), sanitised: tenant, run and request identifiers, prose and usage removed. 'failing' are the AST JSON strings that did not parse (bracket nesting); 'valid' are attempt 1's expressions that parsed.",
+ "failing": [
+  {
+   "attempt": 1,
+   "item_id": "feat-client-hourly-count",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"object_id\"},\"aggregator\":{\"constant\":\"COUNT\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"client_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"client_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}]}}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "feat-client-hourly-amount-ratio",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"client_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"client_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}]}},\"profile\":{\"constant\":\"db_client_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "feat-float-hourly-amount-ratio",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"float_account_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_account_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}]}},\"profile\":{\"constant\":\"db_float_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "feat-batch-beneficiary-count",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"beneficiary_account\"},\"aggregator\":{\"constant\":\"COUNT_DISTINCT\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"batch_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"24h\"},\"sign\":{\"constant\":\"-\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}]}}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "feat-client-time-rarity",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"time_of_day_rarity\",\"named_children\":{\"profile\":{\"constant\":\"db_client_amount\"},\"timestamp\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "rule-novel-beneficiary-fanout",
+   "section": "rule",
+   "formula_json": "{\"function\":\"and\",\"children\":[{\"function\":\"coalesce\",\"children\":[{\"function\":\"is_novel\",\"named_children\":{\"set\":{\"constant\":\"db_client_beneficiaries\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"beneficiary_account\"}}},\"lookback\":{\"constant\":\"P30D\"}}},{\"constant\":false}]},{\"function\":\"gte\",\"children\":[{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"beneficiary_account\"},\"aggregator\":{\"constant\":\"COUNT_DISTINCT\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"batch_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"24h\"},\"sign\":{\"constant\":\"-\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}]}},{\"constant\":25}]}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "rule-float-hourly-surge",
+   "section": "rule",
+   "formula_json": "{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"float_account_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_account_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}]}},\"profile\":{\"constant\":\"db_float_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}},{\"constant\":3}]},{\"constant\":false}]}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "rule-float-attempted-exhaustion",
+   "section": "rule",
+   "formula_json": "{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"float_account_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_account_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}]}},{\"function\":\"multiply\",\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_balance_before\"}}},{\"constant\":0.8}]}]},{\"constant\":false}]}"
+  },
+  {
+   "attempt": 1,
+   "item_id": "rule-unusual-client-hour",
+   "section": "rule",
+   "formula_json": "{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"time_of_day_rarity\",\"named_children\":{\"profile\":{\"constant\":\"db_client_amount\"},\"timestamp\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}},{\"constant\":0.95}]},{\"constant\":false}]}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "feat-client-hourly-amount-ratio",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"client_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"client_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}}},\"profile\":{\"constant\":\"db_client_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "feat-float-hourly-amount-ratio",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"float_account_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_account_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}}},\"profile\":{\"constant\":\"db_float_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "feat-batch-beneficiary-count",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"beneficiary_account\"},\"aggregator\":{\"constant\":\"COUNT_DISTINCT\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"batch_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"24h\"},\"sign\":{\"constant\":\"-\"}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}}}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "feat-client-time-rarity",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"time_of_day_rarity\",\"named_children\":{\"profile\":{\"constant\":\"db_client_amount\"},\"timestamp\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "rule-novel-beneficiary-fanout",
+   "section": "rule",
+   "formula_json": "{\"function\":\"and\",\"children\":[{\"function\":\"coalesce\",\"children\":[{\"function\":\"is_novel\",\"named_children\":{\"set\":{\"constant\":\"db_client_beneficiaries\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"beneficiary_account\"}}},\"lookback\":{\"constant\":\"P30D\"}}},{\"constant\":false}]},{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"beneficiary_account\"},\"aggregator\":{\"constant\":\"COUNT_DISTINCT\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"batch_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"24h\"},\"sign\":{\"constant\":\"-\"}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}}},{\"constant\":25}]},{\"constant\":false}]}]}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "rule-client-hourly-surge",
+   "section": "rule",
+   "formula_json": "{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"client_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"client_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}}},\"profile\":{\"constant\":\"db_client_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}},{\"constant\":3}]},{\"constant\":false}]}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "rule-float-hourly-surge",
+   "section": "rule",
+   "formula_json": "{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"ratio_to_baseline\",\"named_children\":{\"aggregate\":{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"float_account_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_account_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}}},\"profile\":{\"constant\":\"db_float_amount\"},\"stat\":{\"constant\":\"hourly_sum_p99\"}}},{\"constant\":3}]},{\"constant\":false}]}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "rule-float-balance-drain",
+   "section": "rule",
+   "formula_json": "{\"function\":\"and\",\"children\":[{\"function\":\"gt\",\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_balance_before\"}}},{\"constant\":0}]},{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"divide\",\"children\":[{\"function\":\"Aggregator\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"amount\"},\"aggregator\":{\"constant\":\"SUM\"},\"filters\":{\"function\":\"List\",\"children\":[{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"float_account_id\"},\"operator\":{\"constant\":\"=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_account_id\"}}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\">=\"},\"value\":{\"function\":\"TimeAdd\",\"named_children\":{\"timestampField\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}},\"duration\":{\"constant\":\"PT1H\"},\"sign\":{\"constant\":\"-\"}}}},{\"function\":\"Filter\",\"named_children\":{\"tableName\":{\"constant\":\"disbursement_payouts\"},\"fieldName\":{\"constant\":\"created_at\"},\"operator\":{\"constant\":\"<=\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}}}]}}},{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_balance_before\"}}}]},{\"constant\":0.5}]},{\"constant\":false}]}]}"
+  },
+  {
+   "attempt": 3,
+   "item_id": "rule-unusual-hour",
+   "section": "rule",
+   "formula_json": "{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"time_of_day_rarity\",\"named_children\":{\"profile\":{\"constant\":\"db_client_amount\"},\"timestamp\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"created_at\"}}}},{\"constant\":0.95}]},{\"constant\":false}]}"
+  }
+ ],
+ "valid": [
+  {
+   "item_id": "feat-payout-amount",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}}"
+  },
+  {
+   "item_id": "feat-client-amount-z",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"z_score\",\"named_children\":{\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},\"profile\":{\"constant\":\"db_client_amount\"}}}"
+  },
+  {
+   "item_id": "feat-batch-size",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_size\"}}}"
+  },
+  {
+   "item_id": "feat-client-batch-size-z",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"z_score\",\"named_children\":{\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_size\"}}},\"profile\":{\"constant\":\"db_client_batch_size\"}}}"
+  },
+  {
+   "item_id": "feat-float-amount-z",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"z_score\",\"named_children\":{\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},\"profile\":{\"constant\":\"db_float_amount\"}}}"
+  },
+  {
+   "item_id": "feat-client-novel-beneficiary",
+   "section": "feature",
+   "kind": "boolean",
+   "expression_json": "{\"function\":\"is_novel\",\"named_children\":{\"set\":{\"constant\":\"db_client_beneficiaries\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"beneficiary_account\"}}},\"lookback\":{\"constant\":\"P30D\"}}}"
+  },
+  {
+   "item_id": "feat-float-novel-beneficiary",
+   "section": "feature",
+   "kind": "boolean",
+   "expression_json": "{\"function\":\"is_novel\",\"named_children\":{\"set\":{\"constant\":\"db_float_beneficiaries\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"beneficiary_account\"}}},\"lookback\":{\"constant\":\"P90D\"}}}"
+  },
+  {
+   "item_id": "feat-self-approved",
+   "section": "feature",
+   "kind": "boolean",
+   "expression_json": "{\"function\":\"eq\",\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"initiated_by\"}}},{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"approved_by\"}}}]}"
+  },
+  {
+   "item_id": "feat-channel",
+   "section": "feature",
+   "kind": "categorical",
+   "expression_json": "{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"channel\"}}}"
+  },
+  {
+   "item_id": "feat-float-balance-before",
+   "section": "feature",
+   "kind": "numeric",
+   "expression_json": "{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"float_balance_before\"}}}"
+  },
+  {
+   "item_id": "rule-self-approved-batch",
+   "section": "rule",
+   "formula_json": "{\"function\":\"eq\",\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"initiated_by\"}}},{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"approved_by\"}}}]}"
+  },
+  {
+   "item_id": "rule-client-amount-outlier",
+   "section": "rule",
+   "formula_json": "{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"z_score\",\"named_children\":{\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},\"profile\":{\"constant\":\"db_client_amount\"}}},{\"constant\":4}]},{\"constant\":false}]}"
+  },
+  {
+   "item_id": "rule-large-client-batch",
+   "section": "rule",
+   "formula_json": "{\"function\":\"or\",\"children\":[{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"z_score\",\"named_children\":{\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_size\"}}},\"profile\":{\"constant\":\"db_client_batch_size\"}}},{\"constant\":4}]},{\"constant\":false}]},{\"function\":\"gte\",\"children\":[{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"batch_size\"}}},{\"constant\":200}]}]}"
+  },
+  {
+   "item_id": "rule-novel-high-amount",
+   "section": "rule",
+   "formula_json": "{\"function\":\"and\",\"children\":[{\"function\":\"coalesce\",\"children\":[{\"function\":\"is_novel\",\"named_children\":{\"set\":{\"constant\":\"db_client_beneficiaries\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"beneficiary_account\"}}},\"lookback\":{\"constant\":\"P30D\"}}},{\"constant\":false}]},{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"z_score\",\"named_children\":{\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},\"profile\":{\"constant\":\"db_client_amount\"}}},{\"constant\":3}]},{\"constant\":false}]}]}"
+  },
+  {
+   "item_id": "rule-float-novel-outlier",
+   "section": "rule",
+   "formula_json": "{\"function\":\"and\",\"children\":[{\"function\":\"coalesce\",\"children\":[{\"function\":\"is_novel\",\"named_children\":{\"set\":{\"constant\":\"db_float_beneficiaries\"},\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"beneficiary_account\"}}},\"lookback\":{\"constant\":\"P90D\"}}},{\"constant\":false}]},{\"function\":\"coalesce\",\"children\":[{\"function\":\"gte\",\"children\":[{\"function\":\"z_score\",\"named_children\":{\"value\":{\"function\":\"field_ref\",\"named_children\":{\"field\":{\"constant\":\"amount\"}}},\"profile\":{\"constant\":\"db_float_amount\"}}},{\"constant\":3}]},{\"constant\":false}]}]}"
+  }
+ ]
+}

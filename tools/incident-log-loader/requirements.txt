@@ -1,0 +1,7 @@
+# Runtime dependencies, exact versions (same cryptography stack as tools/anomaly-trainer).
+# cryptography signs the API-client assertion (--auth client); PyYAML reads .yaml mappings.
+# Everything else (HTTP, CSV, JSON, gzip, HMAC, zoneinfo) is the standard library.
+cryptography==51.0.0
+cffi==2.1.1
+pycparser==3.12
+PyYAML==6.0.4

@@ -1,0 +1,39 @@
+{
+  "name": "tier1_placeholder_ip_flag",
+  "description": "Placeholder for the Phase 1/3 tier-1 point read. Baseline slot is a pure payload comparison (tier 0, no I/O). Candidate slot is has_ip_flag on the request's client_ip, an existing tier-1 indexed point read on core.ip_flags (tenant_id, ip_address, flag). Phase 1 replaces the candidate with risk_signal_score/has_risk_signal; Phase 3 with profile_stat/is_novel. Rule count and rule-execution writes are identical in both arms, so the delta isolates the read.",
+  "slot_rule": {
+    "name": "Tier-1 point read slot",
+    "score": 10,
+    "baseline_formula": {
+      "function": "eq",
+      "children": [
+        {"function": "field_ref", "named_children": {"field": {"constant": "route"}}},
+        {"constant": "__si_bench_never_matches__"}
+      ]
+    },
+    "candidate_formula": {
+      "function": "has_ip_flag",
+      "named_children": {
+        "ip": {"function": "field_ref", "named_children": {"field": {"constant": "client_ip"}}},
+        "flag": {"constant": "si_bench_flag"}
+      }
+    }
+  },
+  "seed_calls": [
+    {
+      "service": "decision_engine",
+      "method": "POST",
+      "path": "/v1/tenants/${tenant_id}/platform/ip-flags",
+      "body": {"ip_address": "${home_ip_i}", "flag": "si_bench_flag"},
+      "repeat": 500,
+      "expected_status": [201]
+    }
+  ],
+  "explain_queries": [
+    {
+      "name": "tier1_ip_flag_point_read",
+      "description": "SQL issued by IPFlagRepo.HasFlag (platform_repository.go).",
+      "sql": "SELECT EXISTS(SELECT 1 FROM core.ip_flags WHERE tenant_id = {tenant_id} AND ip_address = {ip} AND flag = 'si_bench_flag')"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS core_ingestion.rollup_deltas_unattributed_idx;

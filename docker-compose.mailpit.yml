@@ -1,0 +1,40 @@
+# Opt-in invitation capture. Include LAST, after the gateway overlay.
+# Prepare its env file with node docker/setup-mailpit.mjs [--ec2].
+services:
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "500"
+      MP_MAX_AGE: 7d
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_UI_AUTH: "capture:${MAILPIT_UI_PASSWORD:?Run node docker/setup-mailpit.mjs first}"
+    ports:
+      - "${MAILPIT_UI_BIND:-127.0.0.1}:${MAILPIT_UI_PORT:-8025}:8025"
+    volumes:
+      - mailpit_data:/data
+    healthcheck:
+      test: [CMD, /mailpit, readyz]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 10
+
+  auth-service:
+    environment:
+      AUTH_INVITATIONS_ENABLED: "true"
+      AUTH_INVITATION_KEY: ${AUTH_INVITATION_KEY:?Run node docker/setup-mailpit.mjs first}
+      AUTH_APP_ORIGIN: ${MAILPIT_APP_ORIGIN:?Run node docker/setup-mailpit.mjs first}
+      AUTH_SMTP_ADDR: mailpit:1025
+      AUTH_SMTP_FROM: access@example.test
+      AUTH_SMTP_USERNAME: ""
+      AUTH_SMTP_PASSWORD: ""
+      AUTH_SMTP_LOCAL_CAPTURE: "true"
+      AUTH_INVITATION_ALLOW_HTTP_CAPTURE: "true"
+    depends_on:
+      mailpit:
+        condition: service_healthy
+
+volumes:
+  mailpit_data:

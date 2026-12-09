@@ -1,0 +1,1736 @@
+{
+  "version": 2,
+  "source": "gh-pep-parties",
+  "parser": "gh-pep-v1",
+  "records": [
+    {
+      "id": "gh-pep-party-0001",
+      "name": "Mahamudu Bawumia",
+      "type": "Person",
+      "aliases": [
+        "Bawumia"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Leader, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Leader, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0002",
+      "name": "Stephen Ayensu Ntim",
+      "type": "Person",
+      "aliases": [
+        "Ntim"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Chairman, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Chairman, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0003",
+      "name": "Justin Frimpong-Kodua",
+      "type": "Person",
+      "aliases": [
+        "Frimpong-Kodua"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "General Secretary, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: General Secretary, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0004",
+      "name": "Danquah Smith Buttey",
+      "type": "Person",
+      "aliases": [
+        "Buttey"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "1st Vice Chairman, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: 1st Vice Chairman, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0005",
+      "name": "Rita Talata Asobayire",
+      "type": "Person",
+      "aliases": [
+        "Asobayire"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "2nd Vice Chairperson, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: 2nd Vice Chairperson, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0006",
+      "name": "Alhaji Masawudu Osman",
+      "type": "Person",
+      "aliases": [
+        "Osman"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "3rd Vice Chairman, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: 3rd Vice Chairman, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0007",
+      "name": "Henry Nana Boakye",
+      "type": "Person",
+      "aliases": [
+        "Henry Nana Boakye",
+        "Boakye"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Organiser, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Organiser, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0008",
+      "name": "Charles Dwamena",
+      "type": "Person",
+      "aliases": [
+        "Dwamena",
+        "Charles Dwamena"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Treasurer, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Treasurer, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0009",
+      "name": "Kate Gyamfua",
+      "type": "Person",
+      "aliases": [
+        "Gyamfua"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Women's Organiser, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Women's Organiser, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0010",
+      "name": "Salam Mohammed Mustapha",
+      "type": "Person",
+      "aliases": [
+        "Mustapha"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Youth Organiser, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Youth Organiser, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0011",
+      "name": "Abdul Aziz Haruna Futa",
+      "type": "Person",
+      "aliases": [
+        "Futa"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Nasara Coordinator, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Nasara Coordinator, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0012",
+      "name": "Richard Ahiagbah",
+      "type": "Person",
+      "aliases": [
+        "Ahiagbah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Director of Communications, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Director of Communications, New Patriotic Party (NPP); Status: active; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0013",
+      "name": "Freddie Blay",
+      "type": "Person",
+      "aliases": [
+        "Blay"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former National Chairman (2018–2022), New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former National Chairman (2018–2022), New Patriotic Party (NPP); Status: cooling_off; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Status"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0014",
+      "name": "John Boadu",
+      "type": "Person",
+      "aliases": [
+        "Boadu"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former General Secretary (2018–2022), New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former General Secretary (2018–2022), New Patriotic Party (NPP); Status: cooling_off; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Status"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0015",
+      "name": "Sammi Awuku",
+      "type": "Person",
+      "aliases": [
+        "Awuku"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former National Organiser (2018–2022), New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former National Organiser (2018–2022), New Patriotic Party (NPP); Status: cooling_off; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Status"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0016",
+      "name": "Kwabena Abankwah Yeboah",
+      "type": "Person",
+      "aliases": [
+        "Yeboah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former National Treasurer, New Patriotic Party (NPP)",
+          "Political Party: New Patriotic Party (NPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former National Treasurer, New Patriotic Party (NPP); Status: cooling_off; Party: NPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Status"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0017",
+      "name": "John Mahama",
+      "type": "Person",
+      "aliases": [
+        "Mahama"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Leader, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Leader, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0018",
+      "name": "Asiedu Nketia",
+      "type": "Person",
+      "aliases": [
+        "Nketia"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Chairperson, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Chairperson, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0019",
+      "name": "Fifi Kwetey",
+      "type": "Person",
+      "aliases": [
+        "Kwetey"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "General Secretary, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: General Secretary, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0020",
+      "name": "Awudu Sofo Azorka",
+      "type": "Person",
+      "aliases": [
+        "Azorka"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "1st National Vice Chairman, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: 1st National Vice Chairman, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0021",
+      "name": "Abanga Yakubu Alhassan",
+      "type": "Person",
+      "aliases": [
+        "Alhassan"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Vice Chairman, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Vice Chairman, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0022",
+      "name": "Mustapha Gbande",
+      "type": "Person",
+      "aliases": [
+        "Gbande"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Deputy General Secretary (Operations), National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Deputy General Secretary (Operations), National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0023",
+      "name": "Barbara Serwaa Asamoah",
+      "type": "Person",
+      "aliases": [
+        "Asamoah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Deputy General Secretary (Administration), National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Deputy General Secretary (Administration), National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0024",
+      "name": "Joseph Yamin",
+      "type": "Person",
+      "aliases": [
+        "Yamin"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Organiser, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Organiser, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0025",
+      "name": "Alex Kyeremeh",
+      "type": "Person",
+      "aliases": [
+        "Kyeremeh"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Treasurer, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Treasurer, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0026",
+      "name": "Thomas Hughes Amissah",
+      "type": "Person",
+      "aliases": [
+        "Amissah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Deputy National Treasurer, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Deputy National Treasurer, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0027",
+      "name": "George Opare Addo",
+      "type": "Person",
+      "aliases": [
+        "George Opare Addo",
+        "Addo"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Youth Organiser, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Youth Organiser, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0028",
+      "name": "Louisa Hannah Bissiw",
+      "type": "Person",
+      "aliases": [
+        "Louisa Hannah Bissiw",
+        "Bissiw"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Women's Organiser, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Women's Organiser, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0029",
+      "name": "Sammy Gyamfi",
+      "type": "Person",
+      "aliases": [
+        "Gyamfi",
+        "Sammy Gyamfi"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Communications Officer, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Communications Officer, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0030",
+      "name": "Malik Basintale",
+      "type": "Person",
+      "aliases": [
+        "Basintale"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Deputy National Communications Officer, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Deputy National Communications Officer, National Democratic Congress (NDC); Status: active; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0031",
+      "name": "Samuel Ofosu-Ampofo",
+      "type": "Person",
+      "aliases": [
+        "Ofosu-Ampofo"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former National Chairman (2018–2022), National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former National Chairman (2018–2022), National Democratic Congress (NDC); Status: cooling_off; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Status"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0032",
+      "name": "Peter Boamah Otokunor",
+      "type": "Person",
+      "aliases": [
+        "Peter Boamah Otokunor",
+        "Otokunor"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Former Official (AML Cooling-Off)",
+          "Former Deputy General Secretary, National Democratic Congress (NDC)",
+          "Political Party: National Democratic Congress (NDC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Former Deputy General Secretary, National Democratic Congress (NDC); Status: cooling_off; Party: NDC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Statutory 1-Year AML Cooling-Off Period (Act 1044); Monitored Status"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0033",
+      "name": "Nana Akosua Frimpomaa Sarpong-Kumankumah National Executive Committee Interim Leadership",
+      "type": "Person",
+      "aliases": [
+        "Leadership"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Leader, Convention People's Party (CPP)",
+          "Political Party: Convention People's Party (CPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Leader, Convention People's Party (CPP); Status: active; Party: CPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0034",
+      "name": "Nana Akosua Frimpomaa Sarpong-Kumankumah",
+      "type": "Person",
+      "aliases": [
+        "Sarpong-Kumankumah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Chairman, Convention People's Party (CPP)",
+          "Political Party: Convention People's Party (CPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Chairman, Convention People's Party (CPP); Status: active; Party: CPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0035",
+      "name": "Nana Yaa Jantuah",
+      "type": "Person",
+      "aliases": [
+        "Nana Yaa Jantuah",
+        "Jantuah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "General Secretary, Convention People's Party (CPP)",
+          "Political Party: Convention People's Party (CPP)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: General Secretary, Convention People's Party (CPP); Status: active; Party: CPP; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0036",
+      "name": "Bernard Anbataayela Mornah",
+      "type": "Person",
+      "aliases": [
+        "Mornah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Leader, People's National Convention (PNC)",
+          "Political Party: People's National Convention (PNC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Leader, People's National Convention (PNC); Status: active; Party: PNC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0037",
+      "name": "Samson Asaki Awingobit",
+      "type": "Person",
+      "aliases": [
+        "Awingobit"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "Chairman, People's National Convention (PNC)",
+          "Political Party: People's National Convention (PNC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: Chairman, People's National Convention (PNC); Status: active; Party: PNC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0038",
+      "name": "Awudulai Ishaq",
+      "type": "Person",
+      "aliases": [
+        "Ishaq"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "General Secretary, People's National Convention (PNC)",
+          "Political Party: People's National Convention (PNC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: General Secretary, People's National Convention (PNC); Status: active; Party: PNC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0039",
+      "name": "Martin Anafo",
+      "type": "Person",
+      "aliases": [
+        "Anafo"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "1st Vice Chairman, People's National Convention (PNC)",
+          "Political Party: People's National Convention (PNC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: 1st Vice Chairman, People's National Convention (PNC); Status: active; Party: PNC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0040",
+      "name": "Moses Dani Baah",
+      "type": "Person",
+      "aliases": [
+        "Baah"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "National Chairman, People's National Convention (PNC)",
+          "Political Party: People's National Convention (PNC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: National Chairman, People's National Convention (PNC); Status: active; Party: PNC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    },
+    {
+      "id": "gh-pep-party-0041",
+      "name": "Janet Asana Nabla",
+      "type": "Person",
+      "aliases": [
+        "Nabla"
+      ],
+      "source_reference": "https://ec.gov.gh",
+      "source_type": "pep_evidence",
+      "properties": {
+        "country": [
+          "gh"
+        ],
+        "nationality": [
+          "gh"
+        ],
+        "countryText": [
+          "Ghana"
+        ],
+        "nationalityText": [
+          "Ghanaian"
+        ],
+        "programs": [
+          "Politically Exposed Person (PEP)",
+          "Active Office Holder",
+          "General Secretary, People's National Convention (PNC)",
+          "Political Party: People's National Convention (PNC)"
+        ],
+        "listedAt": [
+          "2024-01-01"
+        ],
+        "sourceStatus": [
+          "Ghana PEP; Role: General Secretary, People's National Convention (PNC); Status: active; Party: PNC; Statutory Mandate: Act 1044 Sec 59(1)(f)"
+        ],
+        "sanctionsImposed": [
+          "Enhanced Due Diligence (EDD) Required; AML Act 1044 Active PEP Screening (Section 59(1)(f))"
+        ],
+        "address": [
+          "Ghana"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Flight Control · Fraud simulation</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%239cf4d0'/%3E%3Cpath d='M14 33V15h20v5H20v3h11v5H20v5z' fill='%230b1017'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar" aria-label="Dashboard navigation">
+    <a class="brand" href="#top" aria-label="Flight Control home">f<span>.</span></a>
+    <a class="nav-icon selected" href="#pipeline" title="Live pipeline" aria-label="Live pipeline"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></a>
+    <a class="nav-icon" href="#ledger" title="Transactions" aria-label="Transactions"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/></svg></a>
+    <a class="nav-icon" href="#response" title="Response inspector" aria-label="Response inspector"><svg viewBox="0 0 24 24"><path d="m8 6-5 6 5 6m8-12 5 6-5 6m-3-16-2 20"/></svg></a>
+    <span class="sidebar-label">LIVE LAB</span>
+  </aside>
+
+  <main id="top">
+    <header class="page-header">
+      <div><div class="eyebrow">FRAUD SIMULATION <span class="slash">/</span> OBSERVABILITY</div><h1>Flight control<span class="title-dot">.</span></h1><p id="mode-description">Continuous simulation · a front-row seat to every transaction.</p></div>
+      <div class="header-actions"><span id="connection" class="connection"><i></i>Connecting</span><button id="freeze" type="button" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M7 5v10m6-10v10"/></svg><span>Freeze view</span></button></div>
+    </header>
+
+    <div id="demo-banner" class="demo-banner" hidden><strong>OFFLINE PREVIEW</strong><span>Illustrative transactions and simulated responses. No system requests or tenant writes.</span></div>
+    <div id="run-banner" class="run-banner"><span id="run-state" class="pill">Waiting</span><span id="run-message">Waiting for the simulation…</span><code id="run-id"></code></div>
+
+    <section class="flight-grid" id="pipeline">
+      <article class="panel pipeline-panel"><div class="panel-heading"><div><span class="eyebrow">THE JOURNEY</span><h2>From queue to decision</h2></div><span id="flow-state" class="live-label">Awaiting traffic</span></div>
+        <div class="pipeline-track" aria-label="Transaction pipeline">
+          <div class="track-line"></div><div id="flight-particles" aria-hidden="true"></div>
+          <div class="station"><div class="station-orb queued-orb"><svg viewBox="0 0 24 24"><path d="M5 5h14v4H5zM5 15h14v4H5zM9 9v6m6-6v6"/></svg></div><strong>Up next</strong><span id="queued-stage">0 queued</span></div>
+          <div class="station"><div class="station-orb ingest-orb"><svg viewBox="0 0 24 24"><path d="M12 3v11m-4-4 4 4 4-4M4 15v5h16v-5"/></svg></div><strong>Ingestion</strong><span id="ingest-stage">0 submitting</span></div>
+          <div class="station"><div class="station-orb engine-orb"><svg viewBox="0 0 24 24"><path d="m12 3 8 5v8l-8 5-8-5V8zM8 12l3 3 5-6"/></svg></div><strong>Decision engine</strong><span id="engine-stage">0 evaluating</span></div>
+          <div class="station"><div class="station-orb response-orb"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 9h8m-8 4h5m-5 4h8"/></svg></div><strong>Response</strong><span id="response-stage">0 returned</span></div>
+        </div>
+        <div class="pipeline-footer"><span><i class="legend-dot mint-bg"></i>Movement follows observed request stages</span><span id="elapsed">00:00 elapsed</span></div>
+      </article>
+
+    </section>
+
+    <section id="campaign-panel" class="panel campaign-panel" hidden aria-label="Intentional fraud campaigns">
+      <div class="panel-heading"><div><span class="eyebrow">AI ASSIST TRAFFIC</span><h2 id="campaign-phase">Normal baseline</h2></div><span id="campaign-mix" class="muted"></span></div>
+      <div id="campaign-list" class="campaign-list"></div>
+      <p class="field-hint">Synthetic campaign labels are local to this dashboard. Generated counts include queued previews; system responses appear below.</p>
+    </section>
+
+    <section class="metrics" aria-label="Run totals">
+      <article class="metric"><div class="metric-label">Transactions evaluated <span class="metric-icon">↗</span></div><strong id="evaluated">0</strong><div class="metric-bottom"><span id="target">of 0 planned</span><span id="progress-percent">0%</span></div><div class="progress"><i id="progress-bar"></i></div></article>
+      <article class="metric"><div class="metric-label">In the pipeline <span class="metric-icon lavender">◈</span></div><strong id="in-flight">0</strong><div class="metric-bottom"><span id="ingested">0 ingested</span><span class="muted">right now</span></div><div class="mini-stages"><i></i><i></i><i></i><i></i><i></i></div></article>
+      <article class="metric"><div class="metric-label">Rules matched <span class="metric-icon mint">◎</span></div><strong id="rule-hits">0</strong><div class="metric-bottom"><span id="skipped">0 skipped</span><span class="muted">actual rule hits</span></div><svg class="sparkline" viewBox="0 0 250 25" preserveAspectRatio="none" aria-label="Completed transactions per second over the last minute"><path id="sparkline" d="M0 24H250"/></svg></article>
+      <article class="metric"><div class="metric-label">Needs attention <span class="metric-icon amber">◇</span></div><strong id="flagged">0</strong><div class="metric-bottom"><span>Review, block or decline</span><span id="error-count">0 errors</span></div><div class="outcome-strip"><i id="approved-strip"></i><i id="flagged-strip"></i><i id="error-strip"></i></div></article>
+    </section>
+
+    <section id="deterministic-lab" class="lab-section" hidden>
+      <div class="lab-heading"><div><span class="eyebrow">DETERMINISTIC SIMULATION</span><h2>Build a case. See exactly why it fires.</h2><p>Choose a scenario, set rule outcomes, inspect the generated data, then submit.</p></div><span class="pill">One coherent dataset</span></div>
+      <div class="lab-grid">
+        <article class="panel lab-controls"><label class="field-label" for="lab-scenario">Scenario</label><select id="lab-scenario" aria-label="Scenario"></select><p class="field-hint">“Match” means the rule should fire. “Any” leaves its outcome unconstrained.</p><div id="lab-rules"></div><button id="lab-generate" class="primary-button" type="button">Generate dataset</button><p id="lab-error" class="form-error" role="alert" hidden></p></article>
+        <article class="panel lab-data"><div class="panel-heading"><div><span class="eyebrow">REVIEW BEFORE SUBMITTING</span><h2>Generated data <span id="lab-record-count" class="count-badge">0</span></h2></div><span id="lab-plan-status" class="pill">Not generated</span></div><div id="lab-prediction" class="lab-prediction" hidden></div><div id="lab-records" class="lab-records"><div class="inspector-empty"><div class="empty-orbit">{ }</div><h3>The data comes first.</h3><p>Customers, wallets, aggregation history, and the final request appear here before anything is submitted.</p></div></div><div class="lab-submit"><div class="delay-controls"><label>Wait before first record <span><input id="lab-initial-delay" type="number" min="0" max="120" step="1" value="3"> seconds</span></label><label>Wait between records <span><input id="lab-interval" type="number" min="0" max="120" step="1" value="1"> seconds</span></label></div><button id="lab-submit" class="primary-button" type="button" disabled>Submit generated dataset</button><p id="lab-progress" class="field-hint" aria-live="polite">Generate a dataset to enable submission.</p></div></article>
+      </div>
+      <article id="lab-results-panel" class="panel lab-results" hidden><div class="panel-heading"><div><span class="eyebrow">EXPECTED VS RECEIVED</span><h2>Case results</h2></div><span id="lab-result-status" class="pill"></span></div><div id="lab-results"></div></article>
+    </section>
+
+    <section class="traffic-grid" id="traffic">
+      <article class="panel upcoming-panel"><div class="panel-heading"><div><span class="eyebrow">ON THE RUNWAY</span><h2>On the way / queued</h2></div><span id="dispatch-countdown" class="countdown">Waiting</span></div><div id="upcoming" class="upcoming-list"><div class="empty">The next batch will appear here.</div></div><div class="queue-footnote" id="queue-footnote">Previewing the next real batch</div></article>
+      <article class="panel ledger-panel" id="ledger"><div class="panel-heading"><div><span class="eyebrow">TRANSACTION RADAR</span><h2>Received traffic <span id="visible-count" class="count-badge">0</span></h2></div><span class="retention">Latest 60 responses</span></div>
+        <div class="ledger-tools"><div class="tabs" role="group" aria-label="Transaction filter"><button class="tab active" data-filter="all" aria-pressed="true">All traffic</button><button class="tab" data-filter="attention" aria-pressed="false">Attention</button><button class="tab" data-filter="problems" aria-pressed="false">Problems</button></div><label class="search"><svg viewBox="0 0 20 20"><circle cx="8" cy="8" r="5"/><path d="m12 12 5 5"/></svg><input id="search" placeholder="Find ID or customer" aria-label="Search transaction IDs or customer names"></label></div>
+        <div class="table-scroll"><table><thead><tr><th>Transaction</th><th>Amount</th><th>Status</th><th>Rule hits</th><th>Response</th></tr></thead><tbody id="transaction-rows"><tr><td colspan="5" class="empty">Ready for takeoff. Transactions will appear as the run starts.</td></tr></tbody></table></div>
+        <div class="ledger-footer"><span id="ledger-caption">Select a transaction to inspect its response.</span><span>Live · updates every 500 ms</span></div>
+      </article>
+
+    </section>
+
+      <aside class="panel response-panel" id="response"><div class="panel-heading"><div><span class="eyebrow">UNDER THE HOOD</span><h2>Response inspector</h2></div><span class="inspector-icon">{ }</span></div><div id="response-content"><div class="inspector-empty"><div class="empty-orbit">{ }</div><h3>Every decision has a story.</h3><p>Hover a queued request to inspect its data. Hover received traffic for request and response details; click to pin.</p></div></div></aside>
+    <section class="panel event-panel"><div class="event-title"><span class="eyebrow">CONTROL ROOM LOG</span><span id="event-count">0 events</span></div><div id="events" class="event-list"><p class="muted">Waiting for the first update.</p></div></section>
+    <footer class="page-footer"><span>FLIGHT CONTROL <span class="slash">/</span> Fraud scenario simulation</span><span>Scenario triggers and rule hits are counted separately.</span></footer>
+  </main>
+  <aside id="request-hover" class="request-hover" role="dialog" aria-label="Request and response details" hidden></aside>
+</body>
+</html>
