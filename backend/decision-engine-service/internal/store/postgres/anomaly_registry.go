@@ -432,6 +432,8 @@ func (r AnomalyRegistry) ListFeatureSetVersions(ctx context.Context, tenantID, f
 	if err != nil {
 		return nil, "", err
 	}
+	// The first-page bound is one above the largest INTEGER version. Bind
+	// it as bigint below without casting the indexed version column.
 	before := int64(1) << 31
 	if after != nil {
 		if before, err = strconv.ParseInt(after[0], 10, 32); err != nil {
@@ -440,7 +442,7 @@ func (r AnomalyRegistry) ListFeatureSetVersions(ctx context.Context, tenantID, f
 	}
 	limit := anomalyLimit(page)
 	rows, err := r.db.Query(ctx, `SELECT `+anomalyVersionColumns+` FROM `+anomalyVersionFrom+`
-		WHERE v.tenant_id = $1 AND v.feature_set_id = $2 AND v.version < $3 ORDER BY v.version DESC LIMIT $4`,
+		WHERE v.tenant_id = $1 AND v.feature_set_id = $2 AND v.version < $3::bigint ORDER BY v.version DESC LIMIT $4`,
 		tenantID, featureSetID, before, limit+1)
 	if err != nil {
 		return nil, "", err
