@@ -222,6 +222,42 @@ RDS backups are owned by the RDS operator; this mode never removes local volumes
 The first start records a non-secret RDS target marker so later invocations
 cannot silently return to local PostgreSQL or switch to a different RDS target.
 
+### Start RDS with the demo add-ons
+
+Prepare an owner-only trainer URL file for the read-only role on the same RDS
+database. Apply the grants in [Anomaly trainer, section 6.2](../../docs/statistical-intelligence-deployment.md#62-anomaly-trainer)
+by connecting to RDS as the database owner, not by running the local PostgreSQL example.
+
+For AI Assist, prepare a private directory such as `.local/ec2/ai-assist/` with
+`config.json` and `service.json`. Use the reviewer’s `config.container.example.json`
+and [provider guide](../../backend/decision-engine-service/tools/adaptation-review/docs/AI_ASSIST_MODEL_PROVIDERS.md).
+Put provider credentials, if needed, in owner-only `provider.env` in that directory
+(or `runtime.env` for the existing Codex configuration). For a small demo, set
+`{"scheduled_reviews_enabled":false,"max_concurrent_tenants":1}` in `service.json`.
+Provider calls still require tenant opt-in; starting the container does not opt in tenants.
+The reviewer uses the application connection to the same RDS database over verified TLS.
+
+```sh
+sudo python3 deploy/ec2/rds.py up \
+  --database-url-file /secure/rds-database.url \
+  --trainer-database-url-file /secure/anomaly-trainer-rds.url \
+  --ai-assist-config-dir .local/ec2/ai-assist \
+  --with-mailpit
+```
+
+Omit `--skip-build` on the first run so the two worker images can be built.
+Repeat the same add-on flags for subsequent `up`, `status` and `stop` commands.
+If the deployment keys predate either service identity, rerun `configure` with
+the existing origin before `up` and reload the affected APIs when the trust ring changes.
+
+Mailpit is test email capture, not real delivery. It uses the existing invitation
+key and refuses to replace an unrelated Keycloak SMTP server. The inbox listens
+only on EC2 loopback; do not open port 8025 in the security group. To view it, use
+`ssh -N -L 8025:127.0.0.1:8025 ubuntu@EC2_PUBLIC_IP` and open
+`http://localhost:8025`. Sign in as `capture` with `MAILPIT_UI_PASSWORD` stored in
+`.local/fraud-ec2/mailpit.env`. When retiring Mailpit, explicitly stop it and review
+the Keycloak SMTP setting before switching to real mail delivery.
+
 Default pgx pools are bounded to four connections per process where the service
 respects the shared connection options; auth and Keycloak retain their explicit
 five-connection limits. Review the combined pool/concurrency budget against the

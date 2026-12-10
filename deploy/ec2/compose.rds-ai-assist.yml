@@ -1,0 +1,12 @@
+# Apply after docker-compose.adaptation-review.yml in RDS mode.
+services:
+  adaptation-review-service:
+    environment:
+      DATABASE_URL: ${ADAPTATION_DATABASE_URL:?Use deploy/ec2/rds.py --ai-assist-config-dir}
+    volumes:
+      - type: bind
+        source: ${FRAUD_RDS_CA_FILE:?Pass the RDS CA bundle to rds.py}
+        target: /run/secrets/rds-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false

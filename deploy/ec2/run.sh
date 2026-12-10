@@ -39,6 +39,8 @@ if grep -Fxq "EC2_ACCESS_MODE='private-http'" "$state/compose.env"; then
 fi
 rds=${FRAUD_RDS_MODE:-0}
 trainer=0
+reviewer=0
+mailpit=0
 rds_binding="$state/rds-target"
 if [[ $rds == 1 ]]; then
   export COMPOSE_PROFILES=local-idp,screening-worker
@@ -54,6 +56,24 @@ if [[ $rds == 1 ]]; then
   elif [[ $action == up ]] && grep -Eq "^ANOMALY_TRAINER_DATABASE_URL=('[^']+'|\"[^\"]+\"|[^'\"[:space:]]+)" "$state/compose.env"; then
     echo 'This deployment configures the anomaly trainer; pass --trainer-database-url-file to rds.py.' >&2
     exit 1
+  fi
+  if [[ ${FRAUD_RDS_AI_ASSIST:-0} == 1 ]]; then
+    reviewer=1
+    compose+=(-f "$root/docker-compose.adaptation-review.yml" -f "$root/deploy/ec2/compose.rds-ai-assist.yml" --profile ai-assist)
+  fi
+  if [[ ${FRAUD_RDS_MAILPIT:-0} == 1 ]]; then
+    mailpit=1
+    mailpit_env="$root/.local/fraud-ec2/mailpit.env"
+    if [[ $action == up ]]; then
+      node_task deploy/ec2/mailpit.mjs prepare
+    elif [[ ! -f $mailpit_env ]]; then
+      echo 'Mailpit is not configured yet. Run rds.py up --with-mailpit first.' >&2
+      exit 1
+    fi
+    # Do not let ambient settings override the capture credentials or expose the inbox.
+    unset AUTH_INVITATION_KEY MAILPIT_UI_PASSWORD MAILPIT_APP_ORIGIN
+    export MAILPIT_UI_BIND=127.0.0.1 MAILPIT_UI_PORT=8025
+    compose+=(--env-file "$mailpit_env" -f "$root/docker-compose.mailpit.yml")
   fi
 elif [[ -f "$rds_binding" ]]; then
   echo 'This deployment is bound to RDS. Use deploy/ec2/rds.py; refusing local PostgreSQL mode.' >&2
@@ -93,7 +113,11 @@ case "$action" in
     ;;
   up)
     [[ $# == 0 || ( $# == 1 && $1 == --skip-build ) ]] || { echo 'Usage: up [--skip-build]' >&2; exit 1; }
-    "$BASH" "$root/deploy/ec2/runtime-key-permissions.sh" "$root/.local/auth-provider" "$trainer"
+    "$BASH" "$root/deploy/ec2/runtime-key-permissions.sh" "$root/.local/auth-provider" "$trainer" "$reviewer"
+    if [[ $reviewer == 1 ]]; then
+      chgrp 65532 "$ADAPTATION_DEPLOYMENT_DIRECTORY"/{config,service}.json
+      chmod 0640 "$ADAPTATION_DEPLOYMENT_DIRECTORY"/{config,service}.json
+    fi
     if [[ $rds == 1 ]]; then
       local_db=$(docker ps --filter label=com.docker.compose.project=fraud-ec2 --filter label=com.docker.compose.service=postgres --format '{{.ID}}')
       [[ -z "$local_db" ]] || { echo 'Stop the local EC2 stack before switching to RDS; its data is not copied automatically.' >&2; exit 1; }
@@ -115,6 +139,11 @@ case "$action" in
     "${compose[@]}" exec -T keycloak /bin/bash -s <"$root/deploy/ec2/keycloak.sh"
     probe --identity-only --wait
     "${compose[@]}" up -d --wait --wait-timeout 300
+    if [[ $mailpit == 1 ]]; then
+      docker run --rm --network fraud-ec2_internal --user "$(id -u):$(id -g)" \
+        --mount "type=bind,source=$root,target=/workspace,readonly" --workdir /workspace \
+        "$node_image" node deploy/ec2/mailpit.mjs configure-provider
+    fi
     probe --wait
     echo 'EC2 deployment is ready. Use the configured application URL.'
     ;;

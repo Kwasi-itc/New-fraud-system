@@ -2,6 +2,7 @@
 """Run the existing EC2 deployment against an external PostgreSQL database."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -71,6 +72,8 @@ def main():
     source.add_argument('--database-url', help='PostgreSQL URI with sslrootcert; may expose its password in argv')
     source.add_argument('--database-url-file', type=Path, help='Owner-only file containing the PostgreSQL URI')
     parser.add_argument('--trainer-database-url-file', type=Path, help='Optional read-only trainer URI on the same database')
+    parser.add_argument('--with-mailpit', action='store_true', help='Enable loopback-only test email capture')
+    parser.add_argument('--ai-assist-config-dir', type=Path, help='Enable AI Assist with this directory’s config.json and service.json')
     parser.add_argument('--skip-build', action='store_true')
     argv = sys.argv[1:]
     admin_args = []
@@ -105,6 +108,22 @@ def main():
         if trainer[:3] != (host, port, database) or trainer[3] == user or trainer[5] and Path(trainer[5]).resolve() != Path(ca).resolve():
             parser.error('the trainer must use the same database and CA with a distinct read-only role')
         env['ANOMALY_TRAINER_DATABASE_URL'] = db_url(trainer[3], trainer[4], trainer[6])
+    env['FRAUD_RDS_MAILPIT'] = '1' if args.with_mailpit else '0'
+    env['FRAUD_RDS_AI_ASSIST'] = '1' if args.ai_assist_config_dir else '0'
+    if args.ai_assist_config_dir:
+        directory = args.ai_assist_config_dir.resolve()
+        if any(c in str(directory) for c in ':\r\n'):
+            parser.error('AI Assist configuration path cannot contain colons or newlines')
+        for name in ('config.json', 'service.json'):
+            file = directory / name
+            try:
+                if file.is_symlink() or not file.is_file() or not isinstance(json.loads(file.read_text(encoding='utf-8')), dict):
+                    raise ValueError
+            except (OSError, ValueError):
+                parser.error(f'AI Assist requires a regular {name} containing a JSON object')
+        env['ADAPTATION_DEPLOYMENT_DIRECTORY'] = str(directory)
+        env['ADAPTATION_PROVIDER_ENV_FILE'] = str(directory / 'provider.env')
+        env['ADAPTATION_DATABASE_URL'] = env['EC2_MIGRATION_DATABASE_URL']
     runner = str(Path(__file__).with_name('run.sh').resolve())
     os.execvpe('bash', ['bash', runner, args.action, *(['--skip-build'] if args.skip_build else []), *admin_args], env)
 

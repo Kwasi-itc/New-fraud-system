@@ -20,7 +20,7 @@ function fixture(t) {
   writeFileSync(ca, 'fixture certificate path, no network test\n');
   const bin = path.join(folder, 'bin');
   mkdirSync(bin);
-  writeFileSync(path.join(bin, 'bash'), `#!/bin/sh\nexec python3 -c 'import json,os,sys; print(json.dumps({"args": sys.argv[1:], "db":os.environ["EC2_DATABASE_URL"], "migration":os.environ["EC2_MIGRATION_DATABASE_URL"], "host":os.environ["FRAUD_RDS_HOST"], "ca":os.environ["FRAUD_RDS_CA_FILE"], "keycloak":os.environ["FRAUD_RDS_KEYCLOAK_JDBC_URL"]}))' "$@"\n`);
+  writeFileSync(path.join(bin, 'bash'), `#!/bin/sh\nexec python3 -c 'import json,os,sys; print(json.dumps({"args": sys.argv[1:], "db":os.environ["EC2_DATABASE_URL"], "migration":os.environ["EC2_MIGRATION_DATABASE_URL"], "host":os.environ["FRAUD_RDS_HOST"], "ca":os.environ["FRAUD_RDS_CA_FILE"], "keycloak":os.environ["FRAUD_RDS_KEYCLOAK_JDBC_URL"], "trainer":os.environ.get("ANOMALY_TRAINER_DATABASE_URL"), "mailpit":os.environ.get("FRAUD_RDS_MAILPIT"), "reviewer":os.environ.get("ADAPTATION_DATABASE_URL"), "reviewer_dir":os.environ.get("ADAPTATION_DEPLOYMENT_DIRECTORY")}))' "$@"\n`);
   chmodSync(path.join(bin, 'bash'), 0o700);
   return { ca, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } };
 }
@@ -51,6 +51,24 @@ test('an insecure connection string is rejected without printing credentials', t
   assert.match(r.stderr, /verify-full/);
   assert.doesNotMatch(r.stderr, /fixture/);
   assert.equal(r.stdout, '');
+});
+
+test('one RDS up can opt in to trainer, AI Assist and Mailpit together', t => {
+  const { ca, env } = fixture(t);
+  const directory = path.dirname(ca);
+  const trainer = path.join(directory, 'trainer.url');
+  writeFileSync(trainer, `postgresql://trainer:fixture@${host}/fraud?sslmode=verify-full\n`, { mode: 0o600 });
+  writeFileSync(path.join(directory, 'config.json'), '{"provider":"bedrock"}', { mode: 0o600 });
+  writeFileSync(path.join(directory, 'service.json'), '{}', { mode: 0o600 });
+  const result = spawnSync('python3', [runner, 'up', ...args(ca), '--trainer-database-url-file', trainer,
+    '--ai-assist-config-dir', directory, '--with-mailpit'], { env, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const model = JSON.parse(result.stdout);
+  assert.deepEqual(model.args.slice(1), ['up']);
+  assert.equal(model.mailpit, '1');
+  assert.equal(model.reviewer_dir, realpathSync(directory));
+  assert.equal(model.reviewer, model.migration);
+  assert.equal(new URL(model.trainer).username, 'trainer');
 });
 
 test('merged configuration has no active local database and preserves ordered migrations', {skip: process.env.EC2_COMPOSE_TESTS !== 'true'}, t => {
@@ -102,6 +120,31 @@ test('merged configuration has no active local database and preserves ordered mi
   assert.equal(privateServices.frontend.environment.APP_ORIGIN, officeOrigin);
   assert.equal(privateServices.keycloak.environment.FRAUD_REALM_SSL_REQUIRED, 'none');
   assert.equal(privateServices.keycloak.environment.KC_DB_URL, env.FRAUD_RDS_KEYCLOAK_JDBC_URL);
+
+  const addonFiles = [...privateFiles, 'docker-compose.anomaly-trainer.yml', 'deploy/ec2/compose.rds-trainer.yml',
+    'docker-compose.adaptation-review.yml', 'deploy/ec2/compose.rds-ai-assist.yml', 'docker-compose.mailpit.yml'];
+  const addonEnv = { ...privateEnv, ANOMALY_TRAINER_DATABASE_URL: `postgres://trainer:fixture@${host}/fraud?sslmode=verify-full`,
+    ADAPTATION_DATABASE_URL: env.EC2_MIGRATION_DATABASE_URL, MAILPIT_UI_PASSWORD: 'fixture',
+    MAILPIT_UI_BIND: '127.0.0.1', MAILPIT_UI_PORT: '8025', MAILPIT_APP_ORIGIN: officeOrigin,
+    AUTH_INVITATION_KEY: 'fixture' };
+  const addons = spawnSync('docker', ['compose', '-p', 'fraud-ec2', ...addonFiles.flatMap(f => ['-f', f]),
+    '--profile', 'anomaly-trainer', '--profile', 'ai-assist', 'config', '--no-env-resolution', '--format', 'json'],
+  { cwd: root, env: addonEnv, encoding: 'utf8' });
+  assert.equal(addons.status, 0, addons.stderr);
+  const enabled = JSON.parse(addons.stdout).services;
+  assert.equal(enabled.postgres, undefined);
+  assert.deepEqual(Object.keys(enabled).filter(name => enabled[name].ports?.length).sort(), ['api-gateway', 'mailpit']);
+  assert.equal(enabled.mailpit.ports[0].host_ip, '127.0.0.1');
+  assert.equal(enabled.mailpit.ports[0].published, '8025');
+  assert.equal(enabled['auth-service'].environment.AUTH_INVITATIONS_ENABLED, 'true');
+  assert.equal(enabled['auth-service'].environment.AUTH_SMTP_ADDR, 'mailpit:1025');
+  assert.equal(enabled['auth-service'].environment.AUTH_APP_ORIGIN, officeOrigin);
+  const reviewer = enabled['adaptation-review-service'];
+  assert.equal(reviewer.environment.DATABASE_URL, addonEnv.ADAPTATION_DATABASE_URL);
+  assert.equal(enabled['anomaly-trainer'].environment.DATABASE_URL, addonEnv.ANOMALY_TRAINER_DATABASE_URL);
+  for (const service of [reviewer, enabled['anomaly-trainer']]) {
+    assert.ok(service.volumes.some(m => m.target === '/run/secrets/rds-ca.pem' && m.read_only));
+  }
 });
 
 test('RDS preflight distinguishes Keycloak failures without leaking libpq diagnostics', t => {
