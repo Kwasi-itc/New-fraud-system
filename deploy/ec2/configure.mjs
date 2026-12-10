@@ -113,6 +113,13 @@ export function checkConfiguration(root) {
   return values;
 }
 
+function migrationDatabaseURL(databaseURL) {
+  const url = new URL(databaseURL);
+  // lib/pq forwards unknown URI settings to PostgreSQL; pool settings are pgx-only.
+  for (const key of [...url.searchParams.keys()]) if (key.startsWith('pool_')) url.searchParams.delete(key);
+  return url.href;
+}
+
 export function configure({ root, domain, email, privateIp, publicIp, httpPort, caseTenants, volume } = {}) {
   const dir = path.join(root, '.local/auth-provider');
   const state = path.join(root, '.local/ec2');
@@ -161,6 +168,7 @@ export function configure({ root, domain, email, privateIp, publicIp, httpPort, 
   values.EC2_POSTGRES_PASSWORD ||= secret();
   values.EC2_DATABASE_URL ||= `postgres://fraud:${values.EC2_POSTGRES_PASSWORD}@postgres:5432/fraud?sslmode=disable&pool_max_conns=4&pool_min_conns=0`;
   const baseGateway = read(path.join(root, 'docker/gateway/nginx.conf'));
+  values.EC2_MIGRATION_DATABASE_URL = migrationDatabaseURL(values.EC2_DATABASE_URL);
   const generatedGateway = privateHttp ? renderFixedGateway(baseGateway, new URL(origin).host, 'http', httpPort) : renderGateway(baseGateway, domain);
   mkdirSync(state, { recursive: true, mode: 0o700 });
   chmodSync(state, 0o700);
@@ -197,12 +205,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const options = {};
     for (let i = 2; i < process.argv.length; i++) {
       const key = process.argv[i];
-      if (key === '--check') options.check = true;
+      if (key === '--check' || key === '--migration-url') options[key.slice(2)] = true;
       else if (['--domain', '--email', '--case-tenants', '--volume', '--private-ip', '--public-ip', '--http-port'].includes(key) && process.argv[i + 1] && !process.argv[i + 1].startsWith('--')) options[key.slice(2)] = process.argv[++i];
       else throw new Error('Usage: configure [--domain DNS_NAME --email EMAIL | --private-ip IP [--public-ip IP] [--http-port PORT]] [--volume VOLUME] or --check');
     }
-    const values = options.check ? checkConfiguration(root) : configure({ root, domain: options.domain, email: options.email, privateIp: options['private-ip'], publicIp: options['public-ip'], httpPort: options['http-port'], caseTenants: options['case-tenants'], volume: options.volume });
-    console.log(`EC2 configuration ready for ${values.EC2_PUBLIC_ORIGIN}. Private files remain under .local/.`);
+    const values = options.check || options['migration-url'] ? checkConfiguration(root) : configure({ root, domain: options.domain, email: options.email, privateIp: options['private-ip'], publicIp: options['public-ip'], httpPort: options['http-port'], caseTenants: options['case-tenants'], volume: options.volume });
+    if (options['migration-url']) process.stdout.write(migrationDatabaseURL(values.EC2_DATABASE_URL));
+    else console.log(`EC2 configuration ready for ${values.EC2_PUBLIC_ORIGIN}. Private files remain under .local/.`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

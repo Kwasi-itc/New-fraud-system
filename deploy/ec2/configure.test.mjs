@@ -168,7 +168,11 @@ test('merged EC2 Compose hides database/APIs, keeps PostgreSQL ownership and has
   assert.equal(model.volumes.postgres_data.name, 'fraud-ec2_postgres_data');
   assert.equal(model.services.postgres.environment.POSTGRES_PASSWORD, undefined);
   assert.equal(model.services.postgres.environment.POSTGRES_PASSWORD_FILE, '/run/secrets/postgres-password');
-  for (const service of Object.values(model.services)) if (service.environment?.DATABASE_URL) assert.equal(service.environment.DATABASE_URL, values.EC2_DATABASE_URL);
+  for (const [name, service] of Object.entries(model.services)) {
+    if (!service.environment?.DATABASE_URL) continue;
+    assert.equal(service.environment.DATABASE_URL, name.endsWith('-migrate') ? values.EC2_MIGRATION_DATABASE_URL : values.EC2_DATABASE_URL);
+    if (name.endsWith('-migrate')) assert.equal(new URL(service.environment.DATABASE_URL).searchParams.has('pool_max_conns'), false);
+  }
   const decisionWorker = model.services['decision-engine-worker'].environment;
   assert.equal(decisionWorker.DATABASE_MAX_CONNS, '22');
   assert.equal(decisionWorker.SCHEDULED_EXECUTION_QUEUE_WORKERS, '2');

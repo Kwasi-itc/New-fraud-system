@@ -61,7 +61,13 @@ elif [[ -f "$rds_binding" ]]; then
 elif grep -Eq "^ANOMALY_TRAINER_DATABASE_URL=('[^']+'|\"[^\"]+\"|[^'\"[:space:]]+)" "$state/compose.env"; then
   compose+=(-f "$root/docker-compose.anomaly-trainer.yml" --profile anomaly-trainer)
 fi
-node_task deploy/ec2/configure.mjs --check
+if [[ $rds == 1 ]]; then
+  node_task deploy/ec2/configure.mjs --check
+else
+  # Also support existing local deployments whose saved env predates this setting.
+  EC2_MIGRATION_DATABASE_URL=$(node_task deploy/ec2/configure.mjs --migration-url)
+  export EC2_MIGRATION_DATABASE_URL
+fi
 "${compose[@]}" config --quiet
 
 probe() {

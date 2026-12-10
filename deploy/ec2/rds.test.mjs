@@ -20,7 +20,7 @@ function fixture(t) {
   writeFileSync(ca, 'fixture certificate path, no network test\n');
   const bin = path.join(folder, 'bin');
   mkdirSync(bin);
-  writeFileSync(path.join(bin, 'bash'), `#!/bin/sh\nexec python3 -c 'import json,os,sys; print(json.dumps({"args": sys.argv[1:], "db":os.environ["EC2_DATABASE_URL"], "host":os.environ["FRAUD_RDS_HOST"], "ca":os.environ["FRAUD_RDS_CA_FILE"], "keycloak":os.environ["FRAUD_RDS_KEYCLOAK_JDBC_URL"]}))' "$@"\n`);
+  writeFileSync(path.join(bin, 'bash'), `#!/bin/sh\nexec python3 -c 'import json,os,sys; print(json.dumps({"args": sys.argv[1:], "db":os.environ["EC2_DATABASE_URL"], "migration":os.environ["EC2_MIGRATION_DATABASE_URL"], "host":os.environ["FRAUD_RDS_HOST"], "ca":os.environ["FRAUD_RDS_CA_FILE"], "keycloak":os.environ["FRAUD_RDS_KEYCLOAK_JDBC_URL"]}))' "$@"\n`);
   chmodSync(path.join(bin, 'bash'), 0o700);
   return { ca, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } };
 }
@@ -35,6 +35,12 @@ test('up passes verified RDS connections to the EC2 runner without credentials i
   assert.equal(config.ca, realpathSync(ca));
   assert.equal(decodeURIComponent(new URL(config.db).password), password);
   assert.equal(new URL(config.db).searchParams.get('sslmode'), 'verify-full');
+  const runtime = new URL(config.db);
+  const migration = new URL(config.migration);
+  assert.equal(runtime.searchParams.get('pool_max_conns'), '4');
+  runtime.searchParams.delete('pool_max_conns');
+  runtime.searchParams.delete('pool_min_conns');
+  assert.equal(migration.href, runtime.href);
   assert.match(config.keycloak, /^jdbc:postgresql:\/\/db\.example\.test:5432\/fraud\?sslmode=verify-full&sslrootcert=/);
 });
 
@@ -50,7 +56,8 @@ test('an insecure connection string is rejected without printing credentials', t
 test('merged configuration has no active local database and preserves ordered migrations', {skip: process.env.EC2_COMPOSE_TESTS !== 'true'}, t => {
   const { ca } = fixture(t);
   const env = { ...process.env, COMPOSE_PROFILES: 'local-idp,screening-worker', EC2_DOMAIN: 'fraud.example.test', EC2_ACME_EMAIL: 'ops@example.test',
-    EC2_PUBLIC_ORIGIN: 'https://fraud.example.test', EC2_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full',
+    EC2_PUBLIC_ORIGIN: 'https://fraud.example.test', EC2_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full&pool_max_conns=4&pool_min_conns=0',
+    EC2_MIGRATION_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full',
     EC2_POSTGRES_VOLUME: 'fraud-ec2_postgres_data', FRAUD_RDS_HOST: host, FRAUD_RDS_PORT: '5432', FRAUD_RDS_DATABASE: 'fraud',
     FRAUD_RDS_USER: 'fraud_owner', FRAUD_RDS_PASSWORD: 'fixture',
     FRAUD_RDS_KEYCLOAK_JDBC_URL: 'jdbc:postgresql://db.example.test:5432/fraud?sslmode=verify-full', FRAUD_RDS_CA_FILE: ca };
@@ -59,10 +66,10 @@ test('merged configuration has no active local database and preserves ordered mi
   assert.equal(r.status, 0, r.stderr);
   const { services } = JSON.parse(r.stdout);
   assert.equal(services.postgres, undefined);
-  for (const service of Object.values(services)) {
+  for (const [name, service] of Object.entries(services)) {
     assert.equal(service.depends_on?.postgres, undefined);
     if (service.environment?.DATABASE_URL) {
-      assert.equal(service.environment.DATABASE_URL, env.EC2_DATABASE_URL);
+      assert.equal(service.environment.DATABASE_URL, name.endsWith('-migrate') ? env.EC2_MIGRATION_DATABASE_URL : env.EC2_DATABASE_URL);
       assert.ok(service.volumes.some(m => m.target === '/run/secrets/rds-ca.pem' && m.read_only));
     }
   }

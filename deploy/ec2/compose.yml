@@ -1,6 +1,8 @@
 # Apply after docker-compose.yml and docker-compose.gateway.yml.
 x-database: &database
   DATABASE_URL: ${EC2_DATABASE_URL:?Run deploy/ec2/run.sh configure first}
+x-migration-database: &migration-database
+  DATABASE_URL: ${EC2_MIGRATION_DATABASE_URL:?Use deploy/ec2/run.sh or deploy/ec2/rds.py}
 x-runtime: &runtime
   <<: *database
   SERVICE_ALLOWED_ORIGINS: ${EC2_PUBLIC_ORIGIN}
@@ -33,17 +35,17 @@ services:
       - ./deploy/ec2/fraud-realm.json:/opt/keycloak/data/import/fraud-realm.json:ro
 
   auth-migrate:
-    environment: *database
+    environment: *migration-database
   data-model-migrate:
-    environment: *database
+    environment: *migration-database
   ingestion-migrate:
-    environment: *database
+    environment: *migration-database
   decision-engine-migrate:
-    environment: *database
+    environment: *migration-database
   screening-migrate:
-    environment: *database
+    environment: *migration-database
   case-manager-migrate:
-    environment: *database
+    environment: *migration-database
 
   auth-service:
     environment:

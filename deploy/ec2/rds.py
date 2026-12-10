@@ -95,7 +95,9 @@ def main():
     env.update(FRAUD_RDS_MODE='1', FRAUD_RDS_HOST=host, FRAUD_RDS_PORT=str(port), FRAUD_RDS_DATABASE=database,
                FRAUD_RDS_USER=user, FRAUD_RDS_PASSWORD=password, FRAUD_RDS_CA_FILE=str(Path(ca).resolve()),
                FRAUD_RDS_KEYCLOAK_JDBC_URL=f'jdbc:postgresql://{address}?sslmode=verify-full&sslrootcert={CA_IN_CONTAINER}',
-               EC2_DATABASE_URL=db_url(user, password, {'pool_max_conns': '4', 'pool_min_conns': '0', **settings}))
+               EC2_DATABASE_URL=db_url(user, password, {'pool_max_conns': '4', 'pool_min_conns': '0', **settings}),
+               EC2_MIGRATION_DATABASE_URL=db_url(user, password, {key: value for key, value in settings.items()
+                                                                if not key.startswith('pool_')}))
     env.pop('ANOMALY_TRAINER_DATABASE_URL', None)
     env['FRAUD_RDS_TRAINER'] = '1' if args.trainer_database_url_file else '0'
     if args.trainer_database_url_file:
