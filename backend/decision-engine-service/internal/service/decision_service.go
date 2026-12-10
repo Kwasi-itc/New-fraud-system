@@ -70,6 +70,19 @@ func (r DecisionEvaluationRequest) JSONBody() (json.RawMessage, error) {
 	return json.Marshal(body)
 }
 
+type EvaluationTimings struct {
+	PrepareMicros   int64
+	MetadataMicros  int64
+	ScenariosMicros int64
+	TriggerMicros   int64
+	RulesMicros     int64
+	AnomalyMicros   int64
+	ScreeningMicros int64
+	EvalMicros      int64
+	PersistMicros   int64
+	TotalMicros     int64
+}
+
 type DecisionEvaluationResult struct {
 	ModelRevision  string                   `json:"model_revision,omitempty"`
 	Triggered      bool                     `json:"triggered"`
@@ -79,12 +92,14 @@ type DecisionEvaluationResult struct {
 	// test-run evaluation for the live-vs-draft comparison.
 	semantics     string
 	stableRuleIDs map[string]string
+	Timings       EvaluationTimings `json:"-"`
 }
 
 type MultiScenarioEvaluationResult struct {
 	ModelRevision string                     `json:"model_revision,omitempty"`
 	ObjectID      string                     `json:"object_id"`
 	Results       []DecisionEvaluationResult `json:"results"`
+	Timings       EvaluationTimings          `json:"-"`
 }
 
 const decisionEvaluationCacheTTL = 30 * time.Second
@@ -483,10 +498,12 @@ func (s DecisionService) evaluateScenario(
 	aggregateCache *asteval.AggregateResultCache,
 	evaluationNow time.Time,
 ) (result DecisionEvaluationResult, err error) {
+	prepareStartedAt := time.Now()
 	req, err = s.prepare(ctx, tenantID, req)
 	if err != nil {
 		return DecisionEvaluationResult{}, err
 	}
+	prepareMicros := time.Since(prepareStartedAt).Microseconds()
 	timingStartedAt := time.Now()
 	stageStartedAt := timingStartedAt
 	timings := make(map[string]int64, 20)
@@ -608,7 +625,11 @@ func (s DecisionService) evaluateScenario(
 			0,
 			s.dbPoolStatsAttrs(poolStatsBefore, hasPoolStats)...,
 		)
-		return DecisionEvaluationResult{Triggered: false, ModelRevision: model.RevisionID}, nil
+		return DecisionEvaluationResult{
+			Triggered:     false,
+			ModelRevision: model.RevisionID,
+			Timings:       buildSingleScenarioTimings(prepareMicros, timings, timingStartedAt),
+		}, nil
 	}
 
 	currentStage = "rules_list"
@@ -907,7 +928,21 @@ func (s DecisionService) evaluateScenario(
 		Triggered:      true,
 		Decision:       &stored,
 		RuleExecutions: storedExecs,
+		Timings:        buildSingleScenarioTimings(prepareMicros, timings, timingStartedAt),
 	}, nil
+}
+
+func buildSingleScenarioTimings(prepareMicros int64, timings map[string]int64, startedAt time.Time) EvaluationTimings {
+	return EvaluationTimings{
+		PrepareMicros:   prepareMicros,
+		MetadataMicros:  timings["scenario_get_us"] + timings["iteration_get_us"] + timings["rules_list_us"] + timings["snoozes_list_us"],
+		TriggerMicros:   timings["trigger_eval_us"],
+		RulesMicros:     timings["rules_eval_us"],
+		AnomalyMicros:   timings["anomaly_features_us"] + timings["anomaly_shadow_us"],
+		ScreeningMicros: timings["inline_screening_us"],
+		PersistMicros:   timings["tx_total_us"],
+		TotalMicros:     prepareMicros + time.Since(startedAt).Microseconds(),
+	}
 }
 
 func logDecisionEvaluationTimings(
@@ -2311,14 +2346,19 @@ func (s DecisionService) EvaluateAllLiveScenarios(
 		s.evaluationMetrics.recordMulti(time.Since(startedAt), len(result.Results), err)
 	}()
 	cacheStatsBefore, hasCacheStats := s.snapshotCacheStats()
+	prepareStartedAt := time.Now()
 	req, err = s.prepare(ctx, tenantID, req)
 	if err != nil {
 		return MultiScenarioEvaluationResult{}, err
 	}
+	prepareMicros := time.Since(prepareStartedAt).Microseconds()
+
+	scenariosStartedAt := time.Now()
 	scenarios, err := s.getLiveScenariosByTriggerObject(ctx, tenantID, req.ObjectType)
 	if err != nil {
 		return MultiScenarioEvaluationResult{}, err
 	}
+	scenariosMicros := time.Since(scenariosStartedAt).Microseconds()
 
 	results := MultiScenarioEvaluationResult{
 		ModelRevision: req.prepared.model.RevisionID,
@@ -2329,10 +2369,14 @@ func (s DecisionService) EvaluateAllLiveScenarios(
 	aggregateCache := asteval.NewAggregateResultCache()
 	evaluationNow := s.clock.Now()
 	plans := make([]stagedDecision, len(scenarios))
+	var anomalyMicros int64
 	if len(scenarios) > 0 {
+		anomalyStartedAt := time.Now()
 		req.anomaly = s.anomalyRequestFor(ctx, tenantID, req, evaluationNow)
+		anomalyMicros = time.Since(anomalyStartedAt).Microseconds()
 	}
 
+	evalStartedAt := time.Now()
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(resolveScenarioEvaluationConcurrency(s.scenarioEvaluationConcurrency, len(scenarios)))
 	for i, scn := range scenarios {
@@ -2353,6 +2397,15 @@ func (s DecisionService) EvaluateAllLiveScenarios(
 	if err := group.Wait(); err != nil {
 		return MultiScenarioEvaluationResult{}, err
 	}
+	evalMicros := time.Since(evalStartedAt).Microseconds()
+	var metadataMicros, triggerMicros, rulesMicros, screeningMicros int64
+	for i := range results.Results {
+		t := results.Results[i].Timings
+		metadataMicros += t.MetadataMicros
+		triggerMicros += t.TriggerMicros
+		rulesMicros += t.RulesMicros
+		screeningMicros += t.ScreeningMicros
+	}
 	hasStaged := false
 	for i := range plans {
 		if plans[i].save != nil {
@@ -2360,7 +2413,9 @@ func (s DecisionService) EvaluateAllLiveScenarios(
 			break
 		}
 	}
+	var persistMicros int64
 	if hasStaged {
+		persistStartedAt := time.Now()
 		if e := s.txManager.Run(ctx, func(store ports.MutationStore) error {
 			for i := range plans {
 				if plans[i].save != nil {
@@ -2374,11 +2429,24 @@ func (s DecisionService) EvaluateAllLiveScenarios(
 			return MultiScenarioEvaluationResult{}, e
 		}
 		req.anomaly.afterCommit()
+		persistMicros = time.Since(persistStartedAt).Microseconds()
 		for i := range plans {
 			if plans[i].save != nil {
 				results.Results[i] = plans[i].result
 			}
 		}
+	}
+	results.Timings = EvaluationTimings{
+		PrepareMicros:   prepareMicros,
+		ScenariosMicros: scenariosMicros,
+		MetadataMicros:  metadataMicros,
+		TriggerMicros:   triggerMicros,
+		RulesMicros:     rulesMicros,
+		AnomalyMicros:   anomalyMicros,
+		ScreeningMicros: screeningMicros,
+		EvalMicros:      evalMicros,
+		PersistMicros:   persistMicros,
+		TotalMicros:     time.Since(startedAt).Microseconds(),
 	}
 	if hasCacheStats {
 		cacheDelta := s.snapshotCacheStatsOrZero(cacheStatsBefore, hasCacheStats)

@@ -23,11 +23,22 @@ type ValidationError struct {
 	Message  string `json:"message"`
 }
 
+type IngestTimings struct {
+	ModelMicros    int64
+	ValidateMicros int64
+	UpsertMicros   int64
+	AuditMicros    int64
+	CommitMicros   int64
+	TxMicros       int64
+	TotalMicros    int64
+}
+
 type RecordResult struct {
-	ObjectID   string `json:"object_id"`
-	Action     string `json:"action"`
-	RevisionID string `json:"revision_id"`
-	Replayed   bool   `json:"replayed"`
+	ObjectID   string        `json:"object_id"`
+	Action     string        `json:"action"`
+	RevisionID string        `json:"revision_id"`
+	Replayed   bool          `json:"replayed"`
+	Timings    IngestTimings `json:"-"`
 }
 
 type UploadLogStatus string

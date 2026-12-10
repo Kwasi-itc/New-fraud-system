@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -222,19 +223,24 @@ func (h IngestHandler) AggregateRecords(c *gin.Context) {
 }
 
 func (h IngestHandler) ingest(c *gin.Context, mode ingestion.Mode) {
+	handlerStart := time.Now()
 	tenantID, err := uuid.Parse(c.Param("tenantId"))
 	if err != nil {
 		writeBadRequest(c, "invalid tenantId", "tenant_id", c.Param("tenantId"), "object_type", c.Param("objectType"), "mode", mode)
 		return
 	}
 
+	bindStart := time.Now()
 	var payload map[string]any
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		writeBadRequest(c, "request body must be a JSON object", "tenant_id", tenantID.String(), "object_type", c.Param("objectType"), "mode", mode)
 		return
 	}
+	bindMicros := time.Since(bindStart).Microseconds()
 
+	queueStart := time.Now()
 	release, ok := h.tryAcquireWriteSlot(c, "ingest")
+	queueMicros := time.Since(queueStart).Microseconds()
 	if !ok {
 		if h.writePathOverloadMode == "defer_async" {
 			h.deferIngest(c, tenantID, c.Param("objectType"), mode, payload)
@@ -272,12 +278,29 @@ func (h IngestHandler) ingest(c *gin.Context, mode ingestion.Mode) {
 	}
 
 	logHandlerSuccess(c, "ingest completed", "tenant_id", tenantID.String(), "object_type", c.Param("objectType"), "mode", mode, "object_id", result.ObjectID, "action", result.Action, "replayed", result.Replayed, "revision_id", result.RevisionID)
+	c.Header("Server-Timing", formatIngestServerTiming(bindMicros, queueMicros, result.Timings, time.Since(handlerStart).Microseconds()))
 	c.JSON(http.StatusOK, gin.H{
 		"result": dto.AdaptIngestResult(result),
 	})
 }
 
+func formatIngestServerTiming(bindMicros, queueMicros int64, t ingestion.IngestTimings, handlerTotalMicros int64) string {
+	return fmt.Sprintf(
+		"bind;dur=%.2f, queue;dur=%.2f, model;dur=%.2f, validate;dur=%.2f, upsert;dur=%.2f, audit;dur=%.2f, commit;dur=%.2f, tx;dur=%.2f, total;dur=%.2f",
+		float64(bindMicros)/1000.0,
+		float64(queueMicros)/1000.0,
+		float64(t.ModelMicros)/1000.0,
+		float64(t.ValidateMicros)/1000.0,
+		float64(t.UpsertMicros)/1000.0,
+		float64(t.AuditMicros)/1000.0,
+		float64(t.CommitMicros)/1000.0,
+		float64(t.TxMicros)/1000.0,
+		float64(handlerTotalMicros)/1000.0,
+	)
+}
+
 func (h IngestHandler) deferIngest(c *gin.Context, tenantID uuid.UUID, objectType string, mode ingestion.Mode, payload map[string]any) {
+	deferStart := time.Now()
 	execution, err := h.deferredIngestService.Create(
 		c.Request.Context(),
 		tenantID,
@@ -292,6 +315,7 @@ func (h IngestHandler) deferIngest(c *gin.Context, tenantID uuid.UUID, objectTyp
 	}
 
 	logHandlerSuccess(c, "ingest deferred due to write path saturation", "tenant_id", tenantID.String(), "object_type", objectType, "mode", mode, "deferred_ingest_id", execution.ID)
+	c.Header("Server-Timing", fmt.Sprintf("enqueue;dur=%.2f, total;dur=%.2f", float64(time.Since(deferStart).Microseconds())/1000.0, float64(time.Since(deferStart).Microseconds())/1000.0))
 	c.JSON(http.StatusAccepted, gin.H{
 		"deferred_ingest": gin.H{
 			"id":           execution.ID,

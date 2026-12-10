@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -73,15 +74,19 @@ func NewIngestService(
 }
 
 func (s IngestService) Ingest(ctx context.Context, input IngestInput) (ingestion.RecordResult, []ingestion.ValidationError, error) {
+	ingestStart := time.Now()
 	model, err := s.readTableModel(ctx, input.TenantID, input.ObjectType)
 	if err != nil {
 		return ingestion.RecordResult{}, nil, err
 	}
+	modelMicros := time.Since(ingestStart).Microseconds()
 	if !model.Writable {
 		return ingestion.RecordResult{}, nil, fmt.Errorf("tenant is not writable for ingestion")
 	}
 
+	validateStart := time.Now()
 	normalized, objectID, validationErrors := ingestion.ValidateRecord(model, input.ObjectType, input.Payload, input.Mode)
+	validateMicros := time.Since(validateStart).Microseconds()
 	now := s.clock.Now()
 	if len(validationErrors) > 0 {
 		stampObjectID(validationErrors, objectID)
@@ -108,6 +113,9 @@ func (s IngestService) Ingest(ctx context.Context, input IngestInput) (ingestion
 		return ingestion.RecordResult{}, nil, err
 	}
 
+	txStart := time.Now()
+	var upsertMicros int64
+	var auditMicros int64
 	var result ingestion.RecordResult
 	err = s.txManager.Run(ctx, func(store ports.MutationStore) error {
 		if input.IdempotencyKey != nil {
@@ -130,7 +138,9 @@ func (s IngestService) Ingest(ctx context.Context, input IngestInput) (ingestion
 			}
 		}
 
+		upsertStart := time.Now()
 		action, err := store.TenantWriter().UpsertRecord(ctx, model, input.ObjectType, normalized, input.Mode, now)
+		upsertMicros = time.Since(upsertStart).Microseconds()
 		if err != nil {
 			return err
 		}
@@ -163,6 +173,7 @@ func (s IngestService) Ingest(ctx context.Context, input IngestInput) (ingestion
 			"record":      normalized,
 			"ingested_at": now,
 		})
+		auditStart := time.Now()
 		if err := store.RecordIngestion(ctx, audit, ingestion.OutboxEvent{
 			ID:            s.idGenerator.New().String(),
 			TenantID:      input.TenantID.String(),
@@ -175,6 +186,7 @@ func (s IngestService) Ingest(ctx context.Context, input IngestInput) (ingestion
 		}); err != nil {
 			return err
 		}
+		auditMicros = time.Since(auditStart).Microseconds()
 
 		result = ingestion.RecordResult{
 			ObjectID:   objectID,
@@ -202,6 +214,20 @@ func (s IngestService) Ingest(ctx context.Context, input IngestInput) (ingestion
 	})
 	if err != nil {
 		return ingestion.RecordResult{}, nil, err
+	}
+	txMicros := time.Since(txStart).Microseconds()
+	commitMicros := txMicros - upsertMicros - auditMicros
+	if commitMicros < 0 {
+		commitMicros = 0
+	}
+	result.Timings = ingestion.IngestTimings{
+		ModelMicros:    modelMicros,
+		ValidateMicros: validateMicros,
+		UpsertMicros:   upsertMicros,
+		AuditMicros:    auditMicros,
+		CommitMicros:   commitMicros,
+		TxMicros:       txMicros,
+		TotalMicros:    time.Since(ingestStart).Microseconds(),
 	}
 
 	return result, nil, nil

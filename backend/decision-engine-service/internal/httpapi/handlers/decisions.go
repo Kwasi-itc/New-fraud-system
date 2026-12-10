@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,18 +50,23 @@ func NewDecisionHandler(decisionService service.DecisionService, executionServic
 }
 
 func (h DecisionHandler) EvaluateScenario(c *gin.Context) {
+	handlerStart := time.Now()
+	bindStart := time.Now()
 	var req dto.EvaluateDecisionRequest
 	if err := bindEvaluationJSON(c, &req); err != nil {
 		writeBadRequestError(c, "invalid_request", "evaluate scenario request is invalid", err)
 		return
 	}
+	bindMicros := time.Since(bindStart).Microseconds()
 	tenantID := c.Param("tenantId")
 	scenarioID := c.Param("scenarioId")
 	if h.shouldForceAsyncForObjectType(req.ObjectType) || h.liveDecisionsAsyncOnly() {
 		h.deferAsyncScenarioExecution(c, tenantID, scenarioID, req.ObjectID, req.ObjectType, req.Fields)
 		return
 	}
+	queueStart := time.Now()
 	release, ok := h.tryAcquireLiveSlot(c)
+	queueMicros := time.Since(queueStart).Microseconds()
 	if !ok {
 		h.deferAsyncScenarioExecution(c, tenantID, scenarioID, req.ObjectID, req.ObjectType, req.Fields)
 		return
@@ -81,21 +87,27 @@ func (h DecisionHandler) EvaluateScenario(c *gin.Context) {
 		return
 	}
 	logHandlerSuccess(c, "evaluate scenario completed", "tenant_id", tenantID, "scenario_id", scenarioID, "object_id", req.ObjectID, "object_type", req.ObjectType, "triggered", result.Triggered)
+	c.Header("Server-Timing", formatSingleDecisionServerTiming(bindMicros, queueMicros, result.Timings, time.Since(handlerStart).Microseconds()))
 	c.JSON(http.StatusOK, gin.H{"result": dto.AdaptDecisionEvaluation(result)})
 }
 
 func (h DecisionHandler) CreateDecision(c *gin.Context) {
+	handlerStart := time.Now()
+	bindStart := time.Now()
 	var req dto.CreateDecisionRequest
 	if err := bindEvaluationJSON(c, &req); err != nil {
 		writeBadRequestError(c, "invalid_request", "create decision request is invalid", err)
 		return
 	}
+	bindMicros := time.Since(bindStart).Microseconds()
 	tenantID := c.Param("tenantId")
 	if h.shouldForceAsyncForObjectType(req.ObjectType) || h.liveDecisionsAsyncOnly() {
 		h.deferAsyncScenarioExecution(c, tenantID, req.ScenarioID, req.ObjectID, req.ObjectType, req.Fields)
 		return
 	}
+	queueStart := time.Now()
 	release, ok := h.tryAcquireLiveSlot(c)
+	queueMicros := time.Since(queueStart).Microseconds()
 	if !ok {
 		h.deferAsyncScenarioExecution(c, tenantID, req.ScenarioID, req.ObjectID, req.ObjectType, req.Fields)
 		return
@@ -115,21 +127,27 @@ func (h DecisionHandler) CreateDecision(c *gin.Context) {
 		return
 	}
 	logHandlerSuccess(c, "create decision completed", "tenant_id", tenantID, "scenario_id", req.ScenarioID, "object_id", req.ObjectID, "object_type", req.ObjectType, "triggered", result.Triggered)
+	c.Header("Server-Timing", formatSingleDecisionServerTiming(bindMicros, queueMicros, result.Timings, time.Since(handlerStart).Microseconds()))
 	c.JSON(http.StatusOK, gin.H{"result": dto.AdaptDecisionEvaluation(result)})
 }
 
 func (h DecisionHandler) CreateAllDecisions(c *gin.Context) {
+	handlerStart := time.Now()
+	bindStart := time.Now()
 	var req dto.EvaluateDecisionRequest
 	if err := bindEvaluationJSON(c, &req); err != nil {
 		writeBadRequestError(c, "invalid_request", "create all decisions request is invalid", err)
 		return
 	}
+	bindMicros := time.Since(bindStart).Microseconds()
 	tenantID := c.Param("tenantId")
 	if h.shouldForceAsyncForObjectType(req.ObjectType) || h.liveDecisionsAsyncOnly() {
 		h.deferAsyncAllScenariosExecution(c, tenantID, req.ObjectID, req.ObjectType, req.Fields)
 		return
 	}
+	queueStart := time.Now()
 	release, ok := h.tryAcquireLiveSlot(c)
+	queueMicros := time.Since(queueStart).Microseconds()
 	if !ok {
 		h.deferAsyncAllScenariosExecution(c, tenantID, req.ObjectID, req.ObjectType, req.Fields)
 		return
@@ -149,7 +167,42 @@ func (h DecisionHandler) CreateAllDecisions(c *gin.Context) {
 		return
 	}
 	logHandlerSuccess(c, "create all decisions completed", "tenant_id", tenantID, "object_id", req.ObjectID, "object_type", req.ObjectType, "result_count", len(result.Results))
+	c.Header("Server-Timing", formatMultiDecisionServerTiming(bindMicros, queueMicros, result.Timings, time.Since(handlerStart).Microseconds()))
 	c.JSON(http.StatusOK, gin.H{"result": dto.AdaptMultiDecisionEvaluation(result)})
+}
+
+func formatSingleDecisionServerTiming(bindMicros, queueMicros int64, t service.EvaluationTimings, handlerTotalMicros int64) string {
+	return fmt.Sprintf(
+		"bind;dur=%.2f, queue;dur=%.2f, prepare;dur=%.2f, metadata;dur=%.2f, trigger;dur=%.2f, rules;dur=%.2f, anomaly;dur=%.2f, screening;dur=%.2f, persist;dur=%.2f, total;dur=%.2f",
+		float64(bindMicros)/1000.0,
+		float64(queueMicros)/1000.0,
+		float64(t.PrepareMicros)/1000.0,
+		float64(t.MetadataMicros)/1000.0,
+		float64(t.TriggerMicros)/1000.0,
+		float64(t.RulesMicros)/1000.0,
+		float64(t.AnomalyMicros)/1000.0,
+		float64(t.ScreeningMicros)/1000.0,
+		float64(t.PersistMicros)/1000.0,
+		float64(handlerTotalMicros)/1000.0,
+	)
+}
+
+func formatMultiDecisionServerTiming(bindMicros, queueMicros int64, t service.EvaluationTimings, handlerTotalMicros int64) string {
+	return fmt.Sprintf(
+		"bind;dur=%.2f, queue;dur=%.2f, prepare;dur=%.2f, scenarios;dur=%.2f, metadata;dur=%.2f, trigger;dur=%.2f, rules;dur=%.2f, anomaly;dur=%.2f, screening;dur=%.2f, eval;dur=%.2f, persist;dur=%.2f, total;dur=%.2f",
+		float64(bindMicros)/1000.0,
+		float64(queueMicros)/1000.0,
+		float64(t.PrepareMicros)/1000.0,
+		float64(t.ScenariosMicros)/1000.0,
+		float64(t.MetadataMicros)/1000.0,
+		float64(t.TriggerMicros)/1000.0,
+		float64(t.RulesMicros)/1000.0,
+		float64(t.AnomalyMicros)/1000.0,
+		float64(t.ScreeningMicros)/1000.0,
+		float64(t.EvalMicros)/1000.0,
+		float64(t.PersistMicros)/1000.0,
+		float64(handlerTotalMicros)/1000.0,
+	)
 }
 
 func (h DecisionHandler) GetDecision(c *gin.Context) {
