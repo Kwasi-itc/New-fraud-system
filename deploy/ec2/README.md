@@ -240,6 +240,9 @@ budget (section 4 lists this deployment's pool values). Optional components are
 enabled through `.local/ec2/compose.env`, which `configure` preserves:
 
 - `ENABLE_ROLLUP_AGGREGATES='true'` turns on ingestion rollups and profiles.
+- `PROFILE_REFRESH_INTERVAL` defaults to `1h`. For a demo deployment, use `30s`
+  so `tools/local-demo/demo.sh seed` can observe the first profile refresh
+  after backfill, before its 10-minute wait expires.
 - `GEOIP_ASN_MMDB_PATH` (plus the file in `GEOIP_ASN_MMDB_HOST_DIR`): network-owner
   lookups (guide section 6.1).
 - `ANOMALY_TRAINER_DATABASE_URL`: when nonempty, `run.sh` adds

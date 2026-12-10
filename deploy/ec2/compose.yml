@@ -123,7 +123,9 @@ services:
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-worker.env
     restart: unless-stopped
-    environment: *runtime
+    environment:
+      <<: *runtime
+      PROFILE_REFRESH_INTERVAL: ${PROFILE_REFRESH_INTERVAL:-1h}
     volumes:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/public-keys.json:/run/secrets/public-keys.json:ro
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-worker-private.pem:/run/secrets/ingestion-worker-private.pem:ro

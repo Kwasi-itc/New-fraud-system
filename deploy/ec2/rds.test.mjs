@@ -59,13 +59,14 @@ test('merged configuration has no active local database and preserves ordered mi
     EC2_PUBLIC_ORIGIN: 'https://fraud.example.test', EC2_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full&pool_max_conns=4&pool_min_conns=0',
     EC2_MIGRATION_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full',
     EC2_POSTGRES_VOLUME: 'fraud-ec2_postgres_data', FRAUD_RDS_HOST: host, FRAUD_RDS_PORT: '5432', FRAUD_RDS_DATABASE: 'fraud',
-    FRAUD_RDS_USER: 'fraud_owner', FRAUD_RDS_PASSWORD: 'fixture',
+    FRAUD_RDS_USER: 'fraud_owner', FRAUD_RDS_PASSWORD: 'fixture', PROFILE_REFRESH_INTERVAL: '',
     FRAUD_RDS_KEYCLOAK_JDBC_URL: 'jdbc:postgresql://db.example.test:5432/fraud?sslmode=verify-full', FRAUD_RDS_CA_FILE: ca };
   const files = ['docker-compose.yml', 'docker-compose.gateway.yml', 'deploy/ec2/compose.yml', 'deploy/ec2/compose.rds.yml'];
   const r = spawnSync('docker', ['compose', '-p', 'fraud-ec2', ...files.flatMap(f => ['-f', f]), 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const { services } = JSON.parse(r.stdout);
   assert.equal(services.postgres, undefined);
+  assert.equal(services['ingestion-worker'].environment.PROFILE_REFRESH_INTERVAL, '1h');
   for (const [name, service] of Object.entries(services)) {
     assert.equal(service.depends_on?.postgres, undefined);
     if (service.environment?.DATABASE_URL) {
@@ -84,11 +85,12 @@ test('merged configuration has no active local database and preserves ordered mi
   const officeOrigin = 'http://203.0.113.10:8098';
   const privateFiles = [...files, 'deploy/ec2/compose.private-http.yml'];
   const privateEnv = { ...env, EC2_DOMAIN: '', EC2_ACME_EMAIL: '', EC2_PUBLIC_ORIGIN: officeOrigin,
-    EC2_PRIVATE_IP: '10.20.1.8', EC2_HTTP_PORT: '8098' };
+    EC2_PRIVATE_IP: '10.20.1.8', EC2_HTTP_PORT: '8098', PROFILE_REFRESH_INTERVAL: '30s' };
   const p = spawnSync('docker', ['compose', '-p', 'fraud-ec2', ...privateFiles.flatMap(f => ['-f', f]), 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, env: privateEnv, encoding: 'utf8' });
   assert.equal(p.status, 0, p.stderr);
   const privateServices = JSON.parse(p.stdout).services;
   assert.equal(privateServices.postgres, undefined);
+  assert.equal(privateServices['ingestion-worker'].environment.PROFILE_REFRESH_INTERVAL, '30s');
   assert.equal(privateServices['tls-edge'], undefined);
   assert.deepEqual(Object.keys(privateServices).filter(name => privateServices[name].ports?.length), ['api-gateway']);
   assert.equal(privateServices['api-gateway'].ports[0].host_ip, '10.20.1.8');
