@@ -14,15 +14,21 @@ re-running `seed` is safe.
 from __future__ import annotations
 
 import argparse
+import fcntl
+import ipaddress
 import json
 import os
 import random
+import re
 import secrets
 import signal
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -51,19 +57,95 @@ ROLE_ANALYST = "case_investigator"
 # --- configuration and state -------------------------------------------------------------------
 
 class Config:
-    def __init__(self) -> None:
-        env = read_env(DEMO_DIR / "demo.env")
+    def __init__(self, seed_args: argparse.Namespace | None = None) -> None:
+        self.project = None
+        self.demo_dir = DEMO_DIR
+        self.identity_dir = DEMO_DIR / "auth-provider"
+        self.connect_host = None
+        self.containers: dict[str, str] = {}
+        if seed_args and seed_args.compose_project:
+            self.project = seed_args.compose_project
+            self.connect_host = seed_args.connect_host
+            self.identity_dir = seed_args.identity_dir.resolve()
+            self.demo_dir = (seed_args.demo_dir or ROOT / ".local" / f"demo-seed-{self.project}").resolve()
+            if self.demo_dir == DEMO_DIR.resolve() or self.demo_dir == self.identity_dir:
+                raise DemoError("use a separate --demo-dir for the deployment's demo state")
+            for name in ("keycloak.env", "platform-admin-cli.env", "platform-admin-cli-private.pem"):
+                if not (self.identity_dir / name).is_file():
+                    raise DemoError(f"missing {name} in --identity-dir")
+            kc = read_env(self.identity_dir / "keycloak.env")
+            if not all(kc.get(k) for k in ("KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD")):
+                raise DemoError("--identity-dir lacks Keycloak bootstrap administrator credentials")
+            self.origin = seed_args.origin
+            self.check_containers()
+            self.demo_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if self.demo_dir.stat().st_mode & 0o077:
+                raise DemoError("--demo-dir must be private (chmod 700)")
+            env_path = self.demo_dir / "demo.env"
+            if not env_path.exists():
+                defaults = {
+                    "DEMO_ADMIN_A_EMAIL": "admin.wallet@demo.local",
+                    "DEMO_ANALYST_A_EMAIL": "analyst.wallet@demo.local",
+                    "DEMO_ADMIN_B_EMAIL": "admin.disbursements@demo.local",
+                    "DEMO_ANALYST_B_EMAIL": "analyst.disbursements@demo.local",
+                }
+                defaults.update({key: f"Demo-{secrets.token_hex(18)}" for key, _ in ACCOUNT_KEYS})
+                defaults.update(starter_mod.env_additions(defaults))
+                fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.writelines(f"{key}={value}\n" for key, value in defaults.items())
+            elif env_path.is_symlink() or not env_path.is_file() or env_path.stat().st_mode & 0o077:
+                raise DemoError("deployment demo.env must be a private regular file (chmod 600)")
+        env = read_env(self.demo_dir / "demo.env")
         if not env:
             raise DemoError("missing .local/demo/demo.env; run `tools/local-demo/demo.sh up` first")
         self.env = env
         self.port = env.get("DEMO_PORT", "8098")
-        self.origin = f"http://localhost:{self.port}"
+        if not self.project:
+            self.origin = f"http://localhost:{self.port}"
         self.issuer = f"{self.origin}/identity/realms/fraud"
         self.passwords = account_passwords(env)
         # A fixed is_novel lookback when set; otherwise seed uses the longest one the seen-value sets'
         # coverage allows (demo_novelty.longest_valid_lookback) and rolls it out to the live scenarios.
         self.novelty_override = env.get("DEMO_NOVELTY_LOOKBACK", "").strip()
         self.tenants = specs.tenants(self.novelty_override or novelty.MIN_LOOKBACK)
+        if self.project:
+            required = [f"{prefix}_EMAIL" for _, prefix in ACCOUNT_KEYS] + [starter_mod.EMAIL_KEY, starter_mod.PASSWORD_KEY]
+            if any(not env.get(key) for key in required):
+                raise DemoError("deployment demo.env is missing demo account settings")
+            emails = [email.lower() for spec in [*self.tenants, starter_mod.SPEC] for email, _, _ in self.users(spec)]
+            if len(set(emails)) != len(emails) or any(not email.endswith("@demo.local") for email in emails):
+                raise DemoError("deployment demo accounts must have distinct @demo.local addresses")
+
+    def check_containers(self) -> None:
+        services = ("keycloak", "auth-service", "api-gateway") if self.connect_host else ("keycloak", "auth-service")
+        for service in services:
+            output = docker_output(["ps", "--filter", f"label=com.docker.compose.project={self.project}",
+                                    "--filter", f"label=com.docker.compose.service={service}",
+                                    "--filter", "label=com.docker.compose.oneoff=False", "--format", "{{.ID}}"])
+            if len(output.splitlines()) != 1:
+                raise DemoError(f"expected one running {service} container in Compose project {self.project}")
+            self.containers[service] = output
+        issuer = json.dumps(f"OIDC_ISSUER_URL={self.origin}/identity/realms/fraud")
+        template = '{{range .Config.Env}}{{if eq . ' + issuer + '}}match{{end}}{{end}}'
+        if docker_output(["inspect", "--format", template, self.containers["auth-service"]]) != "match":
+            raise DemoError("--origin does not match the OIDC issuer configured in the target auth-service")
+        if self.connect_host:
+            bindings = json.loads(docker_output(["inspect", "--format", '{{json (index .NetworkSettings.Ports "8080/tcp")}}',
+                                                 self.containers["api-gateway"]]))
+            port = str(urlsplit(self.origin).port or 80)
+            if {"HostIp": self.connect_host, "HostPort": port} not in (bindings or []):
+                raise DemoError("--connect-host and the origin port do not match the target gateway's published bind")
+
+    def exec(self, service: str, argv: list[str], env: dict[str, str] | None = None) -> str:
+        if not self.project:
+            return compose_exec(service, argv, env=env)
+        flags = [part for key in (env or {}) for part in ("-e", key)]
+        return docker_output(["exec", *flags, self.containers[service], *argv], env=env)
+
+    def admin(self, method: str, path: str, *args: Any, **kwargs: Any) -> Any:
+        return admin_call(self.origin, method, path, *args, **kwargs, identity_dir=self.identity_dir,
+                          connect_host=self.connect_host)
 
     def display_name(self, spec: specs.TenantSpec) -> str:
         return self.env.get(spec.name_env) or spec.default_name
@@ -87,7 +169,18 @@ class Config:
         raise DemoError(f"{email} is not one of the demo accounts in demo.env")
 
     def session(self, email: str) -> BffSession:
-        return BffSession(self.origin, email, self.password(email))
+        return BffSession(self.origin, email, self.password(email), connect_host=self.connect_host)
+
+
+def docker_output(args: list[str], env: dict[str, str] | None = None) -> str:
+    try:
+        result = subprocess.run(["docker", *args], env={**os.environ, **(env or {})}, capture_output=True,
+                                text=True, timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DemoError(f"cannot complete docker {args[0]}") from exc
+    if result.returncode != 0:
+        raise DemoError(f"docker {args[0]} failed (exit {result.returncode}); check the target containers and credentials")
+    return result.stdout.strip()
 
 
 # demo.env keys of the four demo accounts: (password key, email/password prefix).
@@ -135,13 +228,19 @@ def ensure_account_passwords() -> list[str]:
     return added
 
 
-def load_state() -> dict[str, Any]:
-    return json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+def load_state(path: Path = STATE_FILE) -> dict[str, Any]:
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
-def save_state(state: dict[str, Any]) -> None:
-    STATE_FILE.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
-    os.chmod(STATE_FILE, 0o600)
+def save_state(state: dict[str, Any], path: Path = STATE_FILE) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(json.dumps(state, indent=2, sort_keys=True) + "\n")
+            handle.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def tenant_state(state: dict[str, Any], slug: str) -> dict[str, Any]:
@@ -181,7 +280,7 @@ def wait_for(description: str, check: Callable[[], Any], timeout: float, interva
 
 def keycloak_admin_script(body: str) -> str:
     kcadm = "/opt/keycloak/bin/kcadm.sh"
-    return f"""set -e
+    return f"""set -euo pipefail
 cfgfile=$(mktemp /tmp/fraud-demo-kcadm.XXXXXX)
 trap 'rm -f "$cfgfile"' EXIT
 {kcadm} config credentials --config "$cfgfile" --server http://localhost:8080/identity --realm master \\
@@ -219,36 +318,40 @@ def sync_passwords(cfg: Config, args: argparse.Namespace) -> None:
                 log(f"{email}: no Keycloak user yet (`demo.sh seed` creates it)")
 
 
-def keycloak_user(cfg: Config, email: str, display: str) -> str:
-    """Create (or reset) a Keycloak user in realm `fraud` with Keycloak's admin CLI; return its subject id."""
-    kc = read_env(DEMO_DIR / "auth-provider" / "keycloak.env")
+def keycloak_user(cfg: Config, email: str, display: str, known_subject: str = "") -> str:
+    """Create a demo user; only the local workflow resets existing passwords."""
+    kc = read_env(cfg.identity_dir / "keycloak.env")
     kcadm = "/opt/keycloak/bin/kcadm.sh"
-    cfgfile = "/tmp/fraud-demo-kcadm.config"
+    cfgfile = '"$cfgfile"'
     first, _, last = display.partition(" ")
-    script = f"""set -e
-{kcadm} config credentials --config {cfgfile} --server http://localhost:8080/identity --realm master \
-  --user "$KC_ADMIN_USER" --password "$KC_ADMIN_PASSWORD" >/dev/null
+    script = keycloak_admin_script(f"""
 existing="$({kcadm} get users --config {cfgfile} -r fraud -q exact=true -q username="$DEMO_EMAIL" --fields id | tr -d ' \\n')"
 if [ -z "$existing" ] || [ "$existing" = "[]" ]; then
   {kcadm} create users --config {cfgfile} -r fraud -s username="$DEMO_EMAIL" -s email="$DEMO_EMAIL" -s emailVerified=true \
     -s enabled=true -s firstName="$DEMO_FIRST" -s lastName="$DEMO_LAST" >/dev/null
+  {kcadm} set-password --config {cfgfile} -r fraud --username "$DEMO_EMAIL" --new-password "$DEMO_PASSWORD" >/dev/null
+  echo created-demo-user
+elif [ "$DEMO_DEPLOYMENT" = 0 ]; then
+  {kcadm} set-password --config {cfgfile} -r fraud --username "$DEMO_EMAIL" --new-password "$DEMO_PASSWORD" >/dev/null
 fi
-{kcadm} set-password --config {cfgfile} -r fraud --username "$DEMO_EMAIL" --new-password "$DEMO_PASSWORD" >/dev/null
 {kcadm} get users --config {cfgfile} -r fraud -q exact=true -q username="$DEMO_EMAIL" --fields id,username
-"""
-    out = compose_exec("keycloak", ["bash", "-c", script], env={
+""")
+    out = cfg.exec("keycloak", ["bash", "-c", script], env={
         "KC_ADMIN_USER": kc["KC_BOOTSTRAP_ADMIN_USERNAME"], "KC_ADMIN_PASSWORD": kc["KC_BOOTSTRAP_ADMIN_PASSWORD"],
-        "DEMO_EMAIL": email, "DEMO_PASSWORD": cfg.password(email), "DEMO_FIRST": first, "DEMO_LAST": last or "User"})
+        "DEMO_EMAIL": email, "DEMO_PASSWORD": cfg.password(email), "DEMO_FIRST": first, "DEMO_LAST": last or "User",
+        "DEMO_DEPLOYMENT": "1" if cfg.project else "0"})
     start = out.find("[")
     users = json.loads(out[start:]) if start >= 0 else []
     match = [u for u in users if u.get("username", "").lower() == email.lower()]
     if len(match) != 1:
         raise DemoError(f"Keycloak user {email} not found after creation: {out[:300]}")
+    if cfg.project and "created-demo-user" not in out[:start].splitlines() and match[0]["id"] != known_subject:
+        raise DemoError(f"refusing to use existing Keycloak account {email} not recorded in this demo state")
     return match[0]["id"]
 
 
 def provision_platform_user(cfg: Config, tenant_id: str, subject: str, display: str, role: str) -> str:
-    out = compose_exec("auth-service", ["/app/admin", "-action", "provision", "-tenant", tenant_id, "-issuer", cfg.issuer,
+    out = cfg.exec("auth-service", ["/app/admin", "-action", "provision", "-tenant", tenant_id, "-issuer", cfg.issuer,
                                         "-subject", subject, "-name", display, "-roles", role])
     for line in out.splitlines():
         if line.startswith("Platform user:"):
@@ -270,63 +373,97 @@ def client_api(cfg: Config, state: dict[str, Any], slug: str) -> ClientApi:
     ts = tenant_state(state, slug)
     if not ts.get("client_id"):
         raise DemoError(f"tenant {slug} has no API client yet; run `demo.sh seed` first")
-    return ClientApi(cfg.origin, ts["tenant_id"], ts["client_id"], DEMO_DIR / "client-keys" / slug)
+    return ClientApi(cfg.origin, ts["tenant_id"], ts["client_id"], cfg.demo_dir / "client-keys" / slug,
+                     connect_host=cfg.connect_host)
 
 
 # --- seed ------------------------------------------------------------------------------------------
 
 def seed(cfg: Config, args: argparse.Namespace) -> None:
-    state = load_state()
+    if not cfg.project:
+        seed_data(cfg)
+        return
+    with (cfg.demo_dir / "seed.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise DemoError("another seed is running in this demo directory") from exc
+        seed_data(cfg)
+
+
+def seed_data(cfg: Config) -> None:
+    path = cfg.demo_dir / "state.json"
+    state = load_state(path)
+    if cfg.project:
+        target = {"origin": cfg.origin, "project": cfg.project}
+        if state and state.get("target") != target:
+            raise DemoError("demo state belongs to a different deployment; choose a separate --demo-dir")
+        state["target"] = target
+        response = cfg.admin("GET", "/v1/tenants")
+        if not isinstance(response, dict) or not isinstance(response.get("tenants"), list):
+            raise DemoError("deployment did not return a valid tenant list")
+        existing = response["tenants"]
+        for spec in [*cfg.tenants, starter_mod.SPEC]:
+            for tenant in existing:
+                if tenant.get("external_key") == spec.slug and tenant["id"] != tenant_state(state, spec.slug).get("tenant_id"):
+                    raise DemoError(f"refusing to seed existing tenant {spec.slug} not recorded in this demo state")
+        save_state(state, path)
     for spec in cfg.tenants:
         seed_tenant_identity(cfg, state, spec)
-        save_state(state)
+        save_state(state, path)
     for spec in cfg.tenants:
         ts = tenant_state(state, spec.slug)
         log(f"== {spec.slug}: signing in as {cfg.users(spec)[0][0]} through the BFF")
         session = cfg.session(cfg.users(spec)[0][0])
         session.login()
         seed_data_model(session, ts, spec)
-        seed_api_client(session, ts, spec)
+        seed_api_client(session, ts, spec, cfg.demo_dir)
         seed_inbox(session, ts, spec)
-        save_state(state)
+        save_state(state, path)
         seed_statistics(session, ts, spec)
-        save_state(state)
+        save_state(state, path)
         seed_anomaly(session, ts, spec)
-        save_state(state)
+        save_state(state, path)
         lookback = novelty_lookback(cfg, session, ts, spec)
         scenario_spec = next(t for t in specs.tenants(lookback) if t.slug == spec.slug)
         if not seed_scenario(session, ts, scenario_spec):
             roll_out_novelty_lookback(session, ts, scenario_spec, lookback)
-        save_state(state)
+        save_state(state, path)
         seed_workflows(session, ts, spec)
         seed_monitors(session, ts, spec)
-        save_state(state)
+        save_state(state, path)
         seed_entities(cfg, state, spec)
     starter_mod.seed(cfg, state, sys.modules[__name__])  # the empty third tenant (demo_starter.py)
     state["seeded_at"] = datetime.now(UTC).isoformat()
-    save_state(state)
+    save_state(state, path)
     log("seed complete")
 
 
 def seed_tenant_identity(cfg: Config, state: dict[str, Any], spec: specs.TenantSpec) -> None:
     ts = tenant_state(state, spec.slug)
-    tenants = items(admin_call(cfg.origin, "GET", "/v1/tenants"), "tenants")
+    tenants = items(cfg.admin("GET", "/v1/tenants"), "tenants")
     tenant = next((t for t in tenants if t.get("external_key") == spec.slug), None)
     if tenant is None:
-        tenant = admin_call(cfg.origin, "POST", "/v1/tenants", {"name": cfg.display_name(spec), "external_key": spec.slug})["tenant"]
+        tenant = cfg.admin("POST", "/v1/tenants", {"name": cfg.display_name(spec), "external_key": spec.slug})["tenant"]
         log(f"created tenant {spec.slug} ({tenant['id']})")
+    elif cfg.project and tenant["id"] != ts.get("tenant_id"):
+        raise DemoError(f"refusing to seed existing tenant {spec.slug} not recorded in this demo state")
     ts["tenant_id"] = tenant["id"]
+    if cfg.project:
+        save_state(state, cfg.demo_dir / "state.json")
     if tenant.get("status") != "active":
-        admin_call(cfg.origin, "POST", f"/v1/tenants/{tenant['id']}/provision", {}, tenant=tenant["id"], expected=(200, 201, 202))
+        cfg.admin("POST", f"/v1/tenants/{tenant['id']}/provision", {}, tenant=tenant["id"], expected=(200, 201, 202))
         wait_for(f"tenant {spec.slug} to become active", lambda: next(
-            (t for t in items(admin_call(cfg.origin, "GET", "/v1/tenants"), "tenants")
+            (t for t in items(cfg.admin("GET", "/v1/tenants"), "tenants")
              if t["id"] == tenant["id"] and t.get("status") == "active"), None), 120)
         log(f"provisioned tenant {spec.slug}")
     users = ts.setdefault("users", {})
     for email, display, role in cfg.users(spec):
-        subject = keycloak_user(cfg, email, display)
-        users[email] = {"subject": subject, "role": role,
-                        "platform_user_id": provision_platform_user(cfg, tenant["id"], subject, display, role)}
+        subject = keycloak_user(cfg, email, display, users.get(email, {}).get("subject", ""))
+        users[email] = {"subject": subject, "role": role}
+        if cfg.project:
+            save_state(state, cfg.demo_dir / "state.json")
+        users[email]["platform_user_id"] = provision_platform_user(cfg, tenant["id"], subject, display, role)
     log(f"{spec.slug}: users ready ({', '.join(users)})")
 
 
@@ -370,7 +507,7 @@ def field_id(table: dict[str, Any], name: str) -> str:
     return found["id"]
 
 
-def seed_api_client(session: BffSession, ts: dict[str, Any], spec: specs.TenantSpec) -> None:
+def seed_api_client(session: BffSession, ts: dict[str, Any], spec: specs.TenantSpec, demo_dir: Path = DEMO_DIR) -> None:
     name = "demo-traffic-generator"
     clients = items(session.call("GET", "/api/identity/clients"), "clients")
     client = next((c for c in clients if c.get("name") == name), None)
@@ -380,11 +517,10 @@ def seed_api_client(session: BffSession, ts: dict[str, Any], spec: specs.TenantS
         client = client.get("client", client)
         log(f"{spec.slug}: API client {client['id']}")
     ts["client_id"] = client["id"]
-    key_dir = DEMO_DIR / "client-keys" / spec.slug
+    key_dir = demo_dir / "client-keys" / spec.slug
     kid = f"demo-{spec.slug}-1"
     if not (key_dir / "private.pem").exists():
         key_dir.parent.mkdir(parents=True, exist_ok=True)
-        import subprocess
         result = subprocess.run(["node", str(ROOT / "backend/auth-service/scripts/client-proof.mjs"), "keygen", "--dir", str(key_dir),
                                  "--kid", kid], capture_output=True, text=True, check=False)
         if result.returncode != 0:
@@ -1214,10 +1350,47 @@ def login_check(cfg: Config, args: argparse.Namespace) -> None:
 
 # --- CLI ----------------------------------------------------------------------------------------
 
+def validate_seed_target(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if not any((args.origin, args.compose_project, args.demo_dir, args.connect_host, args.confirm_demo,
+                args.identity_dir)):
+        return
+    if not (args.origin and args.compose_project and args.confirm_demo):
+        parser.error("deployment seed requires --origin, --compose-project and --confirm-demo")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.compose_project):
+        parser.error("invalid --compose-project")
+    try:
+        url = urlsplit(args.origin)
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None or
+                url.path not in ("", "/") or url.query or url.fragment or
+                any(c.isspace() for c in args.origin) or (url.port is not None and url.port < 1) or
+                url.netloc != url.netloc.lower()):
+            raise ValueError
+    except ValueError:
+        parser.error("--origin must be the HTTP(S) application origin, without credentials, path, query or fragment")
+    args.origin = f"{url.scheme}://{url.netloc}"
+    if url.scheme == "http" and not args.connect_host:
+        parser.error("deployment HTTP requires --connect-host with the private IPv4 bind address")
+    if args.connect_host:
+        try:
+            ip = ipaddress.IPv4Address(args.connect_host)
+        except ValueError:
+            parser.error("--connect-host must be an RFC1918 IPv4 address")
+        if url.scheme != "http" or not any(ip in ipaddress.IPv4Network(network) for network in
+                                           ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+            parser.error("--connect-host is only for HTTP and must be an RFC1918 IPv4 address")
+    args.identity_dir = args.identity_dir or ROOT / ".local" / "auth-provider"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="demo.sh")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("seed")
+    s = sub.add_parser("seed", help="populate the local demo or an explicitly selected demo deployment")
+    s.add_argument("--origin", help="deployment's configured client-facing origin")
+    s.add_argument("--connect-host", help="private IPv4 bind address for an HTTP deployment")
+    s.add_argument("--compose-project", help="running deployment's Docker Compose project")
+    s.add_argument("--identity-dir", type=Path, help="deployment identity files (default: .local/auth-provider)")
+    s.add_argument("--demo-dir", type=Path, help="private demo credentials and state directory (default: .local/demo-seed-PROJECT)")
+    s.add_argument("--confirm-demo", action="store_true", help="confirm that the deployment may receive synthetic demo users and data")
     h = sub.add_parser("history")
     h.add_argument("--days", type=int, default=21)
     h.add_argument("--scale", type=float, default=1.0, help="multiplier of the shared rate model (keep equal to live --scale)")
@@ -1251,13 +1424,18 @@ def main() -> int:
     sub.add_parser("dashboard-check", help="read the live dashboard sections through the BFF, read-only (demo_dashboard.py)")
     sub.add_parser("sync-passwords", help="run by `demo.sh sync-identity`")
     args = parser.parse_args()
+    if args.command == "seed":
+        validate_seed_target(s, args)
     handlers = {"seed": seed, "history": history, "train": train, "retrain": retrain, "live": live, "attack": attack, "status": status,
                 "outcomes": outcomes, "login-check": login_check,
                 "dashboard-check": lambda cfg, _args: dashboard_mod.check(cfg, sys.modules[__name__]), "sync-passwords": sync_passwords,
                 "live-status": live_status, "live-stop": live_stop}
     try:
-        handlers[args.command](Config(), args)
+        handlers[args.command](Config(args if args.command == "seed" else None), args)
     except DemoError as exc:
+        print(f"\nFAILED: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
         print(f"\nFAILED: {exc}", file=sys.stderr)
         return 1
     return 0

@@ -18,6 +18,7 @@ Usage: tools/local-demo/demo.sh COMMAND [options]
 
   up                 build and start the demo stack (first run: 10-20 min to build images)
   seed               create tenants, users, data models, statistics, scenarios, feature sets, inboxes, monitors
+                     run seed --help for options to target a running EC2 demo deployment
   history [--days N] backfill N days (default 21) of backdated normal traffic and replay recent days for training
   train              train the anomaly models through the trainer, wait for the gate and approve them as admin
   retrain [--timeout S] [--keep-settings]

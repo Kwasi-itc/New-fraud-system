@@ -8,9 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { serviceBearer } from '../../docker/service-identity.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const dir = path.join(root, '.local', 'demo', 'auth-provider');
-const [kind, tenant] = process.argv.slice(2);
-if (kind !== 'admin') throw new Error('Usage: node tools/local-demo/sign.mjs admin [TENANT_UUID]');
+let dir = path.join(root, '.local', 'demo', 'auth-provider');
+const [kind, ...args] = process.argv.slice(2);
+const tenant = args[0]?.startsWith('--') ? undefined : args.shift();
+if (kind !== 'admin' || (args.length && (args.length !== 2 || args[0] !== '--identity-dir' || !args[1]))) {
+  throw new Error('Usage: node tools/local-demo/sign.mjs admin [TENANT_UUID] [--identity-dir PATH]');
+}
+if (args.length) dir = args[1];
 const env = Object.fromEntries(readFileSync(path.join(dir, 'platform-admin-cli.env'), 'utf8').split(/\r?\n/)
   .filter(line => line.includes('=')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
 const nil = '00000000-0000-0000-0000-000000000000';

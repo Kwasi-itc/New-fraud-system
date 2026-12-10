@@ -45,8 +45,35 @@ All commands go through one entry script, run from the repository root:
 
 Live traffic and attacks can run at the same time in two terminals.
 
-Every `seed` step looks up existing resources by name first, so you can safely run it again. If a
-step fails, the command stops with `FAILED: ...` and exits non-zero.
+Local `seed` looks up existing demo resources by name on rerun. If a step fails, the command stops
+with `FAILED: ...` and exits non-zero.
+
+### Seed a running EC2 demo stack
+
+After deploying and verifying EC2, run this **on the EC2 host**, from the repository root, with
+Bash, Python 3.10+, Node.js 20+, and access to Docker and the deployment's private identity files:
+
+```sh
+sudo bash tools/local-demo/demo.sh seed \
+  --origin http://PUBLIC_IPV4:8088 \
+  --connect-host PRIVATE_IPV4 \
+  --compose-project fraud-ec2 \
+  --identity-dir .local/auth-provider \
+  --confirm-demo
+```
+
+For office-restricted HTTP, use the configured public origin for sign-in and the EC2 private bind
+address for the connection from the host. For a TLS deployment, use its HTTPS origin and omit
+`--connect-host`. `--identity-dir` defaults to `.local/auth-provider`. If Node.js is installed only
+for your shell user, ensure it is also on the command's PATH when running with `sudo`.
+
+The script uses the running containers and the application's APIs; it does not need an RDS URL or
+run migrations. It creates synthetic tenants and demo users, so only run it on an approved demo
+deployment. Demo account credentials, client keys and progress are kept in
+`.local/demo-seed-fraud-ec2/` (override with `--demo-dir`). Use the same directory when retrying;
+seed refuses to take over an existing tenant or Keycloak account not recorded there. Keep that
+directory private and retain it across runs. Only `seed` accepts deployment arguments; the other
+demo commands still target the local demo stack.
 
 The tooling's unit tests (no network or Docker needed) run from the repository root with
 `python3 -B -m unittest discover -s tools/local-demo/tests -v`; `-B` keeps bytecode caches out of the

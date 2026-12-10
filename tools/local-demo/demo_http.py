@@ -152,15 +152,37 @@ class _LoopbackSecureContextPolicy(http.cookiejar.DefaultCookiePolicy):
         return host in ("localhost", "127.0.0.1", "::1") or super().return_ok_secure(cookie, request)
 
 
+class PrivateHttpConnection(urllib.request.HTTPHandler):
+    """Connect to a private bind address without changing the public URL or Host."""
+
+    def __init__(self, origin: str, connect_host: str) -> None:
+        super().__init__()
+        self.host = urllib.parse.urlsplit(origin).netloc
+        self.connect_host = connect_host
+
+    def http_open(self, req):
+        if req.host != self.host:
+            raise DemoError("private HTTP request left the configured seed origin")
+        port = urllib.parse.urlsplit(req.full_url).port or 80
+        return self.do_open(lambda _host, **kwargs: http.client.HTTPConnection(self.connect_host, port, **kwargs), req)
+
+
+def seed_http_handlers(origin: str, connect_host: str | None) -> list:
+    if connect_host is None:
+        return []
+    return [urllib.request.ProxyHandler({}), PrivateHttpConnection(origin, connect_host)]
+
+
 class BffSession:
     """A signed-in browser-equivalent session against the frontend BFF."""
 
-    def __init__(self, origin: str, email: str, password: str) -> None:
+    def __init__(self, origin: str, email: str, password: str, *, connect_host: str | None = None) -> None:
         self.origin = origin.rstrip("/")
         self.email = email
         self.password = password
         self.jar = http.cookiejar.CookieJar(policy=_LoopbackSecureContextPolicy())
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), _NoRedirect())
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), _NoRedirect(),
+                                                 *seed_http_handlers(origin, connect_host))
         self._lock = threading.Lock()
 
     # --- login -----------------------------------------------------------------------------
@@ -172,7 +194,7 @@ class BffSession:
         location = headers.get("Location") or headers.get("location")
         if status != 303 or not location:
             raise DemoError(f"login start for {self.email} failed: HTTP {status}")
-        status, headers, page = raw_request(self.opener, "GET", location)
+        status, headers, page = raw_request(self.opener, "GET", self.login_url(location))
         if status != 200:
             raise DemoError(f"identity provider login page for {self.email}: HTTP {status}")
         match = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page.decode("utf-8", "replace"))
@@ -180,17 +202,24 @@ class BffSession:
             raise DemoError("could not find the identity provider's login form")
         action = html.unescape(match.group(1))
         form = urllib.parse.urlencode({"username": self.email, "password": self.password, "credentialId": ""}).encode()
-        status, headers, page = raw_request(self.opener, "POST", action, form, {"Content-Type": "application/x-www-form-urlencoded"})
+        status, headers, page = raw_request(self.opener, "POST", self.login_url(action), form, {"Content-Type": "application/x-www-form-urlencoded"})
         callback = headers.get("Location") or headers.get("location")
         if status not in (302, 303) or not callback or "/api/auth/callback" not in callback:
             text = re.sub(r"<[^>]+>", " ", page.decode("utf-8", "replace"))
             error = re.search(r"(Invalid username or password[^<\n]*|Account is not fully set up[^<\n]*)", text)
             raise DemoError(f"identity provider rejected {self.email}: HTTP {status} {error.group(1) if error else ''}".strip())
-        status, headers, _ = raw_request(self.opener, "GET", callback)
+        status, headers, _ = raw_request(self.opener, "GET", self.login_url(callback))
         target = headers.get("Location") or headers.get("location") or ""
         if status != 303 or "/login" in target:
             raise DemoError(f"login callback for {self.email} was denied (HTTP {status} -> {target}); "
                             "is the user provisioned for an active tenant?")
+
+    def login_url(self, location: str) -> str:
+        url = urllib.parse.urljoin(f"{self.origin}/", location)
+        target = urllib.parse.urlsplit(url)
+        if f"{target.scheme}://{target.netloc}" != self.origin:
+            raise DemoError("OIDC login left the configured application origin")
+        return url
 
     # --- API calls ---------------------------------------------------------------------------
     def call(self, method: str, path: str, body: Any = None, expected: Iterable[int] = (200, 201),
@@ -233,12 +262,12 @@ class ClientApi:
     KEY_FILES = ("key.json", "private.pem", "public.pem")
 
     def __init__(self, origin: str, tenant_id: str, client_id: str, key_dir: Path,
-                 transport: Any = None, prover: Any = None, clock: Any = time.time) -> None:
+                 transport: Any = None, prover: Any = None, clock: Any = time.time, *, connect_host: str | None = None) -> None:
         self.origin = origin.rstrip("/")
         self.tenant_id = tenant_id
         self.client_id = client_id
         self.key_dir = key_dir
-        self.opener = urllib.request.build_opener(_NoRedirect())
+        self.opener = urllib.request.build_opener(_NoRedirect(), *seed_http_handlers(origin, connect_host))
         self._transport = transport or (lambda *a, **kw: raw_request(self.opener, *a, **kw))
         self._prover = prover or self._node_proof
         self._clock = clock
@@ -319,8 +348,10 @@ class ClientApi:
         return _decode(raw)
 
 
-def admin_bearer(tenant: str | None = None) -> str:
+def admin_bearer(tenant: str | None = None, *, identity_dir: Path | None = None) -> str:
     args = ["node", str(ROOT / "tools/local-demo/sign.mjs"), "admin"] + ([tenant] if tenant else [])
+    if identity_dir is not None:
+        args += ["--identity-dir", str(identity_dir)]
     result = subprocess.run(args, capture_output=True, text=True, check=False, timeout=30)
     if result.returncode != 0:
         raise DemoError(f"service token signing failed: {result.stderr.strip()[:500]}")
@@ -328,9 +359,10 @@ def admin_bearer(tenant: str | None = None) -> str:
 
 
 def admin_call(origin: str, method: str, path: str, body: Any = None, tenant: str | None = None,
-               expected: Iterable[int] = (200, 201)) -> Any:
-    opener = urllib.request.build_opener(_NoRedirect())
-    headers = {"Authorization": f"Bearer {admin_bearer(tenant)}", "Accept": "application/json", "Content-Type": "application/json"}
+               expected: Iterable[int] = (200, 201), *, identity_dir: Path | None = None,
+               connect_host: str | None = None) -> Any:
+    opener = urllib.request.build_opener(_NoRedirect(), *seed_http_handlers(origin, connect_host))
+    headers = {"Authorization": f"Bearer {admin_bearer(tenant, identity_dir=identity_dir)}", "Accept": "application/json", "Content-Type": "application/json"}
     status, _, raw = raw_request(opener, method, f"{origin.rstrip('/')}/services/data-model{path}",
                                  None if body is None else json.dumps(body).encode(), headers)
     if status not in set(expected):

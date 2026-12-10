@@ -192,26 +192,30 @@ class Traffic:
 
 def seed(cfg: Any, state: dict[str, Any], demo: Any) -> None:
     """Identity, data model, API client and a few recent records. No rules, scenario or models."""
-    added = ensure_env()
-    if added:
-        demo.log(f"{SLUG}: added {', '.join(added)} to .local/demo/demo.env")
-        cfg = demo.Config()
+    env_path = cfg.demo_dir / "demo.env"
+    if not cfg.project:
+        added = ensure_env(env_path)
+        if added:
+            demo.log(f"{SLUG}: added {', '.join(added)} to {env_path}")
+            cfg = demo.Config()
+    state_path = cfg.demo_dir / "state.json"
     demo.seed_tenant_identity(cfg, state, SPEC)
-    demo.save_state(state)
+    demo.save_state(state, state_path)
     ts = demo.tenant_state(state, SLUG)
     email = users(cfg.env)[0][0]
     demo.log(f"== {SLUG}: signing in as {email} through the BFF")
     session = cfg.session(email)
     session.login()
     demo.seed_data_model(session, ts, SPEC)
-    demo.seed_api_client(session, ts, SPEC)
-    demo.save_state(state)
+    demo.seed_api_client(session, ts, SPEC, cfg.demo_dir)
+    demo.save_state(state, state_path)
     if not ts.get("seed_records"):
         api = demo.client_api(cfg, state, SLUG)
         demo.ingest_batch(api, SLUG, TABLE, Traffic(seed=5).recent(datetime.now(UTC), SEED_RECORDS))
         ts["seed_records"] = SEED_RECORDS
-        demo.save_state(state)
-    demo.log(f"{SLUG}: empty tenant ready (no rules); import a pack with `tools/local-demo/demo.sh starter-import PACK`")
+        demo.save_state(state, state_path)
+    hint = "" if cfg.project else "; import a pack with `tools/local-demo/demo.sh starter-import PACK`"
+    demo.log(f"{SLUG}: starter tenant ready (no rules){hint}")
 
 
 def live_source(cfg: Any, state: dict[str, Any], demo: Any) -> tuple[Any, Traffic] | None:
