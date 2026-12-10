@@ -20,6 +20,7 @@ Usage: tools/local-demo/demo.sh COMMAND [options]
   seed               create tenants, users, data models, statistics, scenarios, feature sets, inboxes, monitors
                      run seed --help for options to target a running EC2 demo deployment
   history [--days N] backfill N days (default 21) of backdated normal traffic and replay recent days for training
+                     run history --help for options to target a running EC2 demo deployment
   train              train the anomaly models through the trainer, wait for the gate and approve them as admin
   retrain [--timeout S] [--keep-settings]
                      retrain over the active models (same flow; needs live traffic for the shadow sample;

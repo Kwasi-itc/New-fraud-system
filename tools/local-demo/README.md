@@ -72,8 +72,35 @@ run migrations. It creates synthetic tenants and demo users, so only run it on a
 deployment. Demo account credentials, client keys and progress are kept in
 `.local/demo-seed-fraud-ec2/` (override with `--demo-dir`). Use the same directory when retrying;
 seed refuses to take over an existing tenant or Keycloak account not recorded there. Keep that
-directory private and retain it across runs. Only `seed` accepts deployment arguments; the other
-demo commands still target the local demo stack.
+directory private and retain it across runs.
+
+### Backfill history on EC2/RDS
+
+After EC2 seed finishes, install the `psql` client on the EC2 host if it is not
+already available. Leave ingestion rollups enabled and use a demo profile refresh
+interval such as `30s` so it fits inside the 10-minute refresh wait. Start with a
+small synthetic workload (this smoke run is not intended to produce enough
+feature vectors to train models):
+
+```sh
+sudo bash tools/local-demo/demo.sh history \
+  --origin http://PUBLIC_IPV4:8088 \
+  --connect-host PRIVATE_IPV4 \
+  --compose-project fraud-ec2 \
+  --database-url-file /secure/rds-database.url \
+  --days 1 --scale 0.1 --workers 2 --replay 100 \
+  --confirm-demo
+```
+
+Pass the same `--demo-dir` and `--identity-dir` if you overrode either during seed.
+Use the existing owner-only app URL file, or an owner-only URL file for a reader
+with `SELECT` on `core_ingestion.rollup_pending_deltas_v1` in the same RDS database.
+The tool verifies the RDS endpoint against the recorded deployment target and uses
+verified TLS and a read-only transaction for this backlog check. Ingest and
+decision replay still go through the application's APIs. Use an isolated demo
+deployment, and don't blindly rerun after a partial failure: history is not resumable
+and completed batches are not rolled back. `train`, `live`, and other local demo
+commands do not accept these deployment flags.
 
 The tooling's unit tests (no network or Docker needed) run from the repository root with
 `python3 -B -m unittest discover -s tools/local-demo/tests -v`; `-B` keeps bytecode caches out of the

@@ -9,7 +9,7 @@ import threading
 import unittest
 import urllib.request
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -30,6 +30,12 @@ class SeedTargetTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('requires --origin, --compose-project and --confirm-demo', result.stderr)
 
+    def test_deployment_history_requires_an_explicit_workload_and_url_file(self):
+        result = subprocess.run(['bash', str(TOOLS / 'demo.sh'), 'history', '--origin', 'https://demo.example.test',
+                                 '--compose-project', 'fraud-ec2', '--confirm-demo'], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('EC2 history requires explicit --days, --scale and --database-url-file', result.stderr)
+
     def test_deployment_rejects_existing_tenant_before_writes(self):
         with tempfile.TemporaryDirectory() as directory:
             admin = Mock(return_value={'tenants': [{'external_key': 'starter', 'id': 'existing'}]})
@@ -43,6 +49,44 @@ class SeedTargetTests(unittest.TestCase):
                 demo.seed(cfg, argparse.Namespace())
             admin.assert_called_once_with('GET', '/v1/tenants')
             self.assertFalse((Path(directory) / 'state.json').exists())
+
+    def test_history_rejects_foreign_seed_state_before_any_api_call(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = Mock(spec=demo.Config)
+            cfg.demo_dir = Path(directory)
+            cfg.project = 'fraud-ec2'
+            cfg.origin = 'https://demo.example.test'
+            (cfg.demo_dir / 'state.json').write_text(json.dumps({
+                'seeded_at': '2026-01-01T00:00:00+00:00',
+                'target': {'origin': 'https://other.example.test', 'project': cfg.project},
+            }))
+            with self.assertRaisesRegex(demo_http.DemoError, 'completed seed state for this EC2 origin'):
+                demo.history(cfg, argparse.Namespace(database_url_file=Path('fixture.url')))
+            cfg.admin.assert_not_called()
+
+    def test_history_polls_rds_then_waits_for_entity_and_peer_profile_refresh(self):
+        spec = next(s for s in demo.specs.tenants(demo.novelty.MIN_LOOKBACK) if s.slug == 'wallet-api')
+        tenant = '665f347f-43d8-4118-9c80-919e1349f937'
+        state = {'tenants': {spec.slug: {'tenant_id': tenant}}}
+        cfg = Mock(spec=demo.Config)
+        cfg.users.return_value = [('admin.wallet@demo.local', 'Admin', 'tenant_admin')]
+        url = Path('fixture.url')
+        profiles = [
+            {'profile': {'name': p['name'], 'scope': scope, 'last_refreshed_at': '9999-01-01T00:00:00Z'},
+             'rollup': {'status': 'ready'}}
+            for p in spec.profiles
+            for scope in (('entity', 'peer_group') if p.get('segment_field') else ('entity',))
+        ]
+        only_entity = [p for p in profiles if p['profile']['scope'] == 'entity']
+        cfg.session.return_value.call.side_effect = [{'definitions': only_entity}, {'definitions': profiles}]
+        with (patch.object(demo, 'rds_rollup_pending', side_effect=[True, False]) as pending,
+              patch.object(demo, 'psql') as local,
+              patch.object(demo.time, 'sleep')):
+            demo.wait_profiles_refreshed(cfg, state, spec, url)
+        self.assertEqual(pending.call_count, 2)
+        pending.assert_called_with(url, tenant)
+        self.assertEqual(cfg.session.return_value.call.call_count, 2)
+        local.assert_not_called()
 
     def test_deployment_signer_uses_requested_identity(self):
         with tempfile.TemporaryDirectory() as directory:

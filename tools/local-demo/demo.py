@@ -17,6 +17,7 @@ import argparse
 import fcntl
 import ipaddress
 import json
+import math
 import os
 import random
 import re
@@ -30,6 +31,7 @@ import time
 import uuid
 from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -77,12 +79,16 @@ class Config:
             if not all(kc.get(k) for k in ("KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD")):
                 raise DemoError("--identity-dir lacks Keycloak bootstrap administrator credentials")
             self.origin = seed_args.origin
-            self.check_containers()
+            self.check_containers(require_rollup_worker=seed_args.command == "history")
+            if seed_args.command == "history" and not (self.demo_dir / "state.json").is_file():
+                raise DemoError("deployment history requires seed to finish in this demo directory first")
             self.demo_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             if self.demo_dir.stat().st_mode & 0o077:
                 raise DemoError("--demo-dir must be private (chmod 700)")
             env_path = self.demo_dir / "demo.env"
             if not env_path.exists():
+                if seed_args.command == "history":
+                    raise DemoError("deployment demo.env is missing; use the original seed directory")
                 defaults = {
                     "DEMO_ADMIN_A_EMAIL": "admin.wallet@demo.local",
                     "DEMO_ANALYST_A_EMAIL": "analyst.wallet@demo.local",
@@ -117,8 +123,10 @@ class Config:
             if len(set(emails)) != len(emails) or any(not email.endswith("@demo.local") for email in emails):
                 raise DemoError("deployment demo accounts must have distinct @demo.local addresses")
 
-    def check_containers(self) -> None:
+    def check_containers(self, *, require_rollup_worker: bool = False) -> None:
         services = ("keycloak", "auth-service", "api-gateway") if self.connect_host else ("keycloak", "auth-service")
+        if require_rollup_worker:
+            services += ("ingestion-worker",)
         for service in services:
             output = docker_output(["ps", "--filter", f"label=com.docker.compose.project={self.project}",
                                     "--filter", f"label=com.docker.compose.service={service}",
@@ -130,6 +138,10 @@ class Config:
         template = '{{range .Config.Env}}{{if eq . ' + issuer + '}}match{{end}}{{end}}'
         if docker_output(["inspect", "--format", template, self.containers["auth-service"]]) != "match":
             raise DemoError("--origin does not match the OIDC issuer configured in the target auth-service")
+        if require_rollup_worker:
+            template = '{{range .Config.Env}}{{if eq . "ENABLE_ROLLUP_AGGREGATES=true"}}match{{end}}{{end}}'
+            if docker_output(["inspect", "--format", template, self.containers["ingestion-worker"]]) != "match":
+                raise DemoError("deployment history requires ENABLE_ROLLUP_AGGREGATES=true in the running ingestion worker")
         if self.connect_host:
             bindings = json.loads(docker_output(["inspect", "--format", '{{json (index .NetworkSettings.Ports "8080/tcp")}}',
                                                  self.containers["api-gateway"]]))
@@ -380,15 +392,21 @@ def client_api(cfg: Config, state: dict[str, Any], slug: str) -> ClientApi:
 # --- seed ------------------------------------------------------------------------------------------
 
 def seed(cfg: Config, args: argparse.Namespace) -> None:
-    if not cfg.project:
+    with demo_operation_lock(cfg):
         seed_data(cfg)
+
+
+@contextmanager
+def demo_operation_lock(cfg: Config):
+    if not cfg.project:
+        yield
         return
     with (cfg.demo_dir / "seed.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise DemoError("another seed is running in this demo directory") from exc
-        seed_data(cfg)
+            raise DemoError("another seed or history operation is running in this demo directory") from exc
+        yield
 
 
 def seed_data(cfg: Config) -> None:
@@ -892,7 +910,47 @@ class Stats:
 # --- history ------------------------------------------------------------------------------------
 
 def history(cfg: Config, args: argparse.Namespace) -> None:
-    state = load_state()
+    with demo_operation_lock(cfg):
+        run_history(cfg, args)
+
+
+def rds_rollup_pending(url_file: Path, tenant_id: str) -> bool:
+    command = [sys.executable, str(ROOT / "tools/rds-demo/rds-demo.py"), "rollup-backlog",
+               "--database-url-file", str(url_file), "--target-file", str(ROOT / ".local/ec2/rds-target"),
+               "--tenant-id", tenant_id]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise DemoError("RDS rollup backlog check timed out") from exc
+    if result.returncode:
+        raise DemoError(f"RDS rollup backlog check failed: {result.stderr.strip()[-500:]}")
+    try:
+        payload = json.loads(result.stdout)
+        if payload["tenant_id"] == tenant_id and type(payload["pending_rollup_deltas"]) is bool:
+            return payload["pending_rollup_deltas"]
+    except (ValueError, KeyError, TypeError):
+        pass
+    raise DemoError("RDS rollup backlog check returned an invalid response")
+
+
+def history_preflight(cfg: Config, state: dict[str, Any], database_url_file: Path) -> None:
+    if state.get("target") != {"origin": cfg.origin, "project": cfg.project} or not state.get("seeded_at"):
+        raise DemoError("history requires completed seed state for this EC2 origin and Compose project")
+    tenants = {t.get("external_key"): t for t in items(cfg.admin("GET", "/v1/tenants"), "tenants")}
+    for spec in cfg.tenants:
+        tenant = tenants.get(spec.slug, {})
+        tenant_id = tenant_state(state, spec.slug).get("tenant_id")
+        if not tenant_id or tenant_id != tenant.get("id") or tenant.get("status") != "active":
+            raise DemoError(f"{spec.slug}: the seed state does not match an active demo tenant on this deployment")
+        rds_rollup_pending(database_url_file, tenant_id)
+        client_api(cfg, state, spec.slug).token()
+
+
+def run_history(cfg: Config, args: argparse.Namespace) -> None:
+    path = cfg.demo_dir / "state.json"
+    state = load_state(path)
+    if cfg.project:
+        history_preflight(cfg, state, args.database_url_file)
     end = datetime.now(UTC) - timedelta(minutes=2)
     start = end - timedelta(days=args.days)
     sample_from = end - timedelta(days=7)
@@ -940,16 +998,17 @@ def history(cfg: Config, args: argparse.Namespace) -> None:
         replay[spec.slug] = sample
         tenant_state(state, spec.slug)["history"] = {"rows": rows, "start": start.isoformat(), "end": end.isoformat(),
                                                      "loaded_at": datetime.now(UTC).isoformat()}
-        save_state(state)
+        save_state(state, path)
     log("waiting for the rollup applier and profile refresh to cover the history (event-time baselines)")
     for spec in cfg.tenants:
-        wait_profiles_refreshed(cfg, state, spec)
+        wait_profiles_refreshed(cfg, state, spec, args.database_url_file)
     for spec in cfg.tenants:
         replay_for_training(cfg, state, spec, replay[spec.slug], args.workers)
-    log("history complete; next: demo.sh train")
+    log("history complete" if cfg.project else "history complete; next: demo.sh train")
 
 
-def wait_profiles_refreshed(cfg: Config, state: dict[str, Any], spec: specs.TenantSpec) -> None:
+def wait_profiles_refreshed(cfg: Config, state: dict[str, Any], spec: specs.TenantSpec,
+                            database_url_file: Path | None = None) -> None:
     """Ingest captures rollup deltas; the applier folds them into buckets (every 5 s) and the profile
     refresh recomputes dirty entities (every 30 s in the demo). Wait for both, in that order: no
     pending delta left for the tenant (read-only check of the documented monitor view
@@ -961,16 +1020,22 @@ def wait_profiles_refreshed(cfg: Config, state: dict[str, Any], spec: specs.Tena
     uuid.UUID(tenant)  # interpolated into the read-only query below
 
     def applied() -> bool:
-        rows = psql(f"SELECT count(*) FROM core_ingestion.rollup_pending_deltas_v1 WHERE tenant_id = '{tenant}'")
-        return rows == [["0"]]
+        if database_url_file is not None:
+            return not rds_rollup_pending(database_url_file, tenant)
+        rows = psql(f"SELECT EXISTS (SELECT 1 FROM core_ingestion.rollup_pending_deltas_v1 WHERE tenant_id = '{tenant}')")
+        return rows == [["f"]]
 
     wait_for(f"{spec.slug} rollup deltas to be applied", applied, 600, 3)
     after = datetime.now(UTC)
 
     def refreshed() -> bool:
         defs = items(session.call("GET", f"/api/ingestion/tenants/{ts['tenant_id']}/profiles"), "definitions")
-        stamps = [d["profile"].get("last_refreshed_at") for d in defs]
-        return bool(stamps) and all(s and datetime.fromisoformat(s.replace("Z", "+00:00")) > after for s in stamps)
+        wanted = {(p["name"], scope) for p in spec.profiles
+                  for scope in (("entity", "peer_group") if p.get("segment_field") else ("entity",))}
+        stamps = {(d["profile"]["name"], d["profile"].get("scope", "entity")): d["profile"].get("last_refreshed_at")
+                  for d in defs if d["rollup"].get("status") == "ready"}
+        return all((stamp := stamps.get(key)) and datetime.fromisoformat(stamp.replace("Z", "+00:00")) > after
+                   for key in wanted)
 
     wait_for(f"{spec.slug} profile refresh", refreshed, 600, 10)
     log(f"{spec.slug}: profiles refreshed")
@@ -1350,12 +1415,12 @@ def login_check(cfg: Config, args: argparse.Namespace) -> None:
 
 # --- CLI ----------------------------------------------------------------------------------------
 
-def validate_seed_target(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+def validate_demo_target(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if not any((args.origin, args.compose_project, args.demo_dir, args.connect_host, args.confirm_demo,
                 args.identity_dir)):
         return
     if not (args.origin and args.compose_project and args.confirm_demo):
-        parser.error("deployment seed requires --origin, --compose-project and --confirm-demo")
+        parser.error(f"deployment {args.command} requires --origin, --compose-project and --confirm-demo")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", args.compose_project):
         parser.error("invalid --compose-project")
     try:
@@ -1381,19 +1446,25 @@ def validate_seed_target(parser: argparse.ArgumentParser, args: argparse.Namespa
     args.identity_dir = args.identity_dir or ROOT / ".local" / "auth-provider"
 
 
+def add_demo_target_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--origin", help="deployment's configured client-facing origin")
+    parser.add_argument("--connect-host", help="private IPv4 bind address for an HTTP deployment")
+    parser.add_argument("--compose-project", help="running deployment's Docker Compose project")
+    parser.add_argument("--identity-dir", type=Path, help="deployment identity files (default: .local/auth-provider)")
+    parser.add_argument("--demo-dir", type=Path, help="private demo credentials and state directory (default: .local/demo-seed-PROJECT)")
+    parser.add_argument("--confirm-demo", action="store_true", help="confirm that the deployment may receive synthetic demo users and data")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="demo.sh")
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("seed", help="populate the local demo or an explicitly selected demo deployment")
-    s.add_argument("--origin", help="deployment's configured client-facing origin")
-    s.add_argument("--connect-host", help="private IPv4 bind address for an HTTP deployment")
-    s.add_argument("--compose-project", help="running deployment's Docker Compose project")
-    s.add_argument("--identity-dir", type=Path, help="deployment identity files (default: .local/auth-provider)")
-    s.add_argument("--demo-dir", type=Path, help="private demo credentials and state directory (default: .local/demo-seed-PROJECT)")
-    s.add_argument("--confirm-demo", action="store_true", help="confirm that the deployment may receive synthetic demo users and data")
+    add_demo_target_options(s)
     h = sub.add_parser("history")
-    h.add_argument("--days", type=int, default=21)
-    h.add_argument("--scale", type=float, default=1.0, help="multiplier of the shared rate model (keep equal to live --scale)")
+    add_demo_target_options(h)
+    h.add_argument("--database-url-file", type=Path, help="EC2 RDS connection file, used only for read-only rollup checks")
+    h.add_argument("--days", type=int, help="number of days (default: 21 locally; required for EC2)")
+    h.add_argument("--scale", type=float, help="multiplier of the shared rate model (default: 1 locally; required for EC2)")
     h.add_argument("--replay", type=int, default=1500,
                    help="records per tenant, sampled over the last 7 days, decided again to log anomaly feature vectors")
     h.add_argument("--workers", type=int, default=4)
@@ -1424,14 +1495,27 @@ def main() -> int:
     sub.add_parser("dashboard-check", help="read the live dashboard sections through the BFF, read-only (demo_dashboard.py)")
     sub.add_parser("sync-passwords", help="run by `demo.sh sync-identity`")
     args = parser.parse_args()
-    if args.command == "seed":
-        validate_seed_target(s, args)
+    if args.command in ("seed", "history"):
+        validate_demo_target(s if args.command == "seed" else h, args)
+    if args.command == "history":
+        if args.compose_project:
+            if args.compose_project != "fraud-ec2":
+                h.error("RDS history requires the fraud-ec2 Compose project")
+            if args.days is None or args.scale is None or args.database_url_file is None:
+                h.error("EC2 history requires explicit --days, --scale and --database-url-file")
+        else:
+            if args.database_url_file is not None:
+                h.error("--database-url-file is only for EC2 history; specify the deployment target")
+            args.days = 21 if args.days is None else args.days
+            args.scale = 1.0 if args.scale is None else args.scale
+        if not 1 <= args.days <= 366 or not math.isfinite(args.scale) or args.scale <= 0 or args.workers < 1 or args.replay < 0:
+            h.error("use 1–366 days, a finite positive scale, at least one worker, and a nonnegative replay count")
     handlers = {"seed": seed, "history": history, "train": train, "retrain": retrain, "live": live, "attack": attack, "status": status,
                 "outcomes": outcomes, "login-check": login_check,
                 "dashboard-check": lambda cfg, _args: dashboard_mod.check(cfg, sys.modules[__name__]), "sync-passwords": sync_passwords,
                 "live-status": live_status, "live-stop": live_stop}
     try:
-        handlers[args.command](Config(args if args.command == "seed" else None), args)
+        handlers[args.command](Config(args if args.command in ("seed", "history") else None), args)
     except DemoError as exc:
         print(f"\nFAILED: {exc}", file=sys.stderr)
         return 1

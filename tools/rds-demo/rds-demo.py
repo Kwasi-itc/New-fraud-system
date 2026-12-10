@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import uuid
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 PENDING = """EXISTS (
     SELECT 1 FROM core_ingestion.rollup_pending_deltas_v1
@@ -38,6 +39,38 @@ def positive_seconds(value):
     return number
 
 
+def load_deployment_url(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    try:
+        file = args.database_url_file
+        if not file.is_file() or file.stat().st_mode & 0o077:
+            parser.error('--database-url-file must be a regular owner-only file')
+        dsn = file.read_text(encoding='utf-8').removesuffix('\n')
+        uri = urlsplit(dsn)
+        query = parse_qsl(uri.query, strict_parsing=True, errors='strict')
+        options = dict(query)
+        if (uri.scheme not in {'postgres', 'postgresql'} or uri.fragment or any(c.isspace() for c in dsn)
+                or re.search(r'%(?![a-fA-F0-9]{2})', dsn) or len(options) != len(query)
+                or set(options) - {'sslmode', 'sslrootcert', 'connect_timeout', 'pool_min_conns', 'pool_max_conns'}
+                or options.get('sslmode', 'verify-full') != 'verify-full' or not options.get('sslrootcert')):
+            raise ValueError
+        args.host, args.port = uri.hostname or '', 5432 if uri.port is None else uri.port
+        args.database = unquote(uri.path.removeprefix('/'), errors='strict')
+        args.user = unquote(uri.username or '', errors='strict')
+        args.password = unquote(uri.password or '', errors='strict')
+        if not all(re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,62}', value) for value in (args.user, args.database)):
+            raise ValueError
+        args.ssl_root_cert = Path(options['sslrootcert'])
+        args.pgpass_file, args.prompt_password = None, False
+    except (OSError, ValueError):
+        parser.error('use a valid owner-only RDS database URL with a CA bundle and verified TLS')
+    try:
+        target = args.target_file.read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeError):
+        parser.error('could not read the deployment RDS target; use an existing RDS deployment')
+    if target != f'{args.host}:{args.port}/{args.database}':
+        parser.error('database URL does not match the deployment RDS target')
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -57,7 +90,13 @@ def parse_args(argv):
         if name == 'wait-rollups':
             command.add_argument('--timeout', type=positive_seconds, default=120.)
             command.add_argument('--interval', type=positive_seconds, default=2.)
+    backlog = sub.add_parser('rollup-backlog', help='Check one tenant on the recorded EC2 RDS target')
+    backlog.add_argument('--database-url-file', required=True, type=Path)
+    backlog.add_argument('--target-file', required=True, type=Path)
+    backlog.add_argument('--tenant-id', required=True)
     args = parser.parse_args(argv)
+    if args.command == 'rollup-backlog':
+        load_deployment_url(parser, args)
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', args.host) or not 1 <= args.port <= 65535:
         parser.error('provide a single hostname and a port from 1 to 65535')
     try:
@@ -127,6 +166,11 @@ def main(argv=None):
                 result = query(args, passfile, STATUS)
                 if not isinstance(result, dict) or type(result.get('pending_rollup_deltas')) is not bool:
                     raise CheckError('Database check returned an invalid status.')
+            elif args.command == 'rollup-backlog':
+                pending = query(args, passfile, f'SELECT ({PENDING})::text;')
+                if type(pending) is not bool:
+                    raise CheckError('Database check returned an invalid backlog state.')
+                result = {'pending_rollup_deltas': pending}
             else:
                 deadline = time.monotonic() + args.timeout
                 pending = True

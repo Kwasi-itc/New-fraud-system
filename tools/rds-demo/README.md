@@ -20,6 +20,9 @@ python3 tools/rds-demo/rds-demo.py status \
 - Use a dedicated read-only database role, not the RDS master or app writer. It needs `CONNECT` to the database, `USAGE` on `core` and `core_ingestion`, and `SELECT` on `core.decisions` and `core_ingestion.rollup_pending_deltas_v1`. The commands scope SQL to `--tenant-id`; that is a query filter, not authorization for the database role. Do not grant cross-tenant database access to tenant end users.
 - All queries run inside read-only transactions with statement and lock timeouts. No deployment or secret files are changed.
 
-Use the platform APIs for writes. Keep the demo's bootstrap, seed, history replay, and attack simulation off any production tenant; they are not adapted by this tool. Run synthetic workloads against a separate test deployment backed by its own RDS database or instance.
+This tool never writes to the database. The EC2 demo history command uses its
+`rollup-backlog` check with a private URL file and the deployment's saved RDS target.
+Use platform APIs for writes and keep seed, history replay, and attack simulation
+off production tenants. Run synthetic workloads against an isolated test deployment.
 
 Run the CLI tests with `python3 -m unittest discover -s tools/rds-demo/tests -v`.

@@ -98,3 +98,25 @@ else:
         result = self.run_cli('status')
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.capture.exists())
+
+    def test_rollup_backlog_accepts_private_url_and_checks_deployment_target(self):
+        url_file = self.root / 'database.url'
+        url_file.write_text(f'postgresql://reporter:a%3Ab@db.example.test/fraud?sslmode=verify-full&sslrootcert={self.ca}\n')
+        url_file.chmod(0o600)
+        target = self.root / 'rds-target'
+        target.write_text('other.example.test:5432/fraud\n')
+        cmd = [sys.executable, str(SCRIPT), 'rollup-backlog', '--database-url-file', str(url_file),
+               '--target-file', str(target), '--tenant-id', TENANT]
+        env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}', TEST_CAPTURE=str(self.capture))
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=8)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('does not match the deployment RDS target', result.stderr)
+        self.assertFalse(self.capture.exists())
+        target.write_text('db.example.test:5432/fraud\n')
+        result = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=8)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)['pending_rollup_deltas'])
+        call = json.loads(self.capture.read_text())[0]
+        self.assertIn('EXISTS', call['sql'])
+        self.assertNotIn('core.decisions', call['sql'])
+        self.assertIn(r'a\:b', call['passfile'])
