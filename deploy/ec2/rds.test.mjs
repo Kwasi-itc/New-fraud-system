@@ -95,6 +95,34 @@ test('merged configuration has no active local database and preserves ordered mi
   assert.equal(privateServices.keycloak.environment.KC_DB_URL, env.FRAUD_RDS_KEYCLOAK_JDBC_URL);
 });
 
+test('RDS preflight distinguishes Keycloak failures without leaking libpq diagnostics', t => {
+  const { ca, env } = fixture(t);
+  const fake = path.join(path.dirname(ca), 'bin', 'psql');
+  writeFileSync(fake, `#!/bin/sh
+if [ "$PGUSER" = app ]; then
+  case "$*" in *pg_is_in_recovery*) echo t ;; *) echo existing ;; esac
+else
+  printf '%s\\n' "FATAL: $TEST_DB_ERROR; sensitive fixture detail" >&2
+  exit 2
+fi
+`);
+  chmodSync(fake, 0o700);
+  for (const [message, expected] of [
+    ['password authentication failed', /rejected the saved Keycloak database password/],
+    ['permission denied for database', /lacks CONNECT/],
+    ['no pg_hba.conf entry', /access policy/],
+    ['server certificate does not match host name', /certificate/],
+    ['unrecognized error', /Keycloak RDS connection failed/],
+  ]) {
+    const r = spawnSync('/bin/sh', [path.join(root, 'deploy/ec2/rds-preflight.sh')], {
+      env: {...env, FRAUD_RDS_USER: 'app', FRAUD_RDS_PASSWORD: 'fixture', KC_DB_USERNAME: 'fraud_keycloak', KC_DB_PASSWORD: 'fixture', TEST_DB_ERROR: message}, encoding: 'utf8',
+    });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, expected);
+    assert.doesNotMatch(r.stderr + r.stdout, /sensitive fixture detail/);
+  }
+});
+
 test('EC2 RDS up preflights, starts identity first and does not start or back up local PostgreSQL', t => {
   const { ca } = fixture(t);
   const workspace = path.dirname(ca);
