@@ -38,6 +38,7 @@ if grep -Fxq "EC2_ACCESS_MODE='private-http'" "$state/compose.env"; then
   edge=()
 fi
 rds=${FRAUD_RDS_MODE:-0}
+trainer=0
 rds_binding="$state/rds-target"
 if [[ $rds == 1 ]]; then
   export COMPOSE_PROFILES=local-idp,screening-worker
@@ -48,6 +49,7 @@ if [[ $rds == 1 ]]; then
   fi
   compose+=(-f "$root/deploy/ec2/compose.rds.yml")
   if [[ ${FRAUD_RDS_TRAINER:-0} == 1 ]]; then
+    trainer=1
     compose+=(-f "$root/docker-compose.anomaly-trainer.yml" -f "$root/deploy/ec2/compose.rds-trainer.yml" --profile anomaly-trainer)
   elif [[ $action == up ]] && grep -Eq "^ANOMALY_TRAINER_DATABASE_URL=('[^']+'|\"[^\"]+\"|[^'\"[:space:]]+)" "$state/compose.env"; then
     echo 'This deployment configures the anomaly trainer; pass --trainer-database-url-file to rds.py.' >&2
@@ -59,6 +61,7 @@ elif [[ -f "$rds_binding" ]]; then
 # Optional anomaly trainer: enabled by a nonempty ANOMALY_TRAINER_DATABASE_URL in
 # compose.env (the read-only role; see docs/statistical-intelligence-deployment.md).
 elif grep -Eq "^ANOMALY_TRAINER_DATABASE_URL=('[^']+'|\"[^\"]+\"|[^'\"[:space:]]+)" "$state/compose.env"; then
+  trainer=1
   compose+=(-f "$root/docker-compose.anomaly-trainer.yml" --profile anomaly-trainer)
 fi
 if [[ $rds == 1 ]]; then
@@ -90,6 +93,7 @@ case "$action" in
     ;;
   up)
     [[ $# == 0 || ( $# == 1 && $1 == --skip-build ) ]] || { echo 'Usage: up [--skip-build]' >&2; exit 1; }
+    "$BASH" "$root/deploy/ec2/runtime-key-permissions.sh" "$root/.local/auth-provider" "$trainer"
     if [[ $rds == 1 ]]; then
       local_db=$(docker ps --filter label=com.docker.compose.project=fraud-ec2 --filter label=com.docker.compose.service=postgres --format '{{.ID}}')
       [[ -z "$local_db" ]] || { echo 'Stop the local EC2 stack before switching to RDS; its data is not copied automatically.' >&2; exit 1; }

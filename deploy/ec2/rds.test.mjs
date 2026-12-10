@@ -140,6 +140,7 @@ test('EC2 RDS up preflights, starts identity first and does not start or back up
   mkdirSync(state, { recursive: true });
   writeFileSync(path.join(state, 'compose.env'), '');
   writeFileSync(path.join(deploy, 'keycloak.sh'), '');
+  writeFileSync(path.join(deploy, 'runtime-key-permissions.sh'), '');
   copyFileSync(path.join(root, 'deploy/ec2/run.sh'), path.join(deploy, 'run.sh'));
   for (const [name, body] of Object.entries({ docker: 'printf "%s\\n" "$*" >>"$TEST_DOCKER_LOG"', flock: 'exit 0' })) {
     const command = path.join(workspace, 'bin', name);
