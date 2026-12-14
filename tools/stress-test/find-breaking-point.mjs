@@ -11,6 +11,7 @@
  *   node tools/stress-test/find-breaking-point.mjs --analyze stress-tests/breaking-point/20261211-114126/summary.json
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { isIPv4 } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +26,7 @@ function parseArgs(argv) {
   const opts = {
     target: null,
     prod: false,
+    connectHost: null,
     steps: [4, 8, 16, 24, 32, 48, 64, 96, 128],
     stepSeconds: 25,
     maxErrorPct: 5,
@@ -40,6 +42,14 @@ function parseArgs(argv) {
       i += 1;
     } else if (k === '--prod') {
       opts.prod = true;
+    } else if (k === '--connect-host') {
+      if (!v || !isIPv4(v)) throw new Error('--connect-host requires a private IPv4 address');
+      const [first, second] = v.split('.').map(Number);
+      if (!(first === 10 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168))) {
+        throw new Error('--connect-host requires a private IPv4 address');
+      }
+      opts.connectHost = v;
+      i += 1;
     } else if (k === '--target') {
       if (!v || v.startsWith('--')) throw new Error('--target requires a gateway URL');
       opts.target = v.replace(/\/+$/, '');
@@ -61,6 +71,7 @@ function parseArgs(argv) {
       i += 1;
     }
   }
+  if (opts.connectHost && !opts.prod) throw new Error('--connect-host requires --prod');
   return opts;
 }
 
@@ -71,7 +82,8 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
   const clientId = t.client_id;
   const keyDir = path.join(keysDir, 'wallet-api');
 
-  const sharedSession = new ClientSession(opts.target, tenantId, clientId, keyDir);
+  const connect = opts.connectHost ? [opts.connectHost] : [];
+  const sharedSession = new ClientSession(opts.target, tenantId, clientId, keyDir, ...connect);
   await sharedSession.token();
 
   const deadlineMs = Date.now() + opts.stepSeconds * 1000;
@@ -100,7 +112,7 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
   };
 
   async function workerLoop() {
-    const api = new ClientSession(opts.target, tenantId, clientId, keyDir);
+    const api = new ClientSession(opts.target, tenantId, clientId, keyDir, ...connect);
     api.cachedToken = sharedSession.cachedToken;
     api.expiresAt = sharedSession.expiresAt;
     while (Date.now() < deadlineMs) {
@@ -274,6 +286,9 @@ async function main() {
       throw new Error('--prod requires an HTTP(S) gateway origin without credentials, path, query, or fragment');
     }
     opts.target = target.origin;
+    if (opts.connectHost && target.protocol !== 'http:') {
+      throw new Error('--connect-host is only for private HTTP gateways');
+    }
   } else {
     opts.target ??= 'http://localhost:8098';
   }
@@ -286,7 +301,8 @@ async function main() {
   let peakRps = 0;
   let breakingReason = null;
 
-  console.log(`[breaking-point] Target=${opts.target} | Steps=${opts.steps.join(',')} | ${opts.stepSeconds}s/step`);
+  const via = opts.connectHost ? ` via ${opts.connectHost}` : '';
+  console.log(`[breaking-point] Target=${opts.target}${via} | Steps=${opts.steps.join(',')} | ${opts.stepSeconds}s/step`);
 
   for (const workers of opts.steps) {
     const step = await runStep(workers, opts, stateJson, keysDir);

@@ -84,6 +84,7 @@ node tools/stress-test/find-breaking-point.mjs --analyze stress-tests/breaking-p
 | --- | --- | --- |
 | `--target` | `http://localhost:8098`, or the saved seed origin with `--prod` | Base gateway URL (must match the origin used by `AUTH_TOKEN_ENDPOINT_URL` for OAuth `aud`) |
 | `--prod` | off | Load Wallet API client state and keys from `.local/demo-seed-fraud-ec2`; no local credential fallback |
+| `--connect-host` | *(none)* | With `--prod` on HTTP, connect to this private IPv4 address at the origin's port, preserving the public Host and OAuth audience |
 | `--steps` | `4,8,16,24,32,48,64,96,128` | Comma-separated concurrent worker counts |
 | `--step-seconds` | `25` | Duration of each step in seconds (with a 3s cooldown between steps) |
 | `--max-error-pct` | `5` | Stop if a step's error rate reaches or exceeds this percentage |
@@ -116,3 +117,5 @@ By default, both `run-local-suite.mjs` and `find-breaking-point.mjs` look for `c
 Only `find-breaking-point.mjs` supports `--prod`. It uses `.local/demo-seed-fraud-ec2/state.json`
 and `.local/demo-seed-fraud-ec2/client-keys/wallet-api/`. Run it from a machine that can reach
 the configured EC2 gateway. Use `--target` if the state does not record an origin.
+When running on the EC2 host itself, add `--connect-host PRIVATE_IPV4` and keep
+`--target` set to the configured public origin (or omit it to use the saved origin).

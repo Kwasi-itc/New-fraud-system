@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -382,11 +383,36 @@ export function renderHtmlReport(title, summary) {
 }
 
 export class ClientSession {
-  constructor(origin, tenantId, clientId, keyDir) {
+  constructor(origin, tenantId, clientId, keyDir, connectHost = null) {
     this.origin = origin.replace(/\/+$/, '');
     this.tenantId = tenantId;
     this.clientId = clientId;
     this.keyDir = keyDir;
+    this.fetch = connectHost ? (url, options) => {
+      const target = new URL(url);
+      if (target.protocol !== 'http:' || target.origin !== this.origin) {
+        throw new Error('Private gateway transport is restricted to the configured HTTP origin');
+      }
+      // Native fetch may replace Host with the connection address. Use HTTP
+      // directly for this private hop; never follow redirects with credentials.
+      return new Promise((resolve, reject) => {
+        const req = http.request({ hostname: connectHost, port: target.port || 80,
+          path: target.pathname + target.search, method: options.method, signal: options.signal,
+          headers: { ...options.headers, Host: target.host } }, (res) => {
+          const status = res.statusCode;
+          if (status >= 300 && status < 400 && res.headers.location) {
+            res.destroy();
+            reject(new Error(`Unexpected redirect from private gateway (HTTP ${status})`));
+            return;
+          }
+          const bodyless = [204, 205, 304].includes(status);
+          if (bodyless) res.resume();
+          resolve(new Response(bodyless ? null : Readable.toWeb(res), { status, headers: res.headers }));
+        });
+        req.on('error', reject);
+        req.end(options.body instanceof URLSearchParams ? options.body.toString() : options.body);
+      });
+    } : fetch;
     this.cachedToken = '';
     this.expiresAt = 0;
   }
@@ -394,7 +420,7 @@ export class ClientSession {
   async token() {
     const now = Date.now();
     if (this.cachedToken && now < this.expiresAt - 15_000) return this.cachedToken;
-    const res = await exchangeClientProofDetails(this.keyDir, this.clientId, `${this.origin}/oauth/token`, SCOPES);
+    const res = await exchangeClientProofDetails(this.keyDir, this.clientId, `${this.origin}/oauth/token`, SCOPES, this.fetch);
     this.cachedToken = res.access_token;
     this.expiresAt = Date.now() + res.expires_in * 1000;
     return this.cachedToken;
@@ -403,7 +429,7 @@ export class ClientSession {
   async postWithTiming(service, apiPath, body) {
     for (const attempt of [1, 2]) {
       const tok = await this.token();
-      const res = await fetch(`${this.origin}/services/${service}${apiPath}`, {
+      const res = await this.fetch(`${this.origin}/services/${service}${apiPath}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${tok}`,
