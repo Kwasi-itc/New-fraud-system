@@ -78,6 +78,7 @@ for run in 1 2 3 4; do
   python3 "$collector" --snapshot-only > "$dir/after.txt"
   if (( load_rc != 0 )); then exit "$load_rc"; fi
   status=$(python3 - "$out" "$run" <<'PY'
+from datetime import datetime
 from pathlib import Path
 import json
 import sys
@@ -87,6 +88,18 @@ def step(n):
     return json.loads(path.read_text())
 current = step(run)
 first = step(1)
+if not current['error_requests']:
+    def utc(value):
+        return datetime.fromisoformat(value.replace('Z', '+00:00'))
+    start, end = utc(current['started_at']), utc(current['ended_at'])
+    paths = set()
+    for line in (root / f'run-{run}' / 'decision-db.jsonl').read_text().splitlines():
+        row = json.loads(line)
+        if start <= utc(row['window_start']) and utc(row['window_end']) <= end:
+            paths.update(row.get('connection_paths') or {})
+    missing = {'raw_aggregate', 'decision_persistence'} - paths
+    if missing:
+        raise SystemExit(f"Missing in-window connection timing for {', '.join(sorted(missing))}; check the deployed image.")
 if current['error_requests'] or current['latencies_ms']['e2e']['p95'] >= 5000:
     print('unsafe')
 elif run >= 2 and current['achieved_rps'] <= first['achieved_rps'] * 0.85:

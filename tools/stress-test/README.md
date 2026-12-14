@@ -119,3 +119,15 @@ and `.local/demo-seed-fraud-ec2/client-keys/wallet-api/`. Run it from a machine 
 the configured EC2 gateway. Use `--target` if the state does not record an origin.
 When running on the EC2 host itself, add `--connect-host PRIVATE_IPV4` and keep
 `--target` set to the configured public origin (or omit it to use the saved origin).
+
+### EC2 Database Timing Campaign
+
+On the seeded synthetic Wallet deployment, rebuild the decision API with `DECISION_DB_TIMING=true` passed through the existing EC2 RDS launcher. Keep the four-connection decision API pool, `direct_db`, and rollup/concurrency settings unchanged for comparison. From the EC2 checkout run:
+
+```sh
+bash tools/stress-test/run-ec2-db-campaign.sh http://PUBLIC_IP:PORT PRIVATE_IPV4 --confirm-demo
+```
+
+The runner uses 8 workers for 120 seconds per run, stops after a drop of at least 15% relative to run 1 (or on errors or high latency), and caps the campaign at four runs. It verifies that in-window raw aggregate and decision persistence lease timings were captured; older images do not emit them. No AWS account access is needed.
+
+Use the exact step UTC bounds to select trace windows and PostgreSQL samples. In `decision-db.jsonl`, `operations` counts SQL calls by fixed label and all acquisition attempts, while `connection_paths` counts successful leases by release window. The latter separates acquisition, hold time to the pgx release hook, summed client-observed SQL time, and the transaction-control subset of that SQL time. `sql_calls` counts driver calls, including batches as one call. Persistence is labeled explicitly; other leases are classified by their first business statement. These timings do not capture pool housekeeping after the release hook, exact PostgreSQL execution time, or a per-request critical path. Compare counts and totals per decision without adding overlapping durations to request latency.

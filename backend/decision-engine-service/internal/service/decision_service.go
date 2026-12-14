@@ -897,7 +897,7 @@ func (s DecisionService) evaluateScenario(
 		}
 		return DecisionEvaluationResult{ModelRevision: model.RevisionID, Triggered: true, Decision: &item, RuleExecutions: ruleExecs}, nil
 	}
-	err = s.txManager.Run(ports.WithTransactionTimings(ctx, txTimings), persist)
+	err = s.txManager.Run(ports.WithDecisionPersistence(ports.WithTransactionTimings(ctx, txTimings)), persist)
 	if err != nil {
 		return DecisionEvaluationResult{}, err
 	}
@@ -2416,7 +2416,7 @@ func (s DecisionService) EvaluateAllLiveScenarios(
 	var persistMicros int64
 	if hasStaged {
 		persistStartedAt := time.Now()
-		if e := s.txManager.Run(ctx, func(store ports.MutationStore) error {
+		if e := s.txManager.Run(ports.WithDecisionPersistence(ctx), func(store ports.MutationStore) error {
 			for i := range plans {
 				if plans[i].save != nil {
 					if e := plans[i].save(store); e != nil {

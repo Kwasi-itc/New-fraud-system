@@ -72,6 +72,17 @@ func TransactionTimingsFromContext(ctx context.Context) (*TransactionTimings, bo
 	return timings, ok && timings != nil
 }
 
+type decisionPersistenceContextKey struct{}
+
+// WithDecisionPersistence labels a live decision's write transaction for diagnostics.
+func WithDecisionPersistence(ctx context.Context) context.Context {
+	return context.WithValue(ctx, decisionPersistenceContextKey{}, true)
+}
+
+func IsDecisionPersistence(ctx context.Context) bool {
+	return ctx.Value(decisionPersistenceContextKey{}) == true
+}
+
 type ScenarioRepository interface {
 	Create(ctx context.Context, scenario scenario.Scenario) (scenario.Scenario, error)
 	ListByTenant(ctx context.Context, tenantID string) ([]scenario.Scenario, error)
