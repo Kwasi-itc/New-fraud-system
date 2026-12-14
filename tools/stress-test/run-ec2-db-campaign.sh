@@ -81,6 +81,7 @@ for run in 1 2 3 4; do
 from datetime import datetime
 from pathlib import Path
 import json
+import re
 import sys
 root, run = Path(sys.argv[1]), int(sys.argv[2])
 def step(n):
@@ -90,7 +91,14 @@ current = step(run)
 first = step(1)
 if not current['error_requests']:
     def utc(value):
-        return datetime.fromisoformat(value.replace('Z', '+00:00'))
+        # Node emits milliseconds, and Go emits up to nine fractional digits.
+        # Older Python versions reject some fractional widths; newer ones can
+        # truncate nanoseconds. Compare the UTC whole second and fraction separately.
+        stamp = re.fullmatch(r'(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(?:Z|\+00:00)', value)
+        if stamp is None:
+            raise ValueError(f'Expected a UTC timestamp: {value!r}')
+        second, fraction = stamp.groups()
+        return datetime.fromisoformat(second), int((fraction or '').ljust(9, '0'))
     start, end = utc(current['started_at']), utc(current['ended_at'])
     paths = set()
     for line in (root / f'run-{run}' / 'decision-db.jsonl').read_text().splitlines():
