@@ -6,6 +6,7 @@
  *
  * Usage:
  *   node tools/stress-test/find-breaking-point.mjs
+ *   node tools/stress-test/find-breaking-point.mjs --prod --steps 1,2 --step-seconds 10
  *   node tools/stress-test/find-breaking-point.mjs --target http://localhost:8098 --steps 4,8,16,24,32,48,64,96,128 --step-seconds 25
  *   node tools/stress-test/find-breaking-point.mjs --analyze stress-tests/breaking-point/20261211-114126/summary.json
  */
@@ -18,10 +19,12 @@ import { ClientSession, summarize, walletRecord } from './app.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
+const EC2_DEMO_DIR = path.join(REPO_ROOT, '.local/demo-seed-fraud-ec2');
 
 function parseArgs(argv) {
   const opts = {
-    target: 'http://localhost:8098',
+    target: null,
+    prod: false,
     steps: [4, 8, 16, 24, 32, 48, 64, 96, 128],
     stepSeconds: 25,
     maxErrorPct: 5,
@@ -35,7 +38,10 @@ function parseArgs(argv) {
     if (k === '--analyze' && v) {
       opts.analyzePath = path.resolve(v);
       i += 1;
-    } else if (k === '--target' && v) {
+    } else if (k === '--prod') {
+      opts.prod = true;
+    } else if (k === '--target') {
+      if (!v || v.startsWith('--')) throw new Error('--target requires a gateway URL');
       opts.target = v.replace(/\/+$/, '');
       i += 1;
     } else if (k === '--steps' && v) {
@@ -253,13 +259,24 @@ async function main() {
     console.log(JSON.stringify(analysis, null, 2));
     return;
   }
-  const keysDir = existsSync(path.join(HERE, 'client-keys'))
-    ? path.join(HERE, 'client-keys')
-    : path.join(REPO_ROOT, '.local/demo/client-keys');
-  const statePath = existsSync(path.join(HERE, 'state.json'))
-    ? path.join(HERE, 'state.json')
-    : path.join(REPO_ROOT, '.local/demo/state.json');
+  const localFile = (name) => existsSync(path.join(HERE, name))
+    ? path.join(HERE, name)
+    : path.join(REPO_ROOT, '.local/demo', name);
+  const keysDir = opts.prod ? path.join(EC2_DEMO_DIR, 'client-keys') : localFile('client-keys');
+  const statePath = opts.prod ? path.join(EC2_DEMO_DIR, 'state.json') : localFile('state.json');
   const stateJson = JSON.parse(readFileSync(statePath, 'utf8'));
+  if (opts.prod) {
+    opts.target ??= stateJson.target?.origin;
+    if (!opts.target) throw new Error('EC2 seed state has no saved origin; pass --target with the EC2 gateway URL');
+    const target = new URL(opts.target);
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password ||
+        target.pathname !== '/' || target.search || target.hash) {
+      throw new Error('--prod requires an HTTP(S) gateway origin without credentials, path, query, or fragment');
+    }
+    opts.target = target.origin;
+  } else {
+    opts.target ??= 'http://localhost:8098';
+  }
 
   const runId = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
   const runDir = path.join(opts.out, runId);
