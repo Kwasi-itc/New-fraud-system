@@ -35,9 +35,13 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 
-	db, err := storepostgres.NewPoolWithConfig(context.Background(), cfg.DatabaseURL, storepostgres.PoolConfig{
+	poolConfig := storepostgres.PoolConfig{
 		MaxConns: int32(cfg.DatabaseMaxConns), MinConns: int32(cfg.DatabaseMinConns),
-	})
+	}
+	if cfg.DatabaseTiming {
+		poolConfig.TimingLogger = logger
+	}
+	db, err := storepostgres.NewPoolWithConfig(context.Background(), cfg.DatabaseURL, poolConfig)
 	if err != nil {
 		return nil, err
 	}

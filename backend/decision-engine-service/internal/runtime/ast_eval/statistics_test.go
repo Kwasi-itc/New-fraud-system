@@ -333,12 +333,40 @@ func TestProfileFunctionsReturnNullInsteadOfAWrongNumber(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := statsStub()
 			rt := statsRuntime(stub)
+			aggregates := &spyAggregateTenantDataReader{err: errors.New("unexpected aggregate read for profile lookup")}
+			rt.TenantDataReader = aggregates
+			rt.AggregatePushdownMode = AggregatePushdownModeEnabled
+			rt.AggregatePushdownAggregates = []string{"count", "sum", "avg"}
 			tc.mutate(stub, &rt)
 			value, details := evalStat(t, profileStatNode("merchant_amount", "p99"), rt)
 			if value != nil || details["null_reason"] != tc.reason {
 				t.Fatalf("value=%v reason=%v, want nil/%s", value, details["null_reason"], tc.reason)
 			}
+			if calls := aggregates.calls.Load(); calls != 0 {
+				t.Fatalf("profile miss issued %d live aggregate reads; want none", calls)
+			}
 		})
+	}
+}
+
+func TestRatioToBaselineReadsExplicitAggregateBeforeMissingBaseline(t *testing.T) {
+	t.Parallel()
+	stub := statsStub()
+	stub.rows = nil
+	rt := statsRuntime(stub)
+	aggregates := &spyAggregateTenantDataReader{val: 140.0}
+	rt.TenantDataReader = aggregates
+	rt.AggregatePushdownMode = AggregatePushdownModeEnabled
+	rt.AggregatePushdownAggregates = []string{"sum"}
+	numerator := domainast.Node{Function: "Aggregator", NamedChildren: map[string]domainast.Node{
+		"tableName": {Constant: "transactions"}, "fieldName": {Constant: "amount"}, "aggregator": {Constant: "SUM"},
+	}}
+	outcome, err := evaluateStatistic(context.Background(), ratioNode(numerator, "merchant_amount", "hourly_sum_p95"), rt)
+	if err != nil || outcome.value != nil || outcome.details["null_reason"] != statReasonNoProfileRow {
+		t.Fatalf("outcome=%#v err=%v, want a missing-profile result", outcome, err)
+	}
+	if calls := aggregates.calls.Load(); calls != 1 {
+		t.Fatalf("live aggregate reads = %d, want 1 for the explicitly authored numerator", calls)
 	}
 }
 

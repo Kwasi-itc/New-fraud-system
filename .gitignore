@@ -49,6 +49,8 @@ ui_inspo/
 *.mmdb
 
 # Test results and temporary scrape artifacts
+/fraud-ec2-evidence.SuPMP7
+/last-4-runs/
 test-results/
 playwright-report/
 *.html

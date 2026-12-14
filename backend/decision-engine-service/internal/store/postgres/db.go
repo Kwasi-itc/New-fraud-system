@@ -3,14 +3,17 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Zero leaves the corresponding connection-string/pgx default unchanged.
 type PoolConfig struct {
-	MaxConns int32
-	MinConns int32
+	MaxConns     int32
+	MinConns     int32
+	TimingLogger *slog.Logger
 }
 
 func poolConfig(databaseURL string, limits PoolConfig) (*pgxpool.Config, error) {
@@ -29,6 +32,10 @@ func poolConfig(databaseURL string, limits PoolConfig) (*pgxpool.Config, error) 
 	}
 	if cfg.MaxConns <= 0 || cfg.MinConns < 0 || cfg.MinConns > cfg.MaxConns {
 		return nil, fmt.Errorf("invalid effective pool limits: maximum must be positive and minimum within maximum")
+	}
+	if limits.TimingLogger != nil {
+		cfg.ConnConfig.Tracer = newDBTimingTracer(limits.TimingLogger, time.Now)
+		cfg.ConnConfig.RuntimeParams["application_name"] = "fraud-decision-api-timing"
 	}
 	return cfg, nil
 }

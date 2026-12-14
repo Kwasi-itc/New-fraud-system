@@ -54,6 +54,10 @@ function parseArgs(argv) {
       if (!v || v.startsWith('--')) throw new Error('--target requires a gateway URL');
       opts.target = v.replace(/\/+$/, '');
       i += 1;
+    } else if (k === '--out') {
+      if (!v || v.startsWith('--')) throw new Error('--out requires a directory');
+      opts.out = path.resolve(v);
+      i += 1;
     } else if (k === '--steps' && v) {
       opts.steps = v
         .split(',')
@@ -163,7 +167,8 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
   }
 
   await Promise.all(Array.from({ length: workersCount }, () => workerLoop()));
-  const dur = Math.max(0.001, (Date.now() - startedMs) / 1000);
+  const endedMs = Date.now();
+  const dur = Math.max(0.001, (endedMs - startedMs) / 1000);
   const serverLatencies = {};
   for (const [k, vals] of Object.entries(stages)) {
     if (vals.length > 0) serverLatencies[k] = summarize(vals);
@@ -171,6 +176,8 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
 
   return {
     workers: workersCount,
+    started_at: new Date(startedMs).toISOString(),
+    ended_at: new Date(endedMs).toISOString(),
     duration_seconds: Math.round(dur * 100) / 100,
     total_requests: total,
     ok_requests: ok,

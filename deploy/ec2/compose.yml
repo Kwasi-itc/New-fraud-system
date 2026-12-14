@@ -87,7 +87,9 @@ services:
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-service.env
     restart: unless-stopped
-    environment: *runtime
+    environment:
+      <<: *runtime
+      DECISION_DB_TIMING: ${DECISION_DB_TIMING:-false}
     volumes:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/public-keys.json:/run/secrets/public-keys.json:ro
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-service-private.pem:/run/secrets/decision-engine-service-private.pem:ro

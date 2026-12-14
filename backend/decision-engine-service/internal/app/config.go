@@ -21,6 +21,7 @@ type Config struct {
 	DatabaseURL         string
 	DatabaseMaxConns    int
 	DatabaseMinConns    int
+	DatabaseTiming      bool
 	DataModelServiceURL string
 	IngestionServiceURL string
 	GeoIPMMDBPath       string
@@ -418,6 +419,10 @@ func LoadConfig() (Config, error) {
 	if databaseMaxConns > 0 && databaseMinConns > databaseMaxConns {
 		return Config{}, fmt.Errorf("DATABASE_MIN_CONNS must not exceed DATABASE_MAX_CONNS")
 	}
+	databaseTiming, err := getEnvBool("DECISION_DB_TIMING", false)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
 		InternalScreeningPolicy:             inlinePolicy,
 		NameRecognitionURL:                  os.Getenv("SCREENING_NAME_RECOGNITION_URL"),
@@ -425,6 +430,7 @@ func LoadConfig() (Config, error) {
 		Port:                                getEnv("PORT", "8082"),
 		DatabaseURL:                         os.Getenv("DATABASE_URL"),
 		DatabaseMaxConns:                    databaseMaxConns,
+		DatabaseTiming:                      databaseTiming,
 		DatabaseMinConns:                    databaseMinConns,
 		DataModelServiceURL:                 strings.TrimRight(os.Getenv("DATA_MODEL_SERVICE_URL"), "/"),
 		IngestionServiceURL:                 strings.TrimRight(os.Getenv("INGESTION_SERVICE_URL"), "/"),
