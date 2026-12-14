@@ -1,0 +1,115 @@
+# Transaction & Stress Test Runner
+
+Runs directly on any device with **Node.js 20+** (zero `npm install` needed), using native `fetch` and in-process `exchangeClientProofDetails` (just like `docker/test-fraud-scenarios-ec2.mjs`).
+
+---
+
+## Run Locally Right Now
+
+```bash
+node tools/stress-test/app.mjs
+```
+
+Open **http://localhost:8099** in your browser:
+1. Enter the target URL (`http://localhost:8098` for local demo, or your hosted URL).
+2. Choose **Scenario / tenant** (`wallet-api`, `disbursements`, or `both`).
+3. Set **Number of transactions** and **Wait after each transaction (ms)**.
+4. Click **Send transactions** to watch live **Ingestion**, **Decision**, **Total E2E** latencies, **tx/s**, and every transaction outcome.
+5. Open saved reports under **Saved reports** (`stress-tests/device-runs/<run-id>-<hostname>/`).
+
+---
+
+## Zip & Send to Other Devices
+
+Create a portable zip bundle (`app.mjs`, `local_ui.html`, `client-proof.mjs`, `client-keys/`, `state.json`):
+
+```bash
+python tools/stress-test/package_worker.py
+```
+
+On each device, unzip `stress-tests/stress-worker-bundle.zip` and run:
+
+```bash
+node app.mjs
+```
+
+Then open **http://localhost:8099** on that device.
+
+---
+
+## Local Multi-Worker Suite (`run-local-suite.mjs`)
+
+Runs `N` concurrent workers in-process against localhost (no LAN/Wi-Fi hop) across one or more `delay_ms` scenarios, capturing both **client-side** and **`Server-Timing`** latencies.
+
+```bash
+node tools/stress-test/run-local-suite.mjs --tenant wallet-api
+```
+
+**Options:**
+- `--target` (default `http://localhost:8098`)
+- `--workers` (default `4`)
+- `--count` (default `2000` records per worker)
+- `--tenant` (`wallet-api`, `disbursements`, or `both`, default `both`)
+- `--delays` (comma-separated ms waits, default `100,0`)
+- `--out` (default `stress-tests/local-suite`)
+
+**Output location:**
+`stress-tests/local-suite/<YYYYMMDD-HHMMSS>/delay-<ms>ms/` containing `worker-*.summary.json`, aggregate `summary.json`, and `report.html`.
+
+---
+
+## Step-Load Breaking-Point Finder (`find-breaking-point.mjs`)
+
+Ramps concurrent workers (`delay=0ms`) in fixed-duration steps against `wallet-api` (`wallet_transactions`) until the system hits a stop threshold, then outputs a bottleneck diagnosis and auto-scaling thresholds (`capacity_recommendation`).
+
+### Basic Usage
+
+```bash
+# Coarse pass (default steps: 4,8,16,24,32,48,64,96,128, 25s per step)
+node tools/stress-test/find-breaking-point.mjs
+
+# Fine pass (zoom in on a bracket, e.g. 8..16 workers)
+node tools/stress-test/find-breaking-point.mjs --steps 8,9,10,11,12,13,14,15,16 --step-seconds 25
+
+# Run against EC2 / hosted environment
+node tools/stress-test/find-breaking-point.mjs \
+  --target http://YOUR_EC2_IP:8088 \
+  --steps 4,8,16,24,32,48,64,96,128 \
+  --step-seconds 25
+
+# Re-analyze an existing summary.json without re-running load
+node tools/stress-test/find-breaking-point.mjs --analyze stress-tests/breaking-point/<run-id>/summary.json
+```
+
+### CLI Options
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--target` | `http://localhost:8098` | Base gateway URL (must match `AUTH_TOKEN_ENDPOINT_URL` for OAuth `aud`) |
+| `--steps` | `4,8,16,24,32,48,64,96,128` | Comma-separated concurrent worker counts |
+| `--step-seconds` | `25` | Duration of each step in seconds (with a 3s cooldown between steps) |
+| `--max-error-pct` | `5` | Stop if a step's error rate reaches or exceeds this percentage |
+| `--max-p95-ms` | `5000` | Stop if client E2E `p95` reaches or exceeds this value (ms) |
+| `--analyze` | *(none)* | Path to an existing `summary.json` to compute `capacity_recommendation` offline |
+
+### Automatic Stop Conditions
+The ramp stops early as soon as any of the following triggers:
+1. `error_rate_pct >= --max-error-pct` (default `5%`)
+2. `client_e2e.p95 >= --max-p95-ms` (default `5000 ms`)
+3. `achieved_rps < 70%` of `peak_tps` (throughput collapse at `>= 16` workers)
+
+### Where Results Are Written
+Results are saved under:
+```text
+stress-tests/breaking-point/<YYYYMMDD-HHMMSS>/
+  ├── step-4w.json
+  ├── step-8w.json
+  ├── ...
+  └── summary.json
+```
+- **`step-<N>w.json`:** Per-step throughput (`achieved_rps`), `error_rate_pct`, `error_counts`, client latencies (`ingest`, `decide`, `e2e`), and `Server-Timing` breakdowns (`ingest_tx`, `ingest_queue`, `ingest_total`, `ingest_overhead`, `decide_queue`, `decide_eval`, `decide_persist`, `decide_total`, `decide_overhead`, `server_e2e`).
+- **`summary.json`:** Full `steps` array, `peak_tps`, `breaking_reason`, and `capacity_recommendation` (`safe_workers`, `safe_tps`, `knee_workers`, `first_error_workers`, `primary_bottleneck`, `scaling_advice`, and `autoscaling_thresholds.scale_out` / `scale_in`).
+
+### Auth Files Resolution (Local & EC2)
+Both `run-local-suite.mjs` and `find-breaking-point.mjs` look for `client-keys/` and `state.json` in:
+1. `tools/stress-test/client-keys` and `tools/stress-test/state.json` (if present), otherwise
+2. `.local/demo/client-keys` and `.local/demo/state.json` (generated by `tools/local-demo/demo.sh seed`).

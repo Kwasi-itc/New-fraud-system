@@ -36,7 +36,7 @@ function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function walletRecord() {
+export function walletRecord() {
   const letter = 'abcdefghij'[Math.floor(Math.random() * 10)];
   const payout = Math.random() < 0.2;
   const amount = Math.round((15 + Math.random() * (payout ? 900 : 250)) * 100) / 100;
@@ -60,7 +60,7 @@ function walletRecord() {
   };
 }
 
-function disbursementRecord() {
+export function disbursementRecord() {
   const letter = 'abcdefgh'[Math.floor(Math.random() * 8)];
   const idx = letter.charCodeAt(0) - 97;
   const floatId = idx < 3 ? 'float-1' : idx < 5 ? 'float-2' : 'float-3';
@@ -91,7 +91,7 @@ function percentile(sorted, p) {
   return Math.round((sorted[lo] + (rank - lo) * (sorted[hi] - sorted[lo])) * 1000) / 1000;
 }
 
-function summarize(values) {
+export function summarize(values) {
   if (!values.length) {
     return { count: 0, min: 0, mean: 0, p50: 0, p90: 0, p95: 0, p99: 0, p999: 0, max: 0 };
   }
@@ -110,7 +110,7 @@ function summarize(values) {
   };
 }
 
-function parseServerTiming(headerValue) {
+export function parseServerTiming(headerValue) {
   const out = {};
   if (!headerValue) return out;
   for (const part of String(headerValue).split(',')) {
@@ -128,7 +128,7 @@ function parseServerTiming(headerValue) {
   return out;
 }
 
-function extractDecisionInfo(payload) {
+export function extractDecisionInfo(payload) {
   const results = payload?.result?.results;
   if (!Array.isArray(results)) return { outcome: 'scored', score: null, rules: [] };
   let outcome = 'scored';
@@ -147,7 +147,7 @@ function extractDecisionInfo(payload) {
   return { outcome, score, rules: hits.map((h) => (h.mod ? `${h.name} (+${h.mod})` : h.name)) };
 }
 
-function renderHtmlReport(title, summary) {
+export function renderHtmlReport(title, summary) {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const roundMs = (v) => Math.round(Number(v) || 0).toLocaleString();
   const legNames = {
@@ -197,6 +197,7 @@ function renderHtmlReport(title, summary) {
     decide_persist: 'Decide · DB commit',
     decide_total: 'Decide · Server total',
     decide_overhead: 'Decide · Gateway / Network',
+    server_e2e: 'E2E · Server total (Ingest + Decide)',
   };
   const serverRows = Object.keys(serverStageNames)
     .filter((k) => summary.server_latencies_ms?.[k]?.count > 0)
@@ -218,8 +219,10 @@ function renderHtmlReport(title, summary) {
   const okPct = summary.total_requests ? Math.round((summary.ok_requests / summary.total_requests) * 100) : 0;
   const e2eMean = summary.latencies_ms?.e2e?.mean || 0;
   const decMean = summary.latencies_ms?.decide?.mean || 0;
+  const srvE2eMean = summary.server_latencies_ms?.server_e2e?.mean || 0;
   const estE2e = e2eMean > 0 ? (1000 / e2eMean).toFixed(2) : '0.00';
   const estDec = decMean > 0 ? (1000 / decMean).toFixed(2) : '0.00';
+  const estSrvE2e = srvE2eMean > 0 ? (1000 / srvE2eMean).toFixed(2) : null;
   const hasErrors = (summary.error_requests || 0) > 0;
 
   return `<!doctype html>
@@ -321,6 +324,12 @@ function renderHtmlReport(title, summary) {
         <div class="v">~${estDec} eval/s</div>
         <div class="s">Based on ${roundMs(decMean)} ms avg decision</div>
       </div>
+      ${estSrvE2e ? `
+      <div class="kpi">
+        <div class="k">Est. server E2E (no network)</div>
+        <div class="v">~${estSrvE2e} tx/s</div>
+        <div class="s">Based on ${srvE2eMean.toFixed(2)} ms avg Server-Timing</div>
+      </div>` : ''}
     </section>
 
     <section class="card">
@@ -372,7 +381,7 @@ function renderHtmlReport(title, summary) {
 `;
 }
 
-class ClientSession {
+export class ClientSession {
   constructor(origin, tenantId, clientId, keyDir) {
     this.origin = origin.replace(/\/+$/, '');
     this.tenantId = tenantId;
@@ -521,6 +530,7 @@ export class LocalApp {
         decide_persist: [],
         decide_total: [],
         decide_overhead: [],
+        server_e2e: [],
       };
       const recent = [];
       let total = 0;
@@ -601,6 +611,13 @@ export class LocalApp {
             if (typeof decSt.total === 'number') {
               recordTiming('decide_overhead', Math.max(0, decMs - decSt.total));
             }
+            const serverE2eMs =
+              typeof ingSt.total === 'number' && typeof decSt.total === 'number'
+                ? ingSt.total + decSt.total
+                : null;
+            if (serverE2eMs !== null) {
+              recordTiming('server_e2e', serverE2eMs);
+            }
             ok += 1;
 
             const info = extractDecisionInfo(resp);
@@ -616,6 +633,7 @@ export class LocalApp {
               ingest_ms: Math.round(ingMs * 10) / 10,
               decide_ms: Math.round(decMs * 10) / 10,
               e2e_ms: Math.round(e2eMs * 10) / 10,
+              server_e2e_ms: serverE2eMs !== null ? Math.round(serverE2eMs * 100) / 100 : null,
               ingest_server_timing: ingSt,
               decide_server_timing: decSt,
               request: record,
