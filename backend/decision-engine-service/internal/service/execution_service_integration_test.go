@@ -29,6 +29,118 @@ import (
 	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 )
 
+func TestIntegrationConcurrentExecutionCreatesReturnCommittedWinner(t *testing.T) {
+	databaseURL := executionIntegrationDatabaseURL(t)
+	pool := executionIntegrationPool(t, context.Background(), databaseURL)
+	resetExecutionIntegrationDatabase(t, context.Background(), pool, databaseURL)
+	pool.Close()
+	pool = executionIntegrationPool(t, context.Background(), databaseURL)
+	defer pool.Close()
+	tenantID := uuid.NewString()
+	t.Run("async idempotency key", func(t *testing.T) {
+		assertConcurrentExecutionCreate(t, pool, func(ctx context.Context, tx pgx.Tx, id string) (string, error) {
+			item, err := storepostgres.NewAsyncDecisionExecutionRepository(tx).Create(ctx, execution.AsyncDecisionExecution{
+				ID: id, TenantID: tenantID, ObjectType: "transactions", Status: execution.StatusQueued,
+				IdempotencyKey: "shared-async-request", MaxAttempts: 3, RequestBody: []byte(`{}`), CreatedAt: time.Now().UTC(),
+			})
+			return item.ID, err
+		})
+	})
+
+	scenarioID, iterationID := uuid.NewString(), uuid.NewString()
+	execOrFatal(t, pool, `INSERT INTO core.scenarios (id, tenant_id, name, trigger_object_type, created_at, updated_at)
+		VALUES ($1, $2, 'Execution fixture', 'transactions', now(), now())`, scenarioID, tenantID)
+	execOrFatal(t, pool, `INSERT INTO core.scenario_iterations (id, scenario_id, tenant_id, version, status, created_at)
+		VALUES ($1, $2, $3, 1, 'committed', now())`, iterationID, scenarioID, tenantID)
+	for _, tc := range []struct {
+		name   string
+		key    string
+		source execution.Source
+	}{
+		{name: "scheduled idempotency key", key: "shared-scheduled-request", source: execution.SourceManual},
+		{name: "recurring schedule slot", source: execution.SourceRecurring},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scheduledFor := time.Now().UTC().Truncate(time.Second)
+			assertConcurrentExecutionCreate(t, pool, func(ctx context.Context, tx pgx.Tx, id string) (string, error) {
+				item, err := storepostgres.NewScheduledExecutionRepository(tx).Create(ctx, execution.ScheduledExecution{
+					ID: id, TenantID: tenantID, ScenarioID: scenarioID, ScenarioIterationID: iterationID,
+					Source: tc.source, Status: execution.StatusPending, IdempotencyKey: tc.key, MaxAttempts: 3,
+					ScheduledFor: scheduledFor, RequestBody: []byte(`{}`), CreatedAt: time.Now().UTC(),
+				})
+				return item.ID, err
+			})
+		})
+	}
+}
+
+func assertConcurrentExecutionCreate(t *testing.T, pool *pgxpool.Pool, create func(context.Context, pgx.Tx, string) (string, error)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	winner, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer winner.Rollback(context.Background())
+	winnerID := uuid.NewString()
+	if id, err := create(ctx, winner, winnerID); err != nil || id != winnerID {
+		t.Fatalf("initial execution = %s, %v; want %s", id, err, winnerID)
+	}
+
+	type result struct {
+		id  string
+		err error
+	}
+	replayed := make(chan result, 1)
+	go func() {
+		competitor, err := pool.Begin(ctx)
+		if err != nil {
+			replayed <- result{err: err}
+			return
+		}
+		defer competitor.Rollback(context.Background())
+		id, err := create(ctx, competitor, uuid.NewString())
+		if err == nil {
+			err = competitor.Commit(ctx)
+		}
+		replayed <- result{id: id, err: err}
+	}()
+
+	// Commit only once the other INSERT is already waiting on this transaction.
+	winnerPID := int32(winner.Conn().PgConn().PID())
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var waiting bool
+		err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`, winnerPID).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case early := <-replayed:
+			t.Fatalf("competing insert returned before the winner committed: %+v", early)
+		case <-ctx.Done():
+			t.Fatal("competing insert did not wait on the idempotency conflict")
+		case <-ticker.C:
+		}
+	}
+	if err := winner.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-replayed:
+		if got.err != nil || got.id != winnerID {
+			t.Fatalf("replayed execution = %s, %v; want %s", got.id, got.err, winnerID)
+		}
+	case <-ctx.Done():
+		t.Fatal("competing insert did not return after the winner committed")
+	}
+}
+
 func TestIntegrationClientAsyncExecutionOwnership(t *testing.T) {
 	databaseURL := executionIntegrationDatabaseURL(t)
 	ctx := context.Background()

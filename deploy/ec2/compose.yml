@@ -87,6 +87,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-service-private.pem:/run/secrets/ingestion-service-private.pem:ro
 
   decision-engine-service:
+    scale: ${EC2_DECISION_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-service.env
     restart: unless-stopped
@@ -141,6 +142,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-worker-private.pem:/run/secrets/ingestion-worker-private.pem:ro
 
   decision-engine-worker:
+    scale: ${EC2_DECISION_WORKER_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-worker.env
     restart: unless-stopped

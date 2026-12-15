@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/app"
 )
@@ -25,7 +28,9 @@ func main() {
 	}
 	defer application.Close()
 
-	if err := application.Run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := application.Run(ctx); err != nil {
 		logger.Error("server exited with error", "error", err)
 		os.Exit(1)
 	}

@@ -2,12 +2,19 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/execution"
 )
 
 type ScheduledExecutionRepository struct{ q queryable }
+
+const scheduledExecutionColumns = `id, tenant_id, scenario_id, scenario_iteration_id, source, status,
+	coalesce(idempotency_key, ''), attempt_count, max_attempts, scheduled_for, next_attempt_at,
+	request_body, last_error, created_at, failed_at`
 
 func NewScheduledExecutionRepository(q queryable) ScheduledExecutionRepository {
 	return ScheduledExecutionRepository{q: q}
@@ -15,45 +22,36 @@ func NewScheduledExecutionRepository(q queryable) ScheduledExecutionRepository {
 
 func (r ScheduledExecutionRepository) Create(ctx context.Context, item execution.ScheduledExecution) (execution.ScheduledExecution, error) {
 	const stmt = `
-		with inserted as (
-			insert into core.scheduled_executions (
-				id, tenant_id, scenario_id, scenario_iteration_id, source, status, idempotency_key, attempt_count, max_attempts, scheduled_for, next_attempt_at, request_body, last_error, created_at, failed_at
-			) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-			on conflict do nothing
-			returning id, tenant_id, scenario_id, scenario_iteration_id, source, status, idempotency_key, attempt_count, max_attempts, scheduled_for, next_attempt_at, request_body, last_error, created_at, failed_at
-		)
-		select id, tenant_id, scenario_id, scenario_iteration_id, source, status, coalesce(idempotency_key, ''), attempt_count, max_attempts, scheduled_for, next_attempt_at, request_body, last_error, created_at, failed_at
-		from inserted
-		union all
-		select id, tenant_id, scenario_id, scenario_iteration_id, source, status, coalesce(idempotency_key, ''), attempt_count, max_attempts, scheduled_for, next_attempt_at, request_body, last_error, created_at, failed_at
-		from core.scheduled_executions
-		where tenant_id = $2 and (
-			($7 is not null and idempotency_key = $7) or
-			($5 = 'recurring' and scenario_id = $3 and scheduled_for = $10 and source = $5)
-		)
-		limit 1
-	`
-	var out execution.ScheduledExecution
-	var source string
-	var status string
-	err := r.q.QueryRow(ctx, stmt, item.ID, item.TenantID, item.ScenarioID, item.ScenarioIterationID, string(item.Source), string(item.Status), nullableEmptyString(item.IdempotencyKey), item.AttemptCount, item.MaxAttempts, item.ScheduledFor, item.NextAttemptAt, item.RequestBody, item.LastError, item.CreatedAt, item.FailedAt).
-		Scan(&out.ID, &out.TenantID, &out.ScenarioID, &out.ScenarioIterationID, &source, &status, &out.IdempotencyKey, &out.AttemptCount, &out.MaxAttempts, &out.ScheduledFor, &out.NextAttemptAt, &out.RequestBody, &out.LastError, &out.CreatedAt, &out.FailedAt)
-	out.Source = execution.Source(source)
-	out.Status = execution.Status(status)
-	return out, err
+		insert into core.scheduled_executions (
+			id, tenant_id, scenario_id, scenario_iteration_id, source, status, idempotency_key, attempt_count, max_attempts,
+			scheduled_for, next_attempt_at, request_body, last_error, created_at, failed_at
+		) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+		on conflict do nothing
+		returning ` + scheduledExecutionColumns
+	created, err := scanScheduledExecution(r.q.QueryRow(ctx, stmt, item.ID, item.TenantID, item.ScenarioID, item.ScenarioIterationID,
+		string(item.Source), string(item.Status), nullableEmptyString(item.IdempotencyKey), item.AttemptCount, item.MaxAttempts,
+		item.ScheduledFor, item.NextAttemptAt, item.RequestBody, item.LastError, item.CreatedAt, item.FailedAt))
+	if !errors.Is(err, pgx.ErrNoRows) || (item.IdempotencyKey == "" && item.Source != execution.SourceRecurring) {
+		return created, err
+	}
+	// Use a new statement so the concurrent winner is visible after its commit.
+	return scanScheduledExecution(r.q.QueryRow(ctx, `select `+scheduledExecutionColumns+`
+		from core.scheduled_executions where tenant_id = $1 and (
+			idempotency_key = $2 or ($3 = 'recurring' and source = $3 and scenario_id = $4 and scheduled_for = $5)
+		) limit 1`, item.TenantID, nullableEmptyString(item.IdempotencyKey), string(item.Source), item.ScenarioID, item.ScheduledFor))
 }
 
 func (r ScheduledExecutionRepository) GetByID(ctx context.Context, tenantID, scenarioID, executionID string) (execution.ScheduledExecution, error) {
-	const stmt = `
-		select id, tenant_id, scenario_id, scenario_iteration_id, source, status, coalesce(idempotency_key, ''), attempt_count, max_attempts, scheduled_for, next_attempt_at, request_body, last_error, created_at, failed_at
-		from core.scheduled_executions
-		where tenant_id = $1 and scenario_id = $2 and id = $3
-	`
+	return scanScheduledExecution(r.q.QueryRow(ctx, `select `+scheduledExecutionColumns+`
+		from core.scheduled_executions where tenant_id = $1 and scenario_id = $2 and id = $3`, tenantID, scenarioID, executionID))
+}
+
+func scanScheduledExecution(row pgx.Row) (execution.ScheduledExecution, error) {
 	var out execution.ScheduledExecution
 	var source string
 	var status string
-	err := r.q.QueryRow(ctx, stmt, tenantID, scenarioID, executionID).
-		Scan(&out.ID, &out.TenantID, &out.ScenarioID, &out.ScenarioIterationID, &source, &status, &out.IdempotencyKey, &out.AttemptCount, &out.MaxAttempts, &out.ScheduledFor, &out.NextAttemptAt, &out.RequestBody, &out.LastError, &out.CreatedAt, &out.FailedAt)
+	err := row.Scan(&out.ID, &out.TenantID, &out.ScenarioID, &out.ScenarioIterationID, &source, &status, &out.IdempotencyKey,
+		&out.AttemptCount, &out.MaxAttempts, &out.ScheduledFor, &out.NextAttemptAt, &out.RequestBody, &out.LastError, &out.CreatedAt, &out.FailedAt)
 	out.Source = execution.Source(source)
 	out.Status = execution.Status(status)
 	return out, err

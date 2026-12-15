@@ -2,11 +2,13 @@
 
 Only ADAPTATION_TEST_DATABASE_URL is read, never application DATABASE_URL.
 """
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from uuid import uuid4
 
@@ -139,6 +141,30 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':0,'output_toke
         self.stores.append(ready)
         self.assertEqual(ready.claim(),(start,end))
         ready.finish({'proposals':[]},[])
+
+    def test_two_dispatchers_reserve_one_manual_request(self):
+        from adaptation_review.manual_queue import reserve_request
+
+        request = self.manual_request()
+        ready = threading.Barrier(2)
+
+        def reserve():
+            ready.wait(timeout=5)
+            return reserve_request(self.dsn, 30)
+
+        # Other cases in this disposable database may leave unrelated requests due.
+        with self.db.transaction():
+            self.db.execute('SELECT id FROM core.adaptation_run_requests WHERE id <> %s FOR UPDATE', (request,)).fetchall()
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                attempts = [pool.submit(reserve) for _ in range(2)]
+                reservations = [value for attempt in attempts if (value := attempt.result()) is not None]
+        self.assertEqual(reservations, [{'request_id': request, 'tenant_id': self.tenant}])
+        self.assertEqual(self.db.execute('SELECT dispatch_attempts FROM core.adaptation_run_requests WHERE tenant_id=%s AND id=%s',
+                                         (self.tenant, request)).fetchone()[0], 1)
+        reviewer = self.store(request_id=request)
+        self.assertIsNotNone(reviewer.claim())
+        reviewer.finish({'proposals': []}, [])
+        self.assertIsNone(self.store(request_id=request).claim())
 
     def test_historical_manual_range_includes_later_feedback_available_at_request_time(self):
         from test_review import response

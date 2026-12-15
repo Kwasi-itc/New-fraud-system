@@ -11,6 +11,7 @@ into the disposable database directly, as the Go integration tests do.
 from __future__ import annotations
 
 import dataclasses
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import hashlib
 import io
@@ -59,7 +60,8 @@ def stack():
                               signing_key_file=str(work / "anomaly-trainer.pem"), signing_key_id=TRAINER_KID)
             signer = ServiceSigner.from_file(env.signing_key_file, TRAINER_KID, "anomaly-trainer")
             client = DecisionEngineClient(api.url, signer, timeout=10, retries=1, backoff=0.1)
-            yield {"db": db, "api": api, "env": env, "client": client, "work": work, "signer": signer}
+            yield {"db": db, "api": api, "env": env, "client": client, "work": work, "signer": signer,
+                   "binary": binary, "trainer_key": trainer_key}
         finally:
             api.stop()
     finally:
@@ -238,6 +240,39 @@ def _expire(stack, s):
     with admin(stack) as conn:
         conn.execute("UPDATE core.anomaly_training_requests SET claim_expires_at = now() - interval '1 second' "
                      "WHERE tenant_id=%s AND id=%s", (s["tenant"], s["request"]))
+
+
+def test_competing_trainers_claim_through_separate_apis_and_recover(stack):
+    s = seed(stack, rows=1200)
+    replica_dir = stack["work"] / "replica"
+    replica_dir.mkdir()
+    replica = support.DecisionEngineAPI(stack["binary"], stack["db"].dsn, replica_dir,
+                                        stack["trainer_key"], TRAINER_KID)
+    try:
+        clients = [stack["client"], DecisionEngineClient(replica.url, stack["signer"], timeout=10)]
+        names = ["trainer-a", "trainer-b"]
+        ready = threading.Barrier(2)
+
+        def claim(index):
+            ready.wait(timeout=5)
+            return clients[index].claim(s["tenant"], names[index], 60)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claims = list(pool.map(claim, range(2)))
+        assert sum(value is not None for value in claims) == 1
+        survivor = claims.index(None)
+        assert request_row(stack, s)["claimed_by"] == names[1 - survivor]
+
+        _expire(stack, s)
+        recovered = clients[survivor].claim(s["tenant"], names[survivor], 60)
+        assert recovered and recovered["training_request"]["id"] == s["request"]
+        Job(clients[survivor], stack["env"].database_url, s["tenant"], recovered,
+            JobSettings(lease_seconds=60), EventLog(io.StringIO())).run()
+        row = request_row(stack, s)
+        assert row["status"] == "completed" and row["attempts"] == 2
+        assert [model["id"] for model in models(stack, s)] == [row["result_model_id"]]
+    finally:
+        replica.stop()
 
 
 def test_lease_loss_stops_without_submitting(stack):
