@@ -102,6 +102,27 @@ func fixtureVersion(t *testing.T, version int) (Store, uuid.UUID) {
 	return s, tenant
 }
 
+func TestClientProofReceiptCleanupKeepsInFlightProtection(t *testing.T) {
+	s, _ := fixture(t)
+	ctx := context.Background()
+	client := uuid.New()
+	if _, err := s.DB.Exec(ctx, `INSERT INTO identity.client_proof_receipts (client_id, proof_digest, expires_at) VALUES
+		($1, $2, now()-interval '2 minutes'), ($1, $3, now()-interval '10 seconds'), ($1, $4, now()+interval '1 minute')`,
+		client, digest("stale"), digest("recent"), digest("active")); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := s.pruneClientProofReceipts(ctx); count != 1 || err != nil {
+		t.Fatalf("pruned %d receipts: %v", count, err)
+	}
+	var recent, active bool
+	if err := s.DB.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM identity.client_proof_receipts WHERE client_id=$1 AND proof_digest=$2),
+		EXISTS (SELECT 1 FROM identity.client_proof_receipts WHERE client_id=$1 AND proof_digest=$3)`,
+		client, digest("recent"), digest("active")).Scan(&recent, &active); err != nil || !recent || !active {
+		t.Fatalf("cleanup lost replay protection: recent=%v active=%v err=%v", recent, active, err)
+	}
+}
+
 func TestMigrationEnablesClientScenarioDraftScopes(t *testing.T) {
 	s, _ := fixtureVersion(t, 6)
 	if err := s.Migrate(context.Background()); err != nil {

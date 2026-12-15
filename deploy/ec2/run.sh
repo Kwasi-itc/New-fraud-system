@@ -6,8 +6,9 @@ state="$root/.local/ec2"
 action=${1:-help}
 shift || true
 node_image=node:22-alpine
+usage='Usage: run.sh configure|check|up [--skip-build] [--auth-v9-cutover]|backup|verify|status|stop|auth-admin [arguments]'
 if [[ $action == help || $action == --help ]]; then
-  echo 'Usage: run.sh configure|check|up [--skip-build]|backup|verify|status|stop|auth-admin [arguments]'
+  echo "$usage"
   exit 0
 fi
 
@@ -30,7 +31,8 @@ if [[ ! -f "$state/compose.env" ]]; then
   exit 1
 fi
 case "$action" in up|backup|stop|auth-admin) lock_state ;; esac
-compose=(docker compose --project-directory "$root" --env-file "$state/compose.env" -p fraud-ec2 -f "$root/docker-compose.yml" -f "$root/docker-compose.gateway.yml" -f "$root/deploy/ec2/compose.yml")
+project=fraud-ec2
+compose=(docker compose --project-directory "$root" --env-file "$state/compose.env" -p "$project" -f "$root/docker-compose.yml" -f "$root/docker-compose.gateway.yml" -f "$root/deploy/ec2/compose.yml")
 edge=(tls-edge)
 if grep -Fxq "EC2_ACCESS_MODE='private-http'" "$state/compose.env"; then
   export COMPOSE_PROFILES=local-idp,screening-worker
@@ -107,12 +109,59 @@ backup() {
   mv -- "$state/backups/$stamp-identity.tgz.partial" "$state/backups/$stamp-identity.tgz"
   echo 'Private database and identity backup saved under .local/ec2/backups/.'
 }
+prepare_auth_upgrade() {
+  local deployment_info schema_version max_connections reserved_connections containers container store service legacy=0
+  for service in auth-service auth-migrate; do
+    # Both services use Compose's default project-service image name.
+    if ! store=$(docker image inspect --format '{{index .Config.Labels "io.fraud.auth.client-proof-store"}}' "$project-$service") || [[ $store != postgres-v1 ]]; then
+      echo 'Build the current Auth runtime and migration images before deploying.' >&2
+      return 1
+    fi
+  done
+  deployment_info=$("${compose[@]}" run --rm -T --no-deps --pull never auth-migrate -action deployment-info)
+  if [[ ! $deployment_info =~ ^[0-9]\ [1-9][0-9]*\ [0-9]+$ ]]; then
+    echo 'This deployment supports identity schemas through v9. Check the migration image and database.' >&2
+    return 1
+  fi
+  read -r schema_version max_connections reserved_connections <<<"$deployment_info"
+  containers=$("${compose[@]}" ps --all --quiet auth-service)
+  for container in $containers; do
+    store=$(docker inspect --format '{{index .Config.Labels "io.fraud.auth.client-proof-store"}}' "$container")
+    if [[ $store != postgres-v1 ]]; then
+      legacy=1
+    fi
+  done
+  "${compose[@]}" config --format json | docker run --rm --network none -i \
+    --user "$(id -u):$(id -g)" --mount "type=bind,source=$root,target=/workspace,readonly" \
+    --workdir /workspace "$node_image" node deploy/ec2/replicas.mjs \
+    "$schema_version" "$legacy" "$max_connections" "$reserved_connections" "$root"
+  if [[ $legacy == 0 && ( $schema_version == 0 || $schema_version == 9 ) ]]; then
+    return
+  fi
+  if [[ $auth_v9_cutover != 1 ]]; then
+    echo 'Retiring legacy Auth requires a planned interruption. Re-run up with --auth-v9-cutover.' >&2
+    return 1
+  fi
+  if [[ -n $containers ]]; then
+    "${compose[@]}" stop --timeout 35 auth-service
+  fi
+  echo 'Auth is stopped. Waiting 75 seconds for legacy client proofs to expire.'
+  sleep 75
+}
 case "$action" in
   check)
     echo 'EC2 configuration and Compose model are valid.'
     ;;
   up)
-    [[ $# == 0 || ( $# == 1 && $1 == --skip-build ) ]] || { echo 'Usage: up [--skip-build]' >&2; exit 1; }
+    skip_build=0
+    auth_v9_cutover=0
+    for option in "$@"; do
+      case "$option" in
+        --skip-build) skip_build=1 ;;
+        --auth-v9-cutover) auth_v9_cutover=1 ;;
+        *) echo "$usage" >&2; exit 1 ;;
+      esac
+    done
     "$BASH" "$root/deploy/ec2/runtime-key-permissions.sh" "$root/.local/auth-provider" "$trainer" "$reviewer"
     if [[ $reviewer == 1 ]]; then
       chgrp 65532 "$ADAPTATION_DEPLOYMENT_DIRECTORY"/{config,service}.json
@@ -123,7 +172,7 @@ case "$action" in
       [[ -z "$local_db" ]] || { echo 'Stop the local EC2 stack before switching to RDS; its data is not copied automatically.' >&2; exit 1; }
       "${compose[@]}" run --rm -T --no-deps keycloak-db-init
     fi
-    if [[ ${1:-} != --skip-build ]]; then
+    if [[ $skip_build == 0 ]]; then
       # Avoid simultaneous Go/Next builds consuming the entire EC2 memory budget.
       COMPOSE_BAKE=false "${compose[@]}" --parallel 1 build
     fi
@@ -134,6 +183,7 @@ case "$action" in
       "${compose[@]}" up -d --wait --wait-timeout 120 postgres
       backup
     fi
+    prepare_auth_upgrade
     # Router/TLS/identity precede auth's strict HTTPS OIDC discovery.
     "${compose[@]}" up -d --wait --wait-timeout 300 keycloak api-gateway ${edge[@]+"${edge[@]}"}
     "${compose[@]}" exec -T keycloak /bin/bash -s <"$root/deploy/ec2/keycloak.sh"
@@ -163,7 +213,7 @@ case "$action" in
     "${compose[@]}" stop
     ;;
   *)
-    echo 'Usage: run.sh configure|check|up [--skip-build]|backup|verify|status|stop|auth-admin [arguments]' >&2
+    echo "$usage" >&2
     exit 1
     ;;
 esac

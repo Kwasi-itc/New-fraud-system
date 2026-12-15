@@ -51,6 +51,7 @@ services:
     restart: "no"
 
   auth-service:
+    stop_grace_period: 35s
     build:
       context: ./backend
       dockerfile: auth-service/Dockerfile
@@ -322,6 +323,7 @@ services:
       - "${DECISION_ENGINE_FORWARDED_PORT:-8082}:8082"
 
   screening-service:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-service.env
     build:
@@ -346,6 +348,7 @@ services:
       - "${SCREENING_FORWARDED_PORT:-8085}:8085"
 
   case-manager-service:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/case-manager-service.env
     build:
@@ -371,6 +374,7 @@ services:
       - "${CASE_MANAGER_FORWARDED_PORT:-8086}:8086"
 
   screening-case-delivery-worker:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-case-delivery-worker.env
     build:
@@ -531,6 +535,7 @@ services:
         condition: service_healthy
 
   screening-worker:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-worker.env
     profiles:
@@ -563,6 +568,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-worker-private.pem:/run/secrets/screening-worker-private.pem:ro
 
   case-manager-worker:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/case-manager-worker.env
     build:

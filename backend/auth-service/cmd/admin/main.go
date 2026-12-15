@@ -5,12 +5,13 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"github.com/Kwasi-itc/New-fraud-system/backend/auth-service/internal/platform"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/Kwasi-itc/New-fraud-system/backend/auth-service/internal/platform"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -20,7 +21,7 @@ func main() {
 	}
 }
 func run() error {
-	action := flag.String("action", "", "migrate, provision or rebind-issuer")
+	action := flag.String("action", "", "migrate, deployment-info, provision or rebind-issuer")
 	fromIssuer := flag.String("from-issuer", "", "previous verified issuer for rebind-issuer")
 	userID := flag.String("user", "", "existing platform user UUID for rebind-issuer")
 	tenant := flag.String("tenant", "", "existing active tenant UUID")
@@ -43,6 +44,19 @@ func run() error {
 	defer db.Close()
 	s := platform.Store{DB: db}
 	switch *action {
+	case "deployment-info":
+		version, err := schemaVersion(ctx, db)
+		if err != nil {
+			return fmt.Errorf("could not read the identity schema version")
+		}
+		var maxConnections, reservedConnections int
+		err = db.QueryRow(ctx, `SELECT current_setting('max_connections')::int,
+			current_setting('superuser_reserved_connections')::int +
+			COALESCE(current_setting('reserved_connections', true)::int, 0)`).Scan(&maxConnections, &reservedConnections)
+		if err != nil {
+			return fmt.Errorf("could not read the database connection limits")
+		}
+		fmt.Println(version, maxConnections, reservedConnections)
 	case "migrate":
 		if err = s.Migrate(ctx); err != nil {
 			return fmt.Errorf("migration failed; verify prerequisites and schema compatibility")
@@ -68,7 +82,17 @@ func run() error {
 		}
 		fmt.Println("Provider issuer updated; user and memberships preserved. Sign in again.")
 	default:
-		return fmt.Errorf("choose migrate, provision or rebind-issuer")
+		return fmt.Errorf("choose migrate, deployment-info, provision or rebind-issuer")
 	}
 	return nil
+}
+
+func schemaVersion(ctx context.Context, db *pgxpool.Pool) (int, error) {
+	var exists bool
+	if err := db.QueryRow(ctx, `SELECT to_regclass('identity.schema_migrations') IS NOT NULL`).Scan(&exists); err != nil || !exists {
+		return 0, err
+	}
+	var version int
+	err := db.QueryRow(ctx, `SELECT COALESCE(max(version), 0) FROM identity.schema_migrations`).Scan(&version)
+	return version, err
 }

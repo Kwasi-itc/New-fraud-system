@@ -64,7 +64,7 @@ Role-version conflicts, proof replay races, final inbox-slot allocation, case re
 - **Host Next build limitation:** Turbopack could not bind its worker port during the initial host checks, including an escalated attempt; Webpack succeeded. The subsequent default Turbopack production build also succeeded inside Docker.
 - **Initial Docker limitation, now resolved locally:** Docker was unavailable during the initial implementation checks. Image execution, frontend key permissions, live gateway/OIDC login and full stack startup subsequently passed in the local setup above.
 - **Operations:** migration duration/lock behavior on a representative restored application database, deployment with restricted non-owner PostgreSQL roles, actual key distribution/rotation/restarts and the final database-wide pool budget still require deployment validation. Existing optional service features remain subject to their configured prerequisites.
-- **Approved architectural limits:** proof replay history is process-local and lost on restart; shared replay storage is required before multiple auth instances. Ordinary human/client revocation remains bounded by token expiry plus five seconds. Public-key changes require controlled restarts.
+- **Historical verification boundary:** the build tested here kept replay history in memory. Identity v9 adds shared proof receipts. See the [current contract](README.md#external-clients) for rollout and verification requirements. Ordinary human/client revocation remains bounded by token expiry plus five seconds. Public-key changes require controlled restarts.
 
 ## Reproducing checks
 

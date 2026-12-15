@@ -24,7 +24,6 @@ type Server struct {
 	DefaultTenantID         uuid.UUID
 	Provider                *oidcprovider.Provider
 	Verifier                *auth.Verifier
-	Replay                  *auth.ReplayCache
 	TokenEndpointURL        string
 	Key                     *rsa.PrivateKey
 	KeyID, Issuer, Audience string

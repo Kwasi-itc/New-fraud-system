@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"log/slog"
 	"os"
@@ -143,26 +144,30 @@ func main() {
 		logger.Error("failed to start river client", "error", err)
 		os.Exit(1)
 	}
-	defer func() {
-		stopCtx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		_ = riverClient.Stop(stopCtx)
-	}()
-
-	switch cfg.WorkerMode {
-	case "poll":
+	var runErr error
+	if cfg.WorkerMode == "poll" {
 		logger.Info("screening worker poll loop starting", "poll_interval", cfg.WorkerPollInterval.String(), "batch_limit", cfg.WorkerBatchLimit)
-		if err := runner.runPollLoop(ctx, cfg.WorkerPollInterval); err != nil {
-			logger.Error("worker poll loop failed", "error", err)
-			os.Exit(1)
-		}
-	default:
+		runErr = runner.runPollLoop(ctx, cfg.WorkerPollInterval)
+	} else {
 		logger.Info("screening worker batch run starting", "batch_limit", cfg.WorkerBatchLimit)
-		if err := runner.runOnce(ctx); err != nil {
-			logger.Error("worker batch run failed", "error", err)
-			os.Exit(1)
+		runErr = runner.runOnce(ctx)
+		if runErr == nil {
+			logger.Info("screening worker batch run completed")
 		}
-		logger.Info("screening worker batch run completed")
+	}
+
+	stopCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	stopErr := riverClient.Stop(stopCtx)
+	cancel()
+	if stopErr != nil {
+		logger.Error("stop screening River workers", "error", stopErr)
+	}
+	if runErr != nil && !errors.Is(runErr, context.Canceled) {
+		logger.Error("screening worker run failed", "error", runErr)
+		os.Exit(1)
+	}
+	if stopErr != nil {
+		os.Exit(1)
 	}
 }
 

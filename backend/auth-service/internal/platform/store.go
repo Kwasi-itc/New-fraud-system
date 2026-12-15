@@ -47,7 +47,10 @@ var schemaV7 string
 //go:embed schema_v8.sql
 var schemaV8 string
 
-const SchemaVersion = 8
+//go:embed schema_v9.sql
+var schemaV9 string
+
+const SchemaVersion = 9
 
 var ErrDenied = errors.New("identity or permission denied")
 var ErrConflict = errors.New("account changed or last active tenant administrator would be removed")
@@ -88,6 +91,9 @@ func (s Store) Migrate(ctx context.Context) error {
 		return err
 	}
 	if _, err = tx.Exec(ctx, schemaV8); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, schemaV9); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

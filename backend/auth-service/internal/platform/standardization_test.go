@@ -16,6 +16,7 @@ import (
 	auth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func testBFF(t *testing.T) (*auth.Verifier, string) {
@@ -226,7 +227,7 @@ func TestClientProofExchangeApprovalRotationAndReplay(t *testing.T) {
 		t.Fatal("rotation exceeded two active keys", successes.Load())
 	}
 	platformKey, platformPub := clientTestKey(t)
-	app := Server{Store: s, Key: platformKey, KeyID: "platform", Issuer: auth.PlatformIssuer, TokenEndpointURL: "https://fraud.test/oauth/token", Replay: auth.NewReplayCache(100)}
+	app := Server{Store: s, Key: platformKey, KeyID: "platform", Issuer: auth.PlatformIssuer, TokenEndpointURL: "https://fraud.test/oauth/token"}
 	verifier, err := auth.NewTrustedVerifier(auth.KeyRing{Keys: []auth.TrustedKey{{ID: "platform", PublicKey: platformPub, Issuer: auth.PlatformIssuer, PrincipalTypes: []auth.PrincipalType{auth.PrincipalClient}, Audiences: []string{auth.ClientAudience}}}}, auth.ClientAudience)
 	if err != nil {
 		t.Fatal(err)
@@ -255,20 +256,56 @@ func TestClientProofExchangeApprovalRotationAndReplay(t *testing.T) {
 	if err = s.ApproveScope(ctx, approver, client.ID, "cases:read"); err != nil {
 		t.Fatal(err)
 	}
+	// Two independent connection pools represent two auth processes.
+	otherPool, err := pgxpool.NewWithConfig(ctx, s.DB.Config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer otherPool.Close()
+	other := app
+	other.Store = Store{DB: otherPool}
 	proof := clientAssertion(t, clientKey, "first", client.ID, app.TokenEndpointURL, "one-proof")
 	var exchanged atomic.Int32
-	for range 8 {
+	start := make(chan struct{})
+	for i := range 8 {
+		server := []Server{app, other}[i%2]
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, e := app.ExchangeClientProof(ctx, client.ID, proof, auth.ClientAudience, []string{"ingest:write", "decisions:evaluate", "decisions:read"}); e == nil {
+			<-start
+			raw, err := server.ExchangeClientProof(ctx, client.ID, proof, auth.ClientAudience, []string{"ingest:write"})
+			if err == nil && raw != "" {
 				exchanged.Add(1)
+				return
+			}
+			if reason, _, _ := clientProofDenial(err); raw != "" || reason != denyAssertionReplayed {
+				t.Errorf("expected replay denial, got token=%v err=%v", raw != "", err)
 			}
 		}()
 	}
+	close(start)
 	wg.Wait()
 	if exchanged.Load() != 1 {
-		t.Fatal("assertion replay succeeded", exchanged.Load())
+		t.Fatal("expected one successful exchange across replicas", exchanged.Load())
+	}
+
+	// A failed audit rolls back the receipt, so no token is returned and a
+	// different replica can finish the exchange with the same valid proof.
+	if _, err := s.DB.Exec(ctx, `ALTER TABLE identity.audit_events ADD CONSTRAINT reject_token_audit CHECK (action <> 'client.token_issued') NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	failedProof := clientAssertion(t, clientKey, "first", client.ID, app.TokenEndpointURL, "failed-audit-proof")
+	if raw, err := app.ExchangeClientProof(ctx, client.ID, failedProof, auth.ClientAudience, nil); raw != "" || err == nil {
+		t.Fatalf("expected failed issuance with no token, got token=%v err=%v", raw != "", err)
+	}
+	if _, err := s.DB.Exec(ctx, `ALTER TABLE identity.audit_events DROP CONSTRAINT reject_token_audit`); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := other.ExchangeClientProof(ctx, client.ID, failedProof, auth.ClientAudience, nil); raw == "" || err != nil {
+		t.Fatalf("receipt survived rolled-back issuance, got token=%v err=%v", raw != "", err)
+	}
+	if _, err := other.ExchangeClientProof(ctx, client.ID, proof, auth.ClientAudience, nil); !errors.Is(err, ErrDenied) {
+		t.Fatal("repeat proof accepted by another server", err)
 	}
 	proof = clientAssertion(t, clientKey, "first", client.ID, app.TokenEndpointURL, "case-proof")
 	raw, err := app.ExchangeClientProof(ctx, client.ID, proof, auth.ClientAudience, []string{"cases:read"})

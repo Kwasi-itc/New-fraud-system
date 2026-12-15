@@ -77,9 +77,9 @@ func TestOAuthTokenLogsDenialReasonWithGenericResponse(t *testing.T) {
 		reason string
 	}{
 		{"endpoint not configured", Server{}, url.Values{}, denyTokenEndpointNotConfigured},
-		{"audience mismatch", Server{TokenEndpointURL: "http://gateway.test/oauth/token", Replay: auth.NewReplayCache(10)},
+		{"audience mismatch", Server{TokenEndpointURL: "http://gateway.test/oauth/token"},
 			url.Values{"audience": {"other-audience"}}, denyAudienceMismatch},
-		{"malformed assertion", Server{TokenEndpointURL: "http://gateway.test/oauth/token", Replay: auth.NewReplayCache(10)},
+		{"malformed assertion", Server{TokenEndpointURL: "http://gateway.test/oauth/token"},
 			url.Values{}, denyAssertionMalformed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -48,6 +48,7 @@ services:
     environment: *migration-database
 
   auth-service:
+    scale: ${EC2_AUTH_REPLICAS:-1}
     environment:
       AUTH_TOKEN_ENDPOINT_URL: ${EC2_PUBLIC_ORIGIN}/oauth/token
       <<: *database
@@ -95,6 +96,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-service-private.pem:/run/secrets/decision-engine-service-private.pem:ro
 
   screening-service:
+    scale: ${EC2_SCREENING_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-service.env
     restart: unless-stopped
@@ -104,6 +106,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-service-private.pem:/run/secrets/screening-service-private.pem:ro
 
   case-manager-service:
+    scale: ${EC2_CASE_MANAGER_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/case-manager-service.env
     restart: unless-stopped
@@ -142,6 +145,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-worker-private.pem:/run/secrets/decision-engine-worker-private.pem:ro
 
   screening-worker:
+    scale: ${EC2_SCREENING_WORKER_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-worker.env
     restart: unless-stopped
@@ -151,6 +155,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-worker-private.pem:/run/secrets/screening-worker-private.pem:ro
 
   screening-case-delivery-worker:
+    scale: ${EC2_SCREENING_CASE_DELIVERY_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-case-delivery-worker.env
     restart: unless-stopped
@@ -160,6 +165,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-case-delivery-worker-private.pem:/run/secrets/screening-case-delivery-worker-private.pem:ro
 
   case-manager-worker:
+    scale: ${EC2_CASE_MANAGER_WORKER_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/case-manager-worker.env
     restart: unless-stopped

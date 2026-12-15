@@ -5,6 +5,7 @@ import (
 	"fmt"
 	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -59,12 +60,38 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 	return &App{cfg: cfg, logger: logger, db: db, httpServer: server}, nil
 }
 
-func (a *App) Run() error {
+func (a *App) Run(ctx context.Context) error {
 	a.logger.Info("starting case manager service", "event", "api.starting", "port", a.cfg.Port, "request_timeout_ms", 15000, "log_level", a.cfg.LogLevel)
-	if err := a.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		return fmt.Errorf("listen and serve: %w", err)
+	listener, err := net.Listen("tcp", a.httpServer.Addr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
 	}
-	return nil
+	return a.serve(ctx, listener)
+}
+
+func (a *App) serve(ctx context.Context, listener net.Listener) error {
+	served := make(chan error, 1)
+	go func() { served <- a.httpServer.Serve(listener) }()
+	select {
+	case err := <-served:
+		if err != nil && err != http.ErrServerClosed {
+			return fmt.Errorf("listen and serve: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		if err := a.httpServer.Shutdown(shutdown); err != nil {
+			if closeErr := a.httpServer.Close(); closeErr != nil {
+				a.logger.Error("force-close HTTP server", "error", closeErr)
+			}
+			return fmt.Errorf("drain HTTP server: %w", err)
+		}
+		if err := <-served; err != nil && err != http.ErrServerClosed {
+			return fmt.Errorf("listen and serve: %w", err)
+		}
+		return nil
+	}
 }
 
 func (a *App) Close() {

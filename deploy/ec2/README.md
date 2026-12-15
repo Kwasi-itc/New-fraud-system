@@ -295,6 +295,92 @@ sizes its pool to match: 20 queue workers + LISTEN + maintenance = 22 (guide
 section 4.3). The database-wide total is 71 (74 with the anomaly trainer) of
 the 80 left after a 20-connection reserve.
 
+## Scaling Auth, Screening, and Case Management
+
+The standard EC2 Compose deployment runs on one host and uses one logical
+PostgreSQL database. Qualify additional replicas on the intended staging
+topology. Extra containers can add capacity within the host's CPU and memory
+limits. Host failover requires a separate routing and deployment topology.
+
+Keep one Auth replica for the first v9 release. Use the cutover command below
+in a maintenance window. For RDS, keep the same database and add-on options
+as the running deployment.
+
+```bash
+sudo bash deploy/ec2/run.sh up --auth-v9-cutover
+# RDS deployment
+sudo python3 deploy/ec2/rds.py up --database-url-file /secure/rds-database.url --auth-v9-cutover
+```
+
+Set the desired replica count to `2` for one service at a time in the host's
+`.local/ec2/compose.env`, then run the usual `up` and `verify` commands. Every
+setting defaults to `1`. To revert a canary, set its count to `1` and run `up`.
+
+| Setting | Process |
+| --- | --- |
+| `EC2_AUTH_REPLICAS` | Auth API |
+| `EC2_SCREENING_REPLICAS` | Screening API |
+| `EC2_SCREENING_WORKER_REPLICAS` | Screening job worker |
+| `EC2_SCREENING_CASE_DELIVERY_REPLICAS` | Screening-to-Case callback worker |
+| `EC2_CASE_MANAGER_REPLICAS` | Case Manager API |
+| `EC2_CASE_MANAGER_WORKER_REPLICAS` | Case Manager worker |
+
+When any of these is set to `2`, `up` checks the resolved pool caps against
+the database's current connection limit with a reserve of at least 20. It
+uses the configured trainer and AI Assist concurrency for service config files
+in the checkout. For external config files, it budgets the maximum supported
+concurrency. Include any consumers outside this Compose project in the host
+budget review, including independently deployed source publication jobs.
+
+1. **Record the baseline and budget.** Capture the deployed revision, active
+   profiles, database server connection limit and API/worker pool maxima.
+   Include the private-list writer pool, Keycloak, the trainer, migrations and
+   old/new replica overlap during a rollout. The documented reference stack
+   uses 74 of 80 steady-state connections with the trainer. A second Auth
+   process adds 5 and a second Case Manager API or worker adds 4 each at the
+   default caps. A screening case-delivery worker adds 2 when the configured
+   pool cap is 2. Check actual caps after all Compose overrides. Measure pool
+   wait, database CPU and I/O, queue age, failed attempts and recovery time
+   during the same interval.
+2. **Cut over Auth to identity v9.** The runner detects a legacy Auth schema
+   or legacy Auth containers and requires `--auth-v9-cutover`. It stops all
+   Auth processes in the EC2 Compose project and waits **75 seconds** before
+   allowing migrations and the new Auth process to start. Retire any legacy
+   Auth writers outside that project before starting the window. Synchronized
+   clocks let legacy proofs expire during the wait. Cached access tokens keep
+   their existing expiry. Check `/readyz`, a fresh token exchange, replay
+   rejection after restart and human sign-in. If failover or a restore can
+   lose committed receipts, pause
+   exchanges for the same proof window before reopening them. Preserve the
+   schema and use a compatible build for recovery. A rollback to a v8 binary
+   also requires a coordinated legacy cutover and schema compatibility review.
+3. **Validate Auth replication.** When the pool budget fits, route to two v9
+   replicas with common issuer, signing settings, provider and database. Submit
+   one valid proof concurrently to both and require one token issuance with
+   one audit event. Exercise browser sign-in and logout across replicas, then
+   repeat under load with one replica removed. Check token exchange rate and
+   receipt cleanup under the intended ingress limits.
+4. **Add one Screening or Case Manager replica at a time.** Remove a retiring
+   API replica from traffic first and let it drain. Both APIs support up to 25
+   seconds of graceful shutdown. For Screening, measure search and decision-time
+   screening against representative datasets with source publication enabled.
+   For Case Manager, include inbox reads, hot-inbox edits, evidence transfer and
+   assignment. Require tenant isolation and stable latency during replacement.
+5. **Add a worker only where queue age exceeds its target.** Treat Screening's
+   provider jobs, Screening-to-Case callbacks, Case Manager maintenance and
+   outbound/training-state callbacks as distinct workloads. Verify fence and
+   retry behavior with two consumers by terminating one during delivery and
+   checking that committed events settle without duplicate case effects. Keep
+   source publication concurrency at its existing setting until separately
+   qualified. Increase one queue or replica at a time and verify producer
+   throughput, oldest pending age, retry counts and eventual backlog recovery.
+
+Use the exact deployed Compose overlays and environment for each canary. Check
+readiness and run a fixed-arrival-rate, mixed-tenant workload with API and
+background effects counted separately. Agree latency, queue-age and recovery
+objectives before declaring a larger replica count ready. Revert a failed
+canary to the previously qualified replica count and let leased work recover.
+
 ## Verification and current status
 
 - [x] Nine configuration/template/Compose tests passed, including secret continuity,

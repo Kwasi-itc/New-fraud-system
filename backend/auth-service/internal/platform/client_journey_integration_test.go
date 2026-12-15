@@ -80,7 +80,7 @@ func TestExternalClientProofToIngestionJourney(t *testing.T) {
 		t.Fatal(err)
 	}
 	platformKey, platformPub := clientTestKey(t)
-	owner := Server{Store: s, Key: platformKey, KeyID: "journey-platform", Issuer: auth.PlatformIssuer, Audience: auth.PlatformAudience, Replay: auth.NewReplayCache(100), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	owner := Server{Store: s, Key: platformKey, KeyID: "journey-platform", Issuer: auth.PlatformIssuer, Audience: auth.PlatformAudience, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	server := httptest.NewUnstartedServer(nil)
 	owner.TokenEndpointURL = "http://" + server.Listener.Addr().String() + "/oauth/token"
 	server.Config.Handler = owner.Handler()

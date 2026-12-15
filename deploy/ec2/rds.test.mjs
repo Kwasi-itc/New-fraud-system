@@ -53,6 +53,16 @@ test('an insecure connection string is rejected without printing credentials', t
   assert.equal(r.stdout, '');
 });
 
+test('the explicit cutover flag is forwarded only for up', t => {
+  const { ca, env } = fixture(t);
+  const permitted = spawnSync('python3', [runner, 'up', ...args(ca), '--auth-v9-cutover'], { env, encoding: 'utf8' });
+  assert.equal(permitted.status, 0, permitted.stderr);
+  assert.deepEqual(JSON.parse(permitted.stdout).args.slice(1), ['up', '--auth-v9-cutover']);
+  const rejected = spawnSync('python3', [runner, 'check', ...args(ca), '--auth-v9-cutover'], { env, encoding: 'utf8' });
+  assert.equal(rejected.status, 2);
+  assert.match(rejected.stderr, /only for up/);
+});
+
 test('one RDS up can opt in to trainer, AI Assist and Mailpit together', t => {
   const { ca, env } = fixture(t);
   const directory = path.dirname(ca);

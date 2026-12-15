@@ -75,6 +75,7 @@ def main():
     parser.add_argument('--with-mailpit', action='store_true', help='Enable loopback-only test email capture')
     parser.add_argument('--ai-assist-config-dir', type=Path, help='Enable AI Assist with this directory’s config.json and service.json')
     parser.add_argument('--skip-build', action='store_true')
+    parser.add_argument('--auth-v9-cutover', action='store_true', help='Allow the one-time legacy Auth interruption')
     argv = sys.argv[1:]
     admin_args = []
     if '--' in argv:
@@ -85,6 +86,8 @@ def main():
         parser.error('auth-admin requires its arguments after --; other commands do not accept them')
     if args.action != 'up' and args.skip_build:
         parser.error('--skip-build is only for up')
+    if args.action != 'up' and args.auth_v9_cutover:
+        parser.error('--auth-v9-cutover is only for up')
 
     dsn = args.database_url if args.database_url is not None else read_private_url(parser, args.database_url_file)
     host, port, database, user, password, ca, settings = connection(parser, dsn, require_ca=True)
@@ -125,7 +128,12 @@ def main():
         env['ADAPTATION_PROVIDER_ENV_FILE'] = str(directory / 'provider.env')
         env['ADAPTATION_DATABASE_URL'] = env['EC2_MIGRATION_DATABASE_URL']
     runner = str(Path(__file__).with_name('run.sh').resolve())
-    os.execvpe('bash', ['bash', runner, args.action, *(['--skip-build'] if args.skip_build else []), *admin_args], env)
+    up_args = []
+    if args.skip_build:
+        up_args.append('--skip-build')
+    if args.auth_v9_cutover:
+        up_args.append('--auth-v9-cutover')
+    os.execvpe('bash', ['bash', runner, args.action, *up_args, *admin_args], env)
 
 
 if __name__ == '__main__':

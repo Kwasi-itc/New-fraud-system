@@ -69,7 +69,8 @@ func run() error {
 		return err
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	app := platform.Server{Store: platform.Store{DB: db}, Provider: provider, Verifier: verifier, Replay: auth.NewReplayCache(100000), TokenEndpointURL: tokenEndpoint, Key: key, KeyID: os.Getenv("PLATFORM_JWT_KEY_ID"), Issuer: os.Getenv("PLATFORM_JWT_ISSUER"), Audience: os.Getenv("PLATFORM_JWT_AUDIENCE"), Logger: logger, DebugLoginErrors: os.Getenv("AUTH_DEBUG_LOGIN_ERRORS") == "true"}
+	app := platform.Server{Store: platform.Store{DB: db}, Provider: provider, Verifier: verifier, TokenEndpointURL: tokenEndpoint, Key: key, KeyID: os.Getenv("PLATFORM_JWT_KEY_ID"), Issuer: os.Getenv("PLATFORM_JWT_ISSUER"), Audience: os.Getenv("PLATFORM_JWT_AUDIENCE"), Logger: logger, DebugLoginErrors: os.Getenv("AUTH_DEBUG_LOGIN_ERRORS") == "true"}
+	go app.Store.RunClientProofCleanup(ctx, logger)
 	app.DefaultTenantID = defaultTenant
 	if os.Getenv("AUTH_INVITATIONS_ENABLED") == "true" {
 		mailer, e := platform.SMTPFromEnvironment(os.Getenv)

@@ -228,13 +228,13 @@ func (s Store) ApproveScope(ctx context.Context, p auth.Principal, client uuid.U
 }
 
 // ExchangeClientProof derives tenant and grants from the registered client.
-// Assertion replay state intentionally survives only for this process lifetime.
+// The proof receipt and issuance audit commit together before a token is returned.
 func (s Server) ExchangeClientProof(ctx context.Context, client uuid.UUID, assertion, audience string, requested []string) (string, error) {
 	if audience == "" {
 		audience = auth.ClientAudience
 	}
 	switch {
-	case s.TokenEndpointURL == "" || s.Replay == nil:
+	case s.TokenEndpointURL == "":
 		return "", denyClientProof(denyTokenEndpointNotConfigured)
 	case client == uuid.Nil:
 		return "", denyClientProof(denyInvalidClientID)
@@ -250,6 +250,8 @@ func (s Server) ExchangeClientProof(ctx context.Context, client uuid.UUID, asser
 	if len(kid) < 1 || len(kid) > 100 {
 		return "", denyClientProof(denyAssertionKidInvalid)
 	}
+	ctx, cancel := context.WithTimeout(ctx, clientProofExchangeTimeout)
+	defer cancel()
 	tx, err := s.Store.DB.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -263,7 +265,8 @@ func (s Server) ExchangeClientProof(ctx context.Context, client uuid.UUID, asser
 		return "", err
 	}
 	var public string
-	if err = tx.QueryRow(ctx, `SELECT public_key_pem FROM identity.client_keys WHERE tenant_id=$1 AND client_id=$2 AND kid=$3 AND active FOR SHARE`, tenant, client, kid).Scan(&public); errors.Is(err, pgx.ErrNoRows) {
+	var now time.Time
+	if err = tx.QueryRow(ctx, `SELECT public_key_pem, clock_timestamp() FROM identity.client_keys WHERE tenant_id=$1 AND client_id=$2 AND kid=$3 AND active FOR SHARE`, tenant, client, kid).Scan(&public, &now); errors.Is(err, pgx.ErrNoRows) {
 		return "", denyClientProof(denyUnknownOrInactiveKey)
 	} else if err != nil {
 		return "", err
@@ -272,7 +275,6 @@ func (s Server) ExchangeClientProof(ctx context.Context, client uuid.UUID, asser
 	if err != nil {
 		return "", err
 	}
-	now := time.Now()
 	proof, err := auth.VerifyClientAssertion(assertion, client.String(), s.TokenEndpointURL, kid, key, now)
 	if err != nil {
 		// Verification already failed; the unverified claims only label why.
@@ -318,8 +320,8 @@ func (s Server) ExchangeClientProof(ctx context.Context, client uuid.UUID, asser
 	if len(granted) == 0 {
 		return "", auth.Invalid("invalid_scope")
 	}
-	if err = s.Replay.Consume(client.String(), proof.ID, proof.ExpiresAt.Add(auth.ClockLeeway), now); err != nil {
-		return "", denyClientProof(denyAssertionReplayed)
+	if err := consumeClientProof(ctx, tx, client, proof.ID, proof.ExpiresAt.Add(auth.ClockLeeway)); err != nil {
+		return "", err
 	}
 	claims := auth.Claims{RegisteredClaims: jwt.RegisteredClaims{Issuer: s.Issuer, Subject: client.String(), Audience: jwt.ClaimStrings{audience}, ID: uuid.NewString(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(auth.ClientTTL))}, PrincipalType: auth.PrincipalClient, ClientID: client.String(), TenantID: tenant, Scopes: granted}
 	token, err := auth.SignAccessToken(s.Key, s.KeyID, claims)
@@ -329,7 +331,10 @@ func (s Server) ExchangeClientProof(ctx context.Context, client uuid.UUID, asser
 	if err = audit(ctx, tx, tenant, client.String(), "client.token_issued", client, map[string]any{"audience": audience, "scopes": granted}); err != nil {
 		return "", err
 	}
-	return token, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
 func clientDirectoryQuery(tenant, after uuid.UUID, query string) (string, []any) {
