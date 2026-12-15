@@ -319,11 +319,13 @@ warning is logged. Rules read the state for a subject with:
 - `risk_signal_score(subject_type, value)`: the sum of active weights, or `0`
 - `has_risk_signal(subject_type, value, signal)`: a boolean
 
-`subject_type` and `signal` must be constants. Both functions share one
-indexed, grouped read per subject per decision. A signal is active while
-`expires_at > evaluation time`. A subject with more than 256 distinct active
-signal names fails the evaluation instead of truncating. The function
-evidence (`details`) records the summary that was read.
+`subject_type` and `signal` must be constants. A signal is active while
+`expires_at > evaluation time`. `has_risk_signal` caches a tenant-scoped existence
+read per normalized subject and signal name for the decision. Its evidence
+records the subject, evaluation time, requested signal name, and whether it
+was found; it does not report counts, weights, or unrelated signals. The
+separate `risk_signal_score` read still computes and records the exact grouped
+summary and fails instead of truncating above 256 distinct active signal names.
 
 Custom-list entries accept an optional `expires_at`. Expired entries are
 ignored by `in_custom_list` and the list accessors. A River periodic job

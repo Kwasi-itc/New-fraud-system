@@ -7014,8 +7014,11 @@ components:
           additionalProperties: true
           description: |
             Optional function-specific evidence, omitted when empty. `risk_signal_score` and `has_risk_signal`
-            record `subject_type`, `subject_value`, `evaluated_at`, `active_signal_count`, `total_weight` and a
-            per-signal `signals` map (`total_weight`, `count`). `IPASN` and `IPASOrg` record `found`, `network`,
+            record `subject_type`, `subject_value` and `evaluated_at`. `risk_signal_score` records
+            `active_signal_count`, `total_weight` and a per-signal `signals` map (`total_weight`, `count`)
+            for a stored-form subject. `has_risk_signal` records `signal_name` and the boolean `found`, without
+            counts or weights; historical `has_risk_signal` evidence may instead contain the grouped summary.
+            `IPASN` and `IPASOrg` record `found`, `network`,
             `database_type` and `database_build_time`. The statistical functions (`profile_stat`, `z_score`,
             `percentile_rank`, `ratio_to_baseline`, `time_of_day_rarity`) record the profile read: `profile`,
             `scope`, `peer_group_fallback`, `entity_profile_reason`, entity and partition field and value,

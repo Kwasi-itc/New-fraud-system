@@ -222,7 +222,7 @@ func dbTimingConnectionPath(kind string) string {
 	switch kind {
 	case "wallet_sum", "wallet_count_key", "wallet_count_distinct", "wallet_count_merchant", "tenant_raw_aggregate":
 		return "raw_aggregate"
-	case "profile_read", "seen_value_read", "rollup_definition", "rollup_aggregate", "scenario_metadata", "risk_signal_read":
+	case "profile_read", "seen_value_read", "rollup_definition", "rollup_aggregate", "scenario_metadata", "risk_signal_read", "risk_signal_exists":
 		return kind
 	default:
 		if strings.HasPrefix(kind, "tx_") {
@@ -289,6 +289,9 @@ func dbTimingKind(sql string) string {
 		}
 	}
 	if hasSQLRelation(s, "from core.risk_signals") {
+		if strings.HasPrefix(s, "select exists") {
+			return "risk_signal_exists"
+		}
 		return "risk_signal_read"
 	}
 	for _, table := range [...]string{"core.scenarios", "core.scenario_iterations", "core.rules", "core.snooze_groups"} {

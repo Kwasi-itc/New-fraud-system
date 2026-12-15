@@ -6,6 +6,7 @@
   {"name":"training-exclusions:read","human":true,"service":false,"client":""},
   {"name":"training-exclusions:write","human":true,"service":false,"client":""},
   {"name":"training-exclusions:case-events","human":false,"service":true,"client":""},
+  {"name":"rollups:register","human":false,"service":true,"client":""},
   {"name":"anomaly-models:read","human":true,"service":false,"client":""},
   {"name":"anomaly-models:write","human":true,"service":false,"client":""},
   {"name":"anomaly-models:approve","human":true,"service":false,"client":""},

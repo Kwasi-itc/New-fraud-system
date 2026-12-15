@@ -137,3 +137,15 @@ Use the exact step UTC bounds to select trace windows and PostgreSQL samples. In
 On the EC2 demo checkout, run `python3 tools/stress-test/collect-wallet-query-plans.py --measure` outside a load campaign. Omit `--measure` for catalog, index, and estimated plans only. No rebuild, AWS access, schema changes, or pool changes are needed. The collector uses the saved Wallet demo tenant and the existing read-only TLS connection helper, and writes a private JSON file to the operator's home directory.
 
 The measured mode runs sequential `EXPLAIN ANALYZE` probes with a per-statement timeout and an overall time budget. It reports scan-node actual rows/loops, buffer activity, and later matching-row counts; use the latter as a cardinality cross-check, not as an exact snapshot of the timed query during concurrent writes. Three repeats characterize this small probe, not a workload p95. The raw-versus-bucket comparison runs only when a ready matching aggregate definition exists; parity and branch counts share one snapshot. The comparison uses a controlled 30-minute window with partial edges, not a live rule trace. No sample identifiers, SQL parameters, or plan predicates are exported.
+
+### Phase 1: indexed existence and aggregate rollups
+
+Use the four-connection baseline from the pre-optimization build. For the comparison build enable `DECISION_DB_TIMING=true` and `DECISION_ENABLE_ROLLUP_AGGREGATES=true` in `.local/ec2/compose.env`, keep `TENANT_DATA_READ_MODE=direct_db` and the API cap at four, and keep ingestion rollup capture/backfill enabled. Rerun `deploy/ec2/run.sh configure` with the existing origin and access flags to refresh the platform trust ring, then rebuild and redeploy using the RDS launcher with the same replica counts and add-ons. Ensure Auth, Decision Engine and Ingestion are running with the updated release, and reload any process still holding the old trust ring before measuring.
+
+From the EC2 checkout, using an account with Docker and read-only diagnostic access to RDS:
+
+```sh
+bash tools/stress-test/run-ec2-db-campaign.sh http://PUBLIC_IP:PORT PRIVATE_IP --confirm-demo --phase1
+```
+
+Run the existing campaign with `--confirm-demo --phase1`. The extra mode provisions the existing demo's merchant count via the ingestion API only if it's absent, waits for ingestion's normal worker to mark it ready, and checks raw/bucket parity on a populated controlled window before starting load. It does not run SQL writes or a separate backfill job. A disabled definition is not overwritten. `tools/local-demo/wallet_rollup.py --help` shows how to run just the provisioning step. The campaign archive includes the provisioning and parity results plus per-window counts, errors and summed timings for existence, summary, raw merchant count and rollup SQL. A coverage warning means the load result cannot establish benefit for the unobserved path; readiness and the control probe alone don't prove the live rule used the bucket.

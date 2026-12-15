@@ -57,3 +57,11 @@ type DataModelReader interface {
 type CoveringIndexCreator interface {
 	CreateCoveringIndexJob(ctx context.Context, tenantID, tableID, indexType string, columns, includeColumns []string, requestedByOperation string) (ManagedIndexJob, error)
 }
+
+// RollupDefinitionRequest identifies an ingestion-owned aggregate rollup.
+type RollupDefinitionRequest struct {
+	TableName  string `json:"table_name"`
+	GroupField string `json:"group_field"`
+	TimeField  string `json:"time_field"`
+	ValueField string `json:"value_field"`
+}

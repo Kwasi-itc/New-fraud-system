@@ -67,7 +67,7 @@ func (r ProfileRepository) CreateProfile(ctx context.Context, in CreateProfileIn
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -77,8 +77,7 @@ func (r ProfileRepository) CreateProfile(ctx context.Context, in CreateProfileIn
 	if err := beginDefinitionIdempotencyTx(ctx, tx, in.Entity.TenantID, in.Idempotency, now); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('rollup_definitions:' || $1::text || ':' || $2::text))`,
-		in.Entity.TenantID, in.Entity.TableName); err != nil {
+	if err := lockRollupDefinitionTable(ctx, tx, in.Entity.TenantID, in.Entity.TableName); err != nil {
 		return nil, err
 	}
 
@@ -86,11 +85,8 @@ func (r ProfileRepository) CreateProfile(ctx context.Context, in CreateProfileIn
 	if in.Settings.SegmentField != "" {
 		wanted = 2
 	}
-	var active int
-	if err := tx.QueryRow(ctx, `
-		SELECT COUNT(*) FROM core_ingestion.rollup_definitions
-		WHERE tenant_id = $1 AND table_name = $2 AND status <> 'disabled'`,
-		in.Entity.TenantID, in.Entity.TableName).Scan(&active); err != nil {
+	active, err := countActiveRollupsByTable(ctx, tx, in.Entity.TenantID, in.Entity.TableName)
+	if err != nil {
 		return nil, err
 	}
 	if in.MaxPerTable > 0 && active+wanted > in.MaxPerTable {

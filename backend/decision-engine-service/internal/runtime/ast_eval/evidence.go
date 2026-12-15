@@ -184,7 +184,7 @@ func evaluateNodeWithEvidence(ctx context.Context, node domainast.Node, runtime 
 		return evaluation, err
 	}
 	evaluation.ReturnValue = value
-	details, err := evaluationDetails(ctx, node, runtime)
+	details, err := evaluationDetails(ctx, node, runtime, evaluation)
 	if err != nil {
 		return evaluation, err
 	}
@@ -248,9 +248,11 @@ func skipNamedChildren(evaluation *domainast.EvaluationNode, node domainast.Node
 // evaluationDetails returns structured evidence for functions that read
 // carried state or reference data. It reads only per-decision caches that the
 // value evaluation has already filled, so it adds no database or file reads.
-func evaluationDetails(ctx context.Context, node domainast.Node, runtime Runtime) (map[string]any, error) {
+func evaluationDetails(ctx context.Context, node domainast.Node, runtime Runtime, evaluation domainast.EvaluationNode) (map[string]any, error) {
 	switch canonicalFunctionName(node.Function) {
-	case "risk_signal_score", "has_risk_signal":
+	case "has_risk_signal":
+		return riskSignalPresenceDetails(evaluation, runtime.Now), nil
+	case "risk_signal_score":
 		return riskSignalDetails(ctx, node, runtime)
 	case "ip_asn", "ip_as_org":
 		return networkOwnerDetails(ctx, node, runtime)

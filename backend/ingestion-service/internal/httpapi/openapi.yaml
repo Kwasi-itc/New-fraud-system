@@ -543,6 +543,43 @@ paths:
                 properties:
                   error:
                     type: string
+  /internal/tenants/{tenantId}/rollups:
+    post:
+      tags: [Statistical Definitions]
+      summary: Register an exact aggregate rollup
+      description: |-
+        Requires a tenant-bound `decision-engine-service` service JWT with
+        `rollups:register` and audience `urn:fraud:ingestion-service`.
+        Registers an unpartitioned aggregate against the published model.
+        The worker backfills new definitions asynchronously. An equivalent
+        active definition is returned unchanged, including at the table cap.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [table_name, group_field, time_field, value_field]
+              properties:
+                table_name: {type: string}
+                group_field: {type: string}
+                time_field: {type: string}
+                value_field: {type: string}
+      responses:
+        '200':
+          description: Existing active definition returned unchanged.
+        '201':
+          description: New definition returned in capturing state.
+        '400':
+          description: Invalid request or fields not supported by the published model.
+        '401':
+          description: Missing or invalid service token.
+        '403':
+          description: Service, capability or tenant scope does not authorize registration.
+        '409':
+          description: The table is at its active definition cap or the matching definition is disabled.
   /v1/tenants/{tenantId}/profiles:
     post:
       tags: [Statistical Definitions]
@@ -693,7 +730,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/StatisticalDefinitionNameConstraints'
         '401': {description: Missing or invalid credentials}
-        '403': {description: Missing records:read or no tenant in the credential}
+        '403': {description: 'Missing records:read or no tenant in the credential'}
   /v1/tenants/{tenantId}/seen-value-sets:
     post:
       tags: [Statistical Definitions]

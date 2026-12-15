@@ -171,6 +171,7 @@ func NewRouter(logger *slog.Logger, db *pgxpool.Pool, readDB *pgxpool.Pool, cfg 
 	v1.POST("/tenants/:tenantId/rollups", platformauth.Policy{Capability: "ingest:write"}, rollupHandler.Create)
 	v1.GET("/tenants/:tenantId/rollups", platformauth.Policy{Capability: "records:read"}, rollupHandler.List)
 	v1.POST("/tenants/:tenantId/rollups/:definitionId/disable", platformauth.Policy{Capability: "ingest:write"}, rollupHandler.Disable)
+	router.Group("/internal").POST("/tenants/:tenantId/rollups", platformauth.Policy{Capability: "rollups:register", PrincipalType: platformauth.PrincipalService}, rollupHandler.Register)
 	v1.POST("/tenants/:tenantId/profiles", platformauth.Policy{Capability: "ingest:write"}, statisticalHandler.CreateProfile)
 	v1.GET("/tenants/:tenantId/profiles", platformauth.Policy{Capability: "records:read"}, statisticalHandler.ListProfiles)
 	v1.POST("/tenants/:tenantId/profiles/:profileName/disable", platformauth.Policy{Capability: "ingest:write"}, statisticalHandler.DisableProfile)

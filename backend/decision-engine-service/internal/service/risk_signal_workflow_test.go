@@ -77,6 +77,10 @@ func (r *recordingRiskSignalRepo) ActiveSummary(context.Context, string, string,
 	return platform.RiskSignalSummary{}, nil
 }
 
+func (r *recordingRiskSignalRepo) HasActiveSignal(context.Context, string, string, string, string, time.Time) (bool, error) {
+	return false, errors.New("unexpected risk signal read")
+}
+
 type riskSignalMutationStore struct {
 	decisionMutationStoreStub
 	riskSignals ports.RiskSignalRepository

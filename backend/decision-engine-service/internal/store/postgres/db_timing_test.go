@@ -47,3 +47,16 @@ func TestDBTimingSeparatesAcquireAndSQLWithoutLoggingQueries(t *testing.T) {
 		}
 	}
 }
+
+func TestDBTimingDistinguishesRiskSignalReadPaths(t *testing.T) {
+	queries := map[string]string{
+		`SELECT EXISTS (SELECT 1 FROM core.risk_signals WHERE signal_name = $1)`:   "risk_signal_exists",
+		`SELECT signal_name, COUNT(*) FROM core.risk_signals GROUP BY signal_name`: "risk_signal_read",
+	}
+	for sql, want := range queries {
+		kind := dbTimingKind(sql)
+		if kind != want || dbTimingConnectionPath(kind) != want {
+			t.Errorf("want %s for statement and connection hold, got %s and %s", want, kind, dbTimingConnectionPath(kind))
+		}
+	}
+}

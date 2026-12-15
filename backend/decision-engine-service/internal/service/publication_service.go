@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
 	domainast "github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/ast"
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/scenario"
@@ -15,18 +17,11 @@ import (
 
 const (
 	defaultMaxSearchIndexesPerTable = 15
-	defaultMaxRollupsPerTable       = 4
+	rollupRegistrationBudget        = 2 * time.Second
 )
 
-type RollupDefinitionRequest struct {
-	TableName  string `json:"table_name"`
-	GroupField string `json:"group_field"`
-	TimeField  string `json:"time_field"`
-	ValueField string `json:"value_field"`
-}
-
 type RollupDefinitionClient interface {
-	EnsureRollupDefinition(ctx context.Context, tenantID string, req RollupDefinitionRequest) error
+	EnsureRollupDefinition(ctx context.Context, tenantID string, req ports.RollupDefinitionRequest) error
 }
 
 type PublicationService struct {
@@ -43,7 +38,6 @@ type PublicationService struct {
 	aggregatePushdownMode       string
 	aggregatePushdownAggregates []string
 	maxSearchIndexesPerTable    int
-	maxRollupsPerTable          int
 	statistics                  statisticalReferenceChecker
 }
 
@@ -96,18 +90,18 @@ func (s *PublicationService) SetMaxSearchIndexesPerTable(limit int) {
 	s.maxSearchIndexesPerTable = limit
 }
 
-func (s *PublicationService) SetRollupClient(client RollupDefinitionClient, maxPerTable int) {
+func (s *PublicationService) SetRollupClient(client RollupDefinitionClient) {
 	s.rollupClient = client
-	s.maxRollupsPerTable = maxPerTable
 }
 
 func (s PublicationService) Publish(ctx context.Context, tenantID, scenarioID, iterationID string) ([]scenario.Publication, error) {
 	// Owner preparation may use HTTP. Complete it before opening the mutation
 	// transaction/current-authority locks; the committed iteration is rechecked below.
-	status, err := s.GetPreparationStatus(ctx, tenantID, scenarioID, iterationID)
+	plan, err := s.indexPreparationState(ctx, tenantID, scenarioID, iterationID)
 	if err != nil {
 		return nil, err
 	}
+	status := plan.status(scenarioID, iterationID)
 	if status.PreparationRequired {
 		return nil, scenarioError(fmt.Sprintf("iteration requires data-model preparation for %d index jobs", status.PendingItems))
 	}
@@ -173,6 +167,12 @@ func (s PublicationService) Publish(ctx context.Context, tenantID, scenarioID, i
 		s.cacheInvalidator.InvalidateScenario(ctx, tenantID, scenarioID)
 		s.cacheInvalidator.InvalidateIteration(ctx, tenantID, scenarioID, iterationID)
 		s.cacheInvalidator.InvalidateLiveScenariosByTriggerObject(ctx, tenantID, triggerObjectType)
+	}
+	if err == nil {
+		for _, warning := range s.prepareRollupsNonBlocking(ctx, tenantID, plan.rollups) {
+			slog.WarnContext(ctx, "scenario rollup registration incomplete", "tenant_id", tenantID,
+				"scenario_id", scenarioID, "iteration_id", iterationID, "warning", warning)
+		}
 	}
 	return events, err
 }
@@ -255,17 +255,27 @@ func (s PublicationService) ListByScenario(ctx context.Context, tenantID, scenar
 }
 
 func (s PublicationService) GetPreparationStatus(ctx context.Context, tenantID, scenarioID, iterationID string) (scenario.PublicationPreparationStatus, error) {
-	required, relatedJobs, err := s.indexPreparationState(ctx, tenantID, scenarioID, iterationID)
+	plan, err := s.indexPreparationState(ctx, tenantID, scenarioID, iterationID)
 	if err != nil {
 		return scenario.PublicationPreparationStatus{}, err
 	}
+	return plan.status(scenarioID, iterationID), nil
+}
+
+type indexPreparationPlan struct {
+	required []indexRequirement
+	jobs     []ports.ManagedIndexJob
+	rollups  []ports.RollupDefinitionRequest
+}
+
+func (p indexPreparationPlan) status(scenarioID, iterationID string) scenario.PublicationPreparationStatus {
 	status := scenario.PublicationPreparationStatus{
 		ScenarioID:          scenarioID,
 		IterationID:         iterationID,
 		PreparationFinished: true,
 	}
-	applied := make([]ports.ManagedIndexJob, 0, len(relatedJobs))
-	for _, job := range relatedJobs {
+	applied := make([]ports.ManagedIndexJob, 0, len(p.jobs))
+	for _, job := range p.jobs {
 		if job.Status == "applied" {
 			applied = append(applied, job)
 		}
@@ -287,24 +297,25 @@ func (s PublicationService) GetPreparationStatus(ctx context.Context, tenantID, 
 			status.PendingItems++
 		}
 	}
-	for _, requirement := range required {
+	for _, requirement := range p.required {
 		if requirementSatisfiedByJobs(applied, requirement) {
 			continue
 		}
-		if !hasIndexJobForRequirement(relatedJobs, requirement) {
+		if !hasIndexJobForRequirement(p.jobs, requirement) {
 			status.PreparationRequired = true
 			status.PreparationFinished = false
 			status.PendingItems++
 		}
 	}
-	return status, nil
+	return status
 }
 
 func (s PublicationService) StartPreparation(ctx context.Context, tenantID, scenarioID, iterationID string) (scenario.PublicationPreparationStatus, error) {
-	required, jobs, err := s.indexPreparationState(ctx, tenantID, scenarioID, iterationID)
+	plan, err := s.indexPreparationState(ctx, tenantID, scenarioID, iterationID)
 	if err != nil {
 		return scenario.PublicationPreparationStatus{}, err
 	}
+	required, jobs := plan.required, plan.jobs
 	maxPerTable := s.maxSearchIndexesPerTable
 	if maxPerTable <= 0 {
 		maxPerTable = defaultMaxSearchIndexesPerTable
@@ -351,55 +362,52 @@ func (s PublicationService) StartPreparation(ctx context.Context, tenantID, scen
 	if err != nil {
 		return scenario.PublicationPreparationStatus{}, err
 	}
-	if s.rollupClient != nil {
-		status.Warnings = append(status.Warnings, s.prepareRollupsNonBlocking(ctx, tenantID, scenarioID, iterationID)...)
-	}
+	status.Warnings = append(status.Warnings, s.prepareRollupsNonBlocking(ctx, tenantID, plan.rollups)...)
 	return status, nil
 }
 
-func (s PublicationService) prepareRollupsNonBlocking(ctx context.Context, tenantID, scenarioID, iterationID string) []string {
-	model, err := s.dataModelReader.GetTenantModel(ctx, tenantID)
-	if err != nil {
+func (s PublicationService) prepareRollupsNonBlocking(ctx context.Context, tenantID string, requests []ports.RollupDefinitionRequest) []string {
+	if s.rollupClient == nil || len(requests) == 0 {
 		return nil
 	}
-	rules, err := s.ruleRepo.ListByIteration(ctx, tenantID, scenarioID, iterationID)
-	if err != nil {
-		return nil
-	}
-	maxRollups := s.maxRollupsPerTable
-	if maxRollups <= 0 {
-		maxRollups = defaultMaxRollupsPerTable
-	}
-
+	// A single budget covers the entire batch. Neither publication nor index
+	// preparation depends on the requests succeeding or backfill completing.
+	ctx, cancel := context.WithTimeout(ctx, rollupRegistrationBudget)
+	defer cancel()
 	var warnings []string
-	seen := map[string]struct{}{}
-	countByTable := map[string]int{}
-	for _, rule := range rules {
-		var node domainast.Node
-		if err := json.Unmarshal(rule.Formula, &node); err != nil {
-			continue
+	for _, req := range requests {
+		if err := ctx.Err(); err != nil {
+			warnings = append(warnings, fmt.Sprintf("remaining rollup registrations skipped: %v", err))
+			break
 		}
-		for _, req := range extractEligibleRollupRequests(node, model) {
-			key := req.TableName + "|" + req.GroupField + "|" + req.TimeField + "|" + req.ValueField
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			if countByTable[req.TableName] >= maxRollups {
-				warnings = append(warnings, fmt.Sprintf("table %q exceeds per-table rollup cap (%d); falling back to covering index for %s", req.TableName, maxRollups, req.ValueField))
-				continue
-			}
-			countByTable[req.TableName]++
-			if err := s.rollupClient.EnsureRollupDefinition(ctx, tenantID, req); err != nil {
-				warnings = append(warnings, fmt.Sprintf("rollup preparation warning for %s.%s: %v", req.TableName, req.ValueField, err))
-			}
+		if err := s.rollupClient.EnsureRollupDefinition(ctx, tenantID, req); err != nil {
+			warnings = append(warnings, fmt.Sprintf("rollup preparation warning for %s.%s: %v", req.TableName, req.ValueField, err))
 		}
 	}
 	return warnings
 }
 
-func extractEligibleRollupRequests(node domainast.Node, model ports.TenantModel) []RollupDefinitionRequest {
-	var out []RollupDefinitionRequest
+func collectEligibleRollupRequests(rules []scenario.Rule, model ports.TenantModel) []ports.RollupDefinitionRequest {
+	var requests []ports.RollupDefinitionRequest
+	seen := map[ports.RollupDefinitionRequest]struct{}{}
+	for _, rule := range rules {
+		var node domainast.Node
+		if err := json.Unmarshal(rule.Formula, &node); err != nil {
+			continue // Index preparation already validates formula JSON.
+		}
+		for _, req := range extractEligibleRollupRequests(node, model) {
+			if _, ok := seen[req]; ok {
+				continue
+			}
+			seen[req] = struct{}{}
+			requests = append(requests, req)
+		}
+	}
+	return requests
+}
+
+func extractEligibleRollupRequests(node domainast.Node, model ports.TenantModel) []ports.RollupDefinitionRequest {
+	var out []ports.RollupDefinitionRequest
 	var walk func(domainast.Node)
 	walk = func(n domainast.Node) {
 		if strings.EqualFold(strings.TrimSpace(n.Function), "Aggregator") {
@@ -408,8 +416,9 @@ func extractEligibleRollupRequests(node domainast.Node, model ports.TenantModel)
 			aggName, _ := n.NamedChildren["aggregator"].Constant.(string)
 			aggLower := strings.ToLower(strings.TrimSpace(aggName))
 			if aggLower == "count" || aggLower == "sum" || aggLower == "avg" {
-				if table, ok := model.Tables[tableName]; ok {
+				if table, ok := model.Tables[tableName]; ok && !table.Archived && eligibleRollupValue(table, model.RecordLookupField, aggLower, fieldName) {
 					var eqField, timeField string
+					var hasLower bool
 					var extractFilter func(domainast.Node) bool
 					extractFilter = func(fn domainast.Node) bool {
 						switch strings.ToLower(strings.TrimSpace(fn.Function)) {
@@ -422,6 +431,11 @@ func extractEligibleRollupRequests(node domainast.Node, model ports.TenantModel)
 							return true
 						case "filter":
 							fName, _ := fn.NamedChildren["fieldName"].Constant.(string)
+							f, fieldExists := table.Fields[fName]
+							value, hasValue := fn.NamedChildren["value"]
+							if !fieldExists || f.Archived || !hasValue || (value.Constant == nil && strings.TrimSpace(value.Function) == "") {
+								return false
+							}
 							op, _ := fn.NamedChildren["operator"].Constant.(string)
 							op = strings.ToLower(strings.TrimSpace(op))
 							switch op {
@@ -435,8 +449,10 @@ func extractEligibleRollupRequests(node domainast.Node, model ports.TenantModel)
 								if timeField != "" && timeField != fName {
 									return false
 								}
-								if tf, ok := table.Fields[fName]; ok && strings.Contains(strings.ToLower(tf.Type), "time") {
+								fieldType := strings.ToLower(strings.TrimSpace(f.Type))
+								if strings.Contains(fieldType, "time") || fieldType == "date" {
 									timeField = fName
+									hasLower = hasLower || op == "gt" || op == ">" || op == "gte" || op == ">="
 									return true
 								}
 								return false
@@ -447,8 +463,8 @@ func extractEligibleRollupRequests(node domainast.Node, model ports.TenantModel)
 							return false
 						}
 					}
-					if filterNode, ok := n.NamedChildren["filters"]; ok && extractFilter(filterNode) && eqField != "" && timeField != "" {
-						out = append(out, RollupDefinitionRequest{
+					if filterNode, ok := n.NamedChildren["filters"]; ok && extractFilter(filterNode) && eqField != "" && hasLower {
+						out = append(out, ports.RollupDefinitionRequest{
 							TableName:  tableName,
 							GroupField: eqField,
 							TimeField:  timeField,
@@ -461,12 +477,34 @@ func extractEligibleRollupRequests(node domainast.Node, model ports.TenantModel)
 		for _, ch := range n.Children {
 			walk(ch)
 		}
-		for _, ch := range n.NamedChildren {
-			walk(ch)
+		// Stable traversal makes requests deterministic when capacity is limited.
+		keys := make([]string, 0, len(n.NamedChildren))
+		for key := range n.NamedChildren {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			walk(n.NamedChildren[key])
 		}
 	}
 	walk(node)
 	return out
+}
+
+func eligibleRollupValue(table ports.TenantModelTable, lookup, agg, field string) bool {
+	f, ok := table.Fields[field]
+	if field == "" || (ok && f.Archived) {
+		return false
+	}
+	if field == lookup {
+		return agg == "count"
+	}
+	switch strings.ToLower(strings.TrimSpace(f.Type)) {
+	case "int", "integer", "int4", "int8", "bigint", "float", "float8", "double precision", "numeric":
+		return ok
+	default:
+		return false
+	}
 }
 
 type indexRequirement struct {
@@ -533,39 +571,39 @@ func hasIndexJobForRequirement(jobs []ports.ManagedIndexJob, requirement indexRe
 	return false
 }
 
-func (s PublicationService) indexPreparationState(ctx context.Context, tenantID, scenarioID, iterationID string) ([]indexRequirement, []ports.ManagedIndexJob, error) {
+func (s PublicationService) indexPreparationState(ctx context.Context, tenantID, scenarioID, iterationID string) (indexPreparationPlan, error) {
 	scn, err := s.scenarioRepo.GetByID(ctx, tenantID, scenarioID)
 	if err != nil {
-		return nil, nil, err
+		return indexPreparationPlan{}, err
 	}
 	iteration, err := s.iterationRepo.GetByID(ctx, tenantID, scenarioID, iterationID)
 	if err != nil {
-		return nil, nil, err
+		return indexPreparationPlan{}, err
 	}
 	rules, err := s.ruleRepo.ListByIteration(ctx, tenantID, scenarioID, iterationID)
 	if err != nil {
-		return nil, nil, err
+		return indexPreparationPlan{}, err
 	}
 	if len(s.aggregatePushdownMode) > 0 || len(s.aggregatePushdownAggregates) > 0 {
 		if err := validateIterationAggregatorPolicy(iteration.TriggerFormula, rules, s.aggregatePushdownMode, s.aggregatePushdownAggregates); err != nil {
-			return nil, nil, err
+			return indexPreparationPlan{}, err
 		}
 	}
 	model, err := s.dataModelReader.GetTenantModel(ctx, tenantID)
 	if err != nil {
-		return nil, nil, err
+		return indexPreparationPlan{}, err
 	}
 	tableNames, err := collectReferencedTables(model, scn.TriggerObjectType, iteration.TriggerFormula, rules)
 	if err != nil {
-		return nil, nil, err
+		return indexPreparationPlan{}, err
 	}
 	requirements, err := collectIndexRequirements(model, scn.TriggerObjectType, iteration.TriggerFormula, rules)
 	if err != nil {
-		return nil, nil, err
+		return indexPreparationPlan{}, err
 	}
 	allJobs, err := s.dataModelReader.ListIndexJobs(ctx, tenantID)
 	if err != nil {
-		return nil, nil, err
+		return indexPreparationPlan{}, err
 	}
 	filtered := make([]ports.ManagedIndexJob, 0, len(allJobs))
 	for _, job := range allJobs {
@@ -573,7 +611,11 @@ func (s PublicationService) indexPreparationState(ctx context.Context, tenantID,
 			filtered = append(filtered, job)
 		}
 	}
-	return requirements, filtered, nil
+	plan := indexPreparationPlan{required: requirements, jobs: filtered}
+	if s.rollupClient != nil {
+		plan.rollups = collectEligibleRollupRequests(rules, model)
+	}
+	return plan, nil
 }
 
 func collectReferencedTables(model ports.TenantModel, baseTable string, triggerFormula json.RawMessage, rules []scenario.Rule) (map[string]struct{}, error) {

@@ -80,6 +80,17 @@ ON CONFLICT (tenant_id, source_decision_id, source_workflow_action_id) DO NOTHIN
 	return int(tag.RowsAffected()), nil
 }
 
+func (r RiskSignalRepository) HasActiveSignal(ctx context.Context, tenantID, subjectType, subjectValue, signal string, asOf time.Time) (bool, error) {
+	const stmt = `SELECT EXISTS (
+  SELECT 1 FROM core.risk_signals
+  WHERE tenant_id = $1 AND subject_type = $2 AND subject_value = $3
+    AND signal_name = $4 AND expires_at > $5
+)`
+	var found bool
+	err := r.q.QueryRow(ctx, stmt, tenantID, subjectType, subjectValue, signal, asOf).Scan(&found)
+	return found, err
+}
+
 func (r RiskSignalRepository) ActiveSummary(ctx context.Context, tenantID, subjectType, subjectValue string, asOf time.Time) (platform.RiskSignalSummary, error) {
 	const stmt = `SELECT signal_name, sum(weight)::bigint, count(*)::bigint
 FROM core.risk_signals

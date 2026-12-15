@@ -3,12 +3,13 @@
 set -euo pipefail
 umask 077
 
-if [[ $# != 3 || $3 != --confirm-demo || ! $1 =~ ^http://[0-9.]+:[0-9]+$ || ! $2 =~ ^[0-9.]+$ ]]; then
-  printf 'Usage: bash %s http://PUBLIC_IP:PORT PRIVATE_IP --confirm-demo\n' "$0" >&2
+if [[ $# -lt 3 || $# -gt 4 || $3 != --confirm-demo || ( $# == 4 && ${4:-} != --phase1 ) || ! $1 =~ ^http://[0-9.]+:[0-9]+$ || ! $2 =~ ^[0-9.]+$ ]]; then
+  printf 'Usage: bash %s http://PUBLIC_IP:PORT PRIVATE_IP --confirm-demo [--phase1]\n' "$0" >&2
   exit 2
 fi
 origin=$1
 connect_host=$2
+phase=${4:-}
 collector=tools/stress-test/collect-ec2-evidence.py
 for cmd in node python3 psql docker; do command -v "$cmd" >/dev/null; done
 python3 - "$origin" <<'PY'
@@ -41,6 +42,31 @@ done
 
 out=$(mktemp -d "$HOME/fraud-db-campaign.XXXXXX")
 printf 'Evidence directory: %s\n' "$out"
+
+if [[ $phase == --phase1 ]]; then
+  if [[ $(docker inspect -f '{{range .Config.Env}}{{if eq . "ENABLE_ROLLUP_AGGREGATES=true"}}yes{{end}}{{end}}' "$cid") != yes ]]; then
+    printf 'Set DECISION_ENABLE_ROLLUP_AGGREGATES=true and redeploy before Phase 1.\n' >&2
+    exit 1
+  fi
+  shadow=$(docker inspect -f '{{range .Config.Env}}{{if eq (index (split . "=") 0) "ROLLUP_SHADOW_MODE"}}{{println .}}{{end}}{{end}}' "$cid")
+  if grep -Eiq '^ROLLUP_SHADOW_MODE=[[:space:]]*(1|true|yes|on)[[:space:]]*$' <<< "$shadow"; then
+    printf 'Disable decision rollup shadow mode before the Phase 1 serving comparison.\n' >&2
+    exit 1
+  fi
+  python3 tools/local-demo/wallet_rollup.py --origin "$origin" --connect-host "$connect_host" \
+    --compose-project fraud-ec2 --confirm-demo | tee "$out/rollup-provisioning.txt"
+  parity_rc=0
+  python3 tools/stress-test/collect-wallet-query-plans.py --measure --merchant-parity-only --repeats 1 \
+    > "$out/parity-probe.txt" || parity_rc=$?
+  parity_report=$(awk '/^Report: / {sub(/^Report: /, ""); print}' "$out/parity-probe.txt")
+  if [[ -n $parity_report && -f $parity_report ]]; then
+    cp -- "$parity_report" "$out/merchant-parity.json"
+  fi
+  if (( parity_rc != 0 )); then
+    printf 'No populated merchant bucket parity proof; see %s\n' "$out" >&2
+    exit "$parity_rc"
+  fi
+fi
 
 sampler=''
 trap 'if [[ -n $sampler ]]; then kill "$sampler" 2>/dev/null || true; fi' EXIT
@@ -77,7 +103,7 @@ for run in 1 2 3 4; do
   fi
   python3 "$collector" --snapshot-only > "$dir/after.txt"
   if (( load_rc != 0 )); then exit "$load_rc"; fi
-  status=$(python3 - "$out" "$run" <<'PY'
+  status=$(python3 - "$out" "$run" "$phase" <<'PY'
 from datetime import datetime
 from pathlib import Path
 import json
@@ -101,10 +127,21 @@ if not current['error_requests']:
         return datetime.fromisoformat(second), int((fraction or '').ljust(9, '0'))
     start, end = utc(current['started_at']), utc(current['ended_at'])
     paths = set()
+    operations = {k: {'count': 0, 'errors': 0, 'total_us': 0} for k in
+                  ('risk_signal_exists', 'risk_signal_read', 'rollup_aggregate', 'wallet_count_merchant')}
     for line in (root / f'run-{run}' / 'decision-db.jsonl').read_text().splitlines():
         row = json.loads(line)
         if start <= utc(row['window_start']) and utc(row['window_end']) <= end:
             paths.update(row.get('connection_paths') or {})
+            for label, totals in operations.items():
+                for field in totals:
+                    totals[field] += row.get('operations', {}).get(label, {}).get(field, 0)
+    if sys.argv[3] == '--phase1':
+        (root / f'run-{run}' / 'phase1-operation-evidence.json').write_text(json.dumps(operations, indent=2) + '\n')
+        for label in ('risk_signal_exists', 'rollup_aggregate'):
+            data = operations[label]
+            if data['count'] <= data['errors']:
+                print(f'Phase 1 coverage gap: no successful {label} SQL calls in the measured window.', file=sys.stderr)
     missing = {'raw_aggregate', 'decision_persistence'} - paths
     if missing:
         raise SystemExit(f"Missing in-window connection timing for {', '.join(sorted(missing))}; check the deployed image.")

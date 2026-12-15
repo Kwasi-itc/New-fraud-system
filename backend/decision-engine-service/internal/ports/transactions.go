@@ -388,6 +388,9 @@ type RiskSignalRepository interface {
 	// CreateMany inserts signals idempotently, keyed by tenant, source decision
 	// and source workflow action, and returns the number of new rows.
 	CreateMany(ctx context.Context, items []platform.RiskSignal) (int, error)
+	// HasActiveSignal reports whether one named signal exists for the subject
+	// with expires_at strictly after asOf, regardless of its weight.
+	HasActiveSignal(ctx context.Context, tenantID, subjectType, subjectValue, signal string, asOf time.Time) (bool, error)
 	// ActiveSummary groups the signals on one subject that are unexpired at asOf
 	// (expires_at strictly after asOf). It fails rather than returning a partial
 	// summary when the subject has more than platform.MaxActiveRiskSignalNames

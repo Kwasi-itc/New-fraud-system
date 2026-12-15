@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -15,20 +16,28 @@ import (
 
 type spyRollupClient struct {
 	mu       sync.Mutex
-	requests []RollupDefinitionRequest
+	requests []ports.RollupDefinitionRequest
+	errFor   string
+	onEnsure func()
 }
 
-func (s *spyRollupClient) EnsureRollupDefinition(_ context.Context, _ string, req RollupDefinitionRequest) error {
+func (s *spyRollupClient) EnsureRollupDefinition(_ context.Context, _ string, req ports.RollupDefinitionRequest) error {
+	if s.onEnsure != nil {
+		s.onEnsure()
+	}
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	s.mu.Unlock()
+	if req.ValueField == s.errFor {
+		return errors.New("owner rejected registration")
+	}
 	return nil
 }
 
-func TestPublicationServiceStartPreparationRequestsRollupsNonBlockingWithCap(t *testing.T) {
+func TestPublicationServiceStartPreparationDefersCapToOwner(t *testing.T) {
 	t.Parallel()
 
-	makeAggRule := func(id, valueField string) scenario.Rule {
+	makeAggRule := func(id, valueField, agg, timeOperator string) scenario.Rule {
 		raw, _ := json.Marshal(domainast.Node{
 			Function: "gt",
 			Children: []domainast.Node{
@@ -37,7 +46,7 @@ func TestPublicationServiceStartPreparationRequestsRollupsNonBlockingWithCap(t *
 					NamedChildren: map[string]domainast.Node{
 						"tableName":  {Constant: "transactions"},
 						"fieldName":  {Constant: valueField},
-						"aggregator": {Constant: "SUM"},
+						"aggregator": {Constant: agg},
 						"filters": {
 							Function: "List",
 							Children: []domainast.Node{
@@ -53,7 +62,7 @@ func TestPublicationServiceStartPreparationRequestsRollupsNonBlockingWithCap(t *
 									Function: "filter",
 									NamedChildren: map[string]domainast.Node{
 										"fieldName": {Constant: "created_at"},
-										"operator":  {Constant: "gte"},
+										"operator":  {Constant: timeOperator},
 										"value":     {Constant: "2026-11-01T00:00:00Z"},
 									},
 								},
@@ -103,7 +112,7 @@ func TestPublicationServiceStartPreparationRequestsRollupsNonBlockingWithCap(t *
 				IndexType:      "search",
 				Status:         "applied",
 				Columns:        []string{"merchant_id", "created_at"},
-				IncludeColumns: []string{"amount1", "amount2", "amount3", "amount4", "amount5"},
+				IncludeColumns: []string{"amount1", "amount2", "amount3", "amount4", "amount5", "object_id"},
 			},
 		},
 	}
@@ -124,11 +133,15 @@ func TestPublicationServiceStartPreparationRequestsRollupsNonBlockingWithCap(t *
 	}}
 	ruleRepo := ruleListMapStub{byIter: map[string][]scenario.Rule{
 		"i1": {
-			makeAggRule("r1", "amount1"),
-			makeAggRule("r2", "amount2"),
-			makeAggRule("r3", "amount3"),
-			makeAggRule("r4", "amount4"),
-			makeAggRule("r5", "amount5"),
+			makeAggRule("r1", "amount1", "SUM", "gte"),
+			makeAggRule("r2", "amount2", "SUM", "gte"),
+			makeAggRule("r3", "amount3", "AVG", "gte"),
+			makeAggRule("r4", "amount4", "SUM", "gte"),
+			makeAggRule("r5", "object_id", "COUNT", "gte"),
+			makeAggRule("duplicate", "amount1", "SUM", "gte"),
+			makeAggRule("not-numeric", "merchant_id", "SUM", "gte"),
+			makeAggRule("unbounded-lower", "amount5", "SUM", "lt"),
+			makeAggRule("unsupported-operation", "amount5", "MIN", "gte"),
 		},
 	}}
 
@@ -142,8 +155,8 @@ func TestPublicationServiceStartPreparationRequestsRollupsNonBlockingWithCap(t *
 		ruleRepo,
 		dmReader,
 	)
-	rollupClient := &spyRollupClient{}
-	svc.SetRollupClient(rollupClient, 4)
+	rollupClient := &spyRollupClient{errFor: "amount2"}
+	svc.SetRollupClient(rollupClient)
 
 	status, err := svc.StartPreparation(context.Background(), "t1", "s1", "i1")
 	if err != nil {
@@ -152,10 +165,73 @@ func TestPublicationServiceStartPreparationRequestsRollupsNonBlockingWithCap(t *
 	if !status.PreparationFinished || status.PreparationRequired {
 		t.Fatalf("expected index preparation finished (rollups must not block Publish), got %+v", status)
 	}
-	if len(rollupClient.requests) != 4 {
-		t.Fatalf("requested %d rollup definitions, want cap of 4", len(rollupClient.requests))
+	if len(rollupClient.requests) != 5 {
+		t.Fatalf("requested %+v, want all 5 unique eligible definitions checked by owner", rollupClient.requests)
+	}
+	if got := rollupClient.requests[4]; got != (ports.RollupDefinitionRequest{TableName: "transactions", GroupField: "merchant_id", TimeField: "created_at", ValueField: "object_id"}) {
+		t.Fatalf("merchant count registration = %+v", got)
 	}
 	if len(status.Warnings) != 1 {
-		t.Fatalf("expected 1 cap-exceeded warning, got %v", status.Warnings)
+		t.Fatalf("expected 1 owner rejection warning, got %v", status.Warnings)
 	}
+
+	t.Run("publish registers only after a successful commit", func(t *testing.T) {
+		store := rollupPublicationStore{scenarios: scnRepo, iterations: iterRepo}
+		commitFailure := errors.New("commit failed")
+		for _, txErr := range []error{commitFailure, nil} {
+			committed := false
+			svc.txManager = rollupPublicationTx{store: store, onCommit: func() error {
+				committed = txErr == nil
+				return txErr
+			}}
+			rollupClient.requests = nil
+			rollupClient.onEnsure = func() {
+				if !committed {
+					t.Error("owner registration ran before commit")
+				}
+			}
+			_, err := svc.Publish(context.Background(), "t1", "s1", "i1")
+			if !errors.Is(err, txErr) {
+				t.Fatalf("publish error = %v, want %v", err, txErr)
+			}
+			if !committed && len(rollupClient.requests) != 0 {
+				t.Fatal("failed publish registered rollups")
+			}
+			if committed && len(rollupClient.requests) != 5 {
+				t.Fatalf("successful publish sent %d registrations", len(rollupClient.requests))
+			}
+		}
+	})
+}
+
+type rollupPublicationStore struct {
+	ports.MutationStore
+	scenarios  ports.ScenarioRepository
+	iterations ports.ScenarioIterationRepository
+}
+
+func (s rollupPublicationStore) Scenarios() ports.ScenarioRepository           { return s.scenarios }
+func (s rollupPublicationStore) Iterations() ports.ScenarioIterationRepository { return s.iterations }
+func (s rollupPublicationStore) Publications() ports.ScenarioPublicationRepository {
+	return rollupPublicationRepo{}
+}
+
+type rollupPublicationRepo struct {
+	ports.ScenarioPublicationRepository
+}
+
+func (rollupPublicationRepo) Create(_ context.Context, pub scenario.Publication) (scenario.Publication, error) {
+	return pub, nil
+}
+
+type rollupPublicationTx struct {
+	store    ports.MutationStore
+	onCommit func() error
+}
+
+func (tx rollupPublicationTx) Run(_ context.Context, fn func(ports.MutationStore) error) error {
+	if err := fn(tx.store); err != nil {
+		return err
+	}
+	return tx.onCommit()
 }

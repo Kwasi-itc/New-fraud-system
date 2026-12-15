@@ -14,14 +14,22 @@ import (
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/ports"
 )
 
-// RiskSignalCache is scoped to one decision evaluation. risk_signal_score and
-// has_risk_signal on the same subject share one grouped, indexed read.
+// RiskSignalCache is scoped to one decision evaluation. Boolean lookups do not
+// load a summary, and a boolean result cannot be used to compute the score.
 type RiskSignalCache struct {
-	cache keyedResultCache[platform.RiskSignalSummary]
+	summaries keyedResultCache[platform.RiskSignalSummary]
+	presence  keyedResultCache[bool]
 }
 
 func NewRiskSignalCache() *RiskSignalCache {
-	return &RiskSignalCache{cache: newKeyedResultCache[platform.RiskSignalSummary]()}
+	return &RiskSignalCache{
+		summaries: newKeyedResultCache[platform.RiskSignalSummary](),
+		presence:  newKeyedResultCache[bool](),
+	}
+}
+
+func riskSignalSubjectKey(tenantID, subjectType, subjectValue string, asOf time.Time) string {
+	return tenantID + "\x00" + subjectType + "\x00" + subjectValue + "\x00" + asOf.UTC().Format(time.RFC3339Nano)
 }
 
 func (c *RiskSignalCache) Lookup(ctx context.Context, repo ports.RiskSignalRepository, tenantID, subjectType, subjectValue string, asOf time.Time) (platform.RiskSignalSummary, error) {
@@ -36,9 +44,24 @@ func (c *RiskSignalCache) Lookup(ctx context.Context, repo ports.RiskSignalRepos
 		summary, _, err := load()
 		return summary, err
 	}
-	key := subjectType + "\x00" + subjectValue + "\x00" + asOf.UTC().Format(time.RFC3339Nano)
-	summary, _, err := c.cache.get(key, load)
+	key := riskSignalSubjectKey(tenantID, subjectType, subjectValue, asOf)
+	summary, _, err := c.summaries.get(key, load)
 	return summary, err
+}
+
+func (c *RiskSignalCache) hasActiveSignal(ctx context.Context, repo ports.RiskSignalRepository, tenantID, subjectType, subjectValue, signal string, asOf time.Time) (bool, error) {
+	if repo == nil {
+		return false, fmt.Errorf("risk signal repository is not configured")
+	}
+	if c == nil {
+		return repo.HasActiveSignal(ctx, tenantID, subjectType, subjectValue, signal, asOf)
+	}
+	key := riskSignalSubjectKey(tenantID, subjectType, subjectValue, asOf) + "\x00" + signal
+	found, _, err := c.presence.get(key, func() (bool, bool, error) {
+		found, err := repo.HasActiveSignal(ctx, tenantID, subjectType, subjectValue, signal, asOf)
+		return found, true, err
+	})
+	return found, err
 }
 
 // riskSignalSubject resolves and normalizes the subject named children shared
@@ -70,6 +93,46 @@ func evaluateRiskSignalSummary(ctx context.Context, node domainast.Node, runtime
 		return platform.RiskSignalSummary{}, fmt.Errorf("%s requires an evaluation time", node.Function)
 	}
 	return runtime.RiskSignalCache.Lookup(ctx, runtime.RiskSignalRepo, runtime.TenantID, subjectType, subjectValue, runtime.Now)
+}
+
+func evaluateHasRiskSignal(ctx context.Context, node domainast.Node, runtime Runtime) (any, error) {
+	subjectType, subjectValue, ok, err := riskSignalSubject(ctx, node, runtime)
+	if err != nil {
+		return nil, err
+	}
+	if ok && runtime.Now.IsZero() {
+		return nil, fmt.Errorf("%s requires an evaluation time", node.Function)
+	}
+	signal, err := evalNamedString(ctx, node, "signal", runtime)
+	if err != nil {
+		return nil, err
+	}
+	// Validated rules use a constant name. A string that could not have been
+	// stored cannot match, just as it could not match a grouped summary.
+	if !ok || platform.ValidateRiskSignalName(signal) != nil {
+		return false, nil
+	}
+	found, err := runtime.RiskSignalCache.hasActiveSignal(ctx, runtime.RiskSignalRepo, runtime.TenantID, subjectType, subjectValue, signal, runtime.Now)
+	if err != nil {
+		return nil, err
+	}
+	return found, nil
+}
+
+// Evidence uses the actual boolean result, not another read that could see a
+// different set of rows. Counts and weights are unknown to an existence probe.
+func riskSignalPresenceDetails(evaluation domainast.EvaluationNode, asOf time.Time) map[string]any {
+	// A successful has_risk_signal has three string named operands.
+	subjectType, _ := evaluation.NamedChildren["subject_type"].ReturnValue.(string)
+	raw, _ := evaluation.NamedChildren["value"].ReturnValue.(string)
+	subjectValue, _ := platform.NormalizeRiskSubjectValue(subjectType, raw)
+	return map[string]any{
+		"subject_type":  subjectType,
+		"subject_value": subjectValue,
+		"evaluated_at":  asOf.UTC().Format(time.RFC3339Nano),
+		"signal_name":   evaluation.NamedChildren["signal"].ReturnValue,
+		"found":         evaluation.ReturnValue,
+	}
 }
 
 // riskSignalDetails builds evidence details from the already cached summary.

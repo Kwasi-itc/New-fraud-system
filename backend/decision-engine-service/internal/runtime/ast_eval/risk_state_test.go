@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -16,12 +17,13 @@ import (
 )
 
 type riskSignalRepoStub struct {
-	mu      sync.Mutex
-	calls   int
-	lastKey string
-	lastAt  time.Time
-	summary platform.RiskSignalSummary
-	err     error
+	mu            sync.Mutex
+	calls         int
+	presenceCalls int
+	lastKey       string
+	lastAt        time.Time
+	summary       platform.RiskSignalSummary
+	err           error
 }
 
 func (s *riskSignalRepoStub) CreateMany(context.Context, []platform.RiskSignal) (int, error) {
@@ -64,7 +66,52 @@ func riskTestModel() ports.TenantModel {
 	}}}
 }
 
-func TestRiskSignalFunctionsShareOneReadPerSubject(t *testing.T) {
+func (s *riskSignalRepoStub) HasActiveSignal(_ context.Context, tenantID, subjectType, subjectValue, signal string, asOf time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.presenceCalls++
+	s.lastKey = tenantID + "|" + subjectType + "|" + subjectValue + "|" + signal
+	s.lastAt = asOf
+	return s.summary.Has(signal), s.err
+}
+
+func TestHasRiskSignalEvidenceUsesOnlyCachedPresence(t *testing.T) {
+	t.Parallel()
+	repo := &riskSignalRepoStub{summary: platform.RiskSignalSummary{Signals: []platform.RiskSignalAggregate{
+		{Name: "declined", TotalWeight: 0, Count: 2}, // opposite weights can cancel without removing presence
+		{Name: "unrelated", TotalWeight: 3, Count: 1},
+	}}}
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	runtime := Runtime{TenantID: "tenant-1", Now: now, RiskSignalRepo: repo, RiskSignalCache: NewRiskSignalCache(),
+		Fields: map[string]any{"ip_address": "::ffff:203.0.113.7", "alternate_ip": "203.0.113.7"}}
+	for _, tc := range []struct {
+		field, signal string
+		want          bool
+	}{
+		{"ip_address", "declined", true},
+		{"alternate_ip", "declined", true},
+		{"ip_address", "missing", false},
+		{"alternate_ip", "missing", false},
+	} {
+		raw, err := json.Marshal(riskNode("has_risk_signal", payloadNode(tc.field), tc.signal))
+		if err != nil {
+			t.Fatal(err)
+		}
+		matched, evidence, err := EvaluateFormulaWithEvidence(context.Background(), raw, runtime)
+		if err != nil || matched != tc.want || evidence.ReturnValue != tc.want {
+			t.Fatalf("has_risk_signal(%s): matched=%v evidence=%#v err=%v", tc.signal, matched, evidence, err)
+		}
+		want := map[string]any{"subject_type": "ip", "subject_value": "203.0.113.7", "evaluated_at": now.Format(time.RFC3339Nano), "signal_name": tc.signal, "found": tc.want}
+		if !reflect.DeepEqual(evidence.Details, want) {
+			t.Fatalf("details = %#v; want precise presence evidence %#v", evidence.Details, want)
+		}
+	}
+	if repo.calls != 0 || repo.presenceCalls != 2 || repo.lastKey != "tenant-1|ip|203.0.113.7|missing" || !repo.lastAt.Equal(now) {
+		t.Fatalf("summary calls=%d presence calls=%d last lookup=%q at %s", repo.calls, repo.presenceCalls, repo.lastKey, repo.lastAt)
+	}
+}
+
+func TestRiskSignalPresenceDoesNotReplaceExactScoreSummary(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	repo := &riskSignalRepoStub{summary: platform.RiskSignalSummary{Signals: []platform.RiskSignalAggregate{
@@ -78,10 +125,6 @@ func TestRiskSignalFunctionsShareOneReadPerSubject(t *testing.T) {
 		RiskSignalRepo:  repo,
 		RiskSignalCache: NewRiskSignalCache(),
 	}
-	score, err := EvaluateNode(context.Background(), riskNode("risk_signal_score", payloadNode("ip_address"), ""), runtime)
-	if err != nil || score != 35.0 {
-		t.Fatalf("risk_signal_score = %v, %v; want 35", score, err)
-	}
 	has, err := EvaluateNode(context.Background(), riskNode("has_risk_signal", payloadNode("ip_address"), "reconnaissance"), runtime)
 	if err != nil || has != true {
 		t.Fatalf("has_risk_signal(reconnaissance) = %v, %v", has, err)
@@ -90,11 +133,33 @@ func TestRiskSignalFunctionsShareOneReadPerSubject(t *testing.T) {
 	if err != nil || missing != false {
 		t.Fatalf("has_risk_signal(chargeback) = %v, %v", missing, err)
 	}
-	if repo.calls != 1 {
-		t.Fatalf("repository calls = %d, want 1 per subject per decision", repo.calls)
+	for range 2 {
+		score, err := EvaluateNode(context.Background(), riskNode("risk_signal_score", payloadNode("ip_address"), ""), runtime)
+		if err != nil || score != 35.0 {
+			t.Fatalf("risk_signal_score = %v, %v; want 35", score, err)
+		}
+	}
+	if repo.calls != 1 || repo.presenceCalls != 2 {
+		t.Fatalf("summary calls=%d, presence calls=%d; want 1 summary and 2 named probes", repo.calls, repo.presenceCalls)
 	}
 	if repo.lastKey != "tenant-1|ip|203.0.113.7" || !repo.lastAt.Equal(now) {
 		t.Fatalf("read key %q at %s; want tenant-qualified canonical IP at evaluation time", repo.lastKey, repo.lastAt)
+	}
+}
+
+func TestHasRiskSignalLookupErrorIsNotCachedAsAbsence(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dbErr := errors.New("db down")
+	repo := &riskSignalRepoStub{err: dbErr, summary: platform.RiskSignalSummary{Signals: []platform.RiskSignalAggregate{{Name: "declined", Count: 1}}}}
+	runtime := Runtime{TenantID: "t", Now: time.Now(), Fields: map[string]any{"ip_address": "203.0.113.7"}, RiskSignalRepo: repo, RiskSignalCache: NewRiskSignalCache()}
+	node := riskNode("has_risk_signal", payloadNode("ip_address"), "declined")
+	if got, err := EvaluateNode(ctx, node, runtime); !errors.Is(err, dbErr) || got != nil {
+		t.Fatalf("database failure was not propagated: value=%v err=%v", got, err)
+	}
+	repo.err = nil
+	if got, err := EvaluateNode(ctx, node, runtime); err != nil || got != true || repo.presenceCalls != 2 || repo.calls != 0 {
+		t.Fatalf("retry: value=%v err=%v summary calls=%d presence calls=%d", got, err, repo.calls, repo.presenceCalls)
 	}
 }
 
@@ -131,6 +196,12 @@ func TestRiskSignalOversizedSubjectHasNoSignalsWithoutQuery(t *testing.T) {
 	score, err := EvaluateNode(context.Background(), node, runtime)
 	if err != nil || score != 0.0 || repo.calls != 0 {
 		t.Fatalf("score=%v err=%v calls=%d", score, err, repo.calls)
+	}
+	node.Function = "has_risk_signal"
+	node.NamedChildren["signal"] = domainast.Node{Constant: "declined"}
+	has, err := EvaluateNode(context.Background(), node, runtime)
+	if err != nil || has != false || repo.presenceCalls != 0 {
+		t.Fatalf("has=%v err=%v calls=%d", has, err, repo.presenceCalls)
 	}
 }
 

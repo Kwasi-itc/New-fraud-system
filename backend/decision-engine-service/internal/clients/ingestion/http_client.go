@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/ports"
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/requestctx"
+	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 )
 
 type HTTPClient struct {
@@ -239,12 +240,44 @@ func attachRequestID(req *http.Request) {
 	}
 }
 
+// EnsureRollupDefinition registers capture only. Ingestion owns admission and
+// asynchronously backfills the definition when its periodic worker runs.
+func (c HTTPClient) EnsureRollupDefinition(ctx context.Context, tenantID string, definition ports.RollupDefinitionRequest) error {
+	body, err := json.Marshal(definition)
+	if err != nil {
+		return fmt.Errorf("encode rollup registration: %w", err)
+	}
+	endpoint := fmt.Sprintf("%s/internal/tenants/%s/rollups", c.baseURL, url.PathEscape(tenantID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("create rollup registration request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	attachRequestID(req)
+	resp, err := c.doWithCapability(req, "rollups:register")
+	if err != nil {
+		return fmt.Errorf("perform rollup registration: %w", err)
+	}
+	defer resp.Body.Close()
+	// Drain the small definition response so sequential registrations can reuse
+	// the connection, without allowing an unbounded response body.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<10))
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return StatusError{Service: "ingestion-service", StatusCode: resp.StatusCode}
+	}
+	return nil
+}
+
 func (c HTTPClient) do(req *http.Request) (*http.Response, error) {
+	return c.doWithCapability(req, "records:read")
+}
+
+func (c HTTPClient) doWithCapability(req *http.Request, capability string) (*http.Response, error) {
 	tenant, err := platformauth.RequestTenant(req)
 	if err != nil {
 		return nil, err
 	}
-	if err = platformauth.AuthorizeServiceRequest(req, tenant, "urn:fraud:ingestion-service", []string{"records:read"}, c.Signer); err != nil {
+	if err = platformauth.AuthorizeServiceRequest(req, tenant, "urn:fraud:ingestion-service", []string{capability}, c.Signer); err != nil {
 		return nil, err
 	}
 	return c.client.Do(req)

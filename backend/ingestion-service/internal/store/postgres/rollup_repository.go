@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -18,6 +19,61 @@ type RollupRepository struct {
 
 func NewRollupRepository(pool *pgxpool.Pool) RollupRepository {
 	return RollupRepository{pool: pool}
+}
+
+var ErrRollupDefinitionDisabled = errors.New("rollup definition is disabled; explicit reactivation is required")
+
+// RegisterAggregateDefinition admits only unpartitioned aggregate definitions.
+// Equivalent active definitions are returned unchanged even at cap. Only the
+// operator API may explicitly reactivate a disabled definition.
+func (r RollupRepository) RegisterAggregateDefinition(ctx context.Context, def ingestion.RollupDefinition, maxPerTable int, reactivate bool) (ingestion.RollupDefinition, bool, error) {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return ingestion.RollupDefinition{}, false, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err := lockRollupDefinitionTable(ctx, tx, def.TenantID, def.TableName); err != nil {
+		return ingestion.RollupDefinition{}, false, err
+	}
+	// An equivalent active definition is a read, not a write; do not wait
+	// for a backfill chunk holding the definition row lock.
+	existing, err := scanRollupDefinition(tx.QueryRow(ctx, `
+		SELECT tenant_id, id, table_name, group_field, time_field, value_field,
+			value_type, purpose, partition_field, model_version, status, backfill_snapshot::text, created_at, updated_at, all_activity_from
+		FROM core_ingestion.rollup_definitions
+		WHERE tenant_id = $1 AND table_name = $2 AND group_field = $3 AND time_field = $4 AND value_field = $5
+			AND purpose = 'aggregate' AND partition_field = ''`, def.TenantID, def.TableName, def.GroupField, def.TimeField, def.ValueField))
+	switch {
+	case err == nil && existing.Status != ingestion.RollupStatusDisabled:
+		return existing, false, tx.Commit(ctx)
+	case err == nil && !reactivate:
+		return ingestion.RollupDefinition{}, false, ErrRollupDefinitionDisabled
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return ingestion.RollupDefinition{}, false, err
+	}
+	active, err := countActiveRollupsByTable(ctx, tx, def.TenantID, def.TableName)
+	if err != nil {
+		return ingestion.RollupDefinition{}, false, err
+	}
+	if active >= maxPerTable {
+		return ingestion.RollupDefinition{}, false, ErrRollupTableCapExceeded
+	}
+	def.Purpose, def.PartitionField, def.Status = ingestion.RollupPurposeAggregate, "", ingestion.RollupStatusCapturing
+	registered, err := upsertRollupDefinition(ctx, tx, def)
+	if err != nil {
+		return ingestion.RollupDefinition{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ingestion.RollupDefinition{}, false, err
+	}
+	return registered, true, nil
+}
+
+// Creation paths share this narrow lock, including profiles whose definitions
+// count toward the same table cap. No network calls occur under it.
+func lockRollupDefinitionTable(ctx context.Context, tx pgx.Tx, tenantID, tableName string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('rollup_definitions:' || $1::text || ':' || $2::text))`, tenantID, tableName)
+	return err
 }
 
 func (r RollupRepository) UpsertDefinition(ctx context.Context, def ingestion.RollupDefinition) (ingestion.RollupDefinition, error) {
@@ -183,14 +239,14 @@ func (r RollupRepository) FastForwardModelVersion(ctx context.Context, tenantID,
 	return err
 }
 
-func (r RollupRepository) CountActiveByTable(ctx context.Context, tenantID, tableName string) (int, error) {
+func countActiveRollupsByTable(ctx context.Context, q txExecutor, tenantID, tableName string) (int, error) {
 	const stmt = `
 		SELECT COUNT(*)
 		FROM core_ingestion.rollup_definitions
 		WHERE tenant_id = $1 AND table_name = $2 AND status <> 'disabled'
 	`
 	var count int
-	err := r.pool.QueryRow(ctx, stmt, tenantID, tableName).Scan(&count)
+	err := q.QueryRow(ctx, stmt, tenantID, tableName).Scan(&count)
 	return count, err
 }
 

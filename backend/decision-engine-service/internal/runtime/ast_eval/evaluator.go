@@ -457,15 +457,7 @@ func evaluateNodeUncached(ctx context.Context, node domainast.Node, runtime Runt
 		}
 		return float64(summary.TotalWeight()), nil
 	case "has_risk_signal":
-		summary, err := evaluateRiskSignalSummary(ctx, node, runtime)
-		if err != nil {
-			return nil, err
-		}
-		signal, err := evalNamedString(ctx, node, "signal", runtime)
-		if err != nil {
-			return nil, err
-		}
-		return summary.Has(signal), nil
+		return evaluateHasRiskSignal(ctx, node, runtime)
 	case "matches_pattern":
 		return evaluateMatchesPattern(ctx, node, runtime)
 	case FunctionProfileStat, FunctionZScore, FunctionPercentileRank, FunctionRatioToBaseline, FunctionIsNovel, FunctionTimeOfDayRarity:

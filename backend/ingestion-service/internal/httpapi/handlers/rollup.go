@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -47,6 +48,14 @@ type createRollupRequest struct {
 }
 
 func (h RollupHandler) Create(c *gin.Context) {
+	h.register(c, true)
+}
+
+func (h RollupHandler) Register(c *gin.Context) {
+	h.register(c, false)
+}
+
+func (h RollupHandler) register(c *gin.Context, reactivate bool) {
 	tenantID, err := uuid.Parse(c.Param("tenantId"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid tenantId"})
@@ -64,36 +73,27 @@ func (h RollupHandler) Create(c *gin.Context) {
 		return
 	}
 	table, ok := model.Tables[req.TableName]
-	if !ok {
+	if !ok || table.Archived {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "table_name not found in published model"})
 		return
 	}
-	if _, ok := table.Fields[req.GroupField]; !ok {
+	if _, ok := ingestion.ActiveField(table, req.GroupField); !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "group_field not found on table"})
 		return
 	}
-	timeField, ok := table.Fields[req.TimeField]
-	if !ok || !isTimestampType(timeField.DataType) {
+	timeField, ok := ingestion.ActiveField(table, req.TimeField)
+	if !ok || !ingestion.IsTimestampType(timeField.DataType) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "time_field must be TIMESTAMPTZ"})
 		return
 	}
-	valueType, ok := resolveRollupValueType(model, table, req.ValueField)
-	if !ok {
+	valueField, declared := table.Fields[req.ValueField]
+	valueType, ok := ingestion.ResolveRollupValueType(model, table, req.ValueField)
+	if !ok || (declared && valueField.Archived) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "value_field must be int, float, or record lookup field"})
 		return
 	}
 
-	activeCount, err := h.repo.CountActiveByTable(c.Request.Context(), tenantID.String(), table.Name)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if activeCount >= h.maxPerTable {
-		c.JSON(http.StatusConflict, gin.H{"error": "per-table rollup definition cap exceeded"})
-		return
-	}
-
-	def, err := h.repo.UpsertDefinition(c.Request.Context(), ingestion.RollupDefinition{
+	def, changed, err := h.repo.RegisterAggregateDefinition(c.Request.Context(), ingestion.RollupDefinition{
 		TenantID:     tenantID.String(),
 		ID:           uuid.NewString(),
 		TableName:    table.Name,
@@ -102,11 +102,18 @@ func (h RollupHandler) Create(c *gin.Context) {
 		ValueField:   req.ValueField,
 		ValueType:    valueType,
 		ModelVersion: model.RevisionID,
-		Status:       ingestion.RollupStatusCapturing,
 		CreatedAt:    time.Now().UTC(),
-	})
+	}, h.maxPerTable, reactivate)
+	if errors.Is(err, storepostgres.ErrRollupTableCapExceeded) || errors.Is(err, storepostgres.ErrRollupDefinitionDisabled) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if !changed {
+		c.JSON(http.StatusOK, def)
 		return
 	}
 	if h.cache != nil {
@@ -131,6 +138,9 @@ func (h RollupHandler) List(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+	if defs == nil {
+		defs = []ingestion.RollupDefinition{}
 	}
 	c.JSON(http.StatusOK, gin.H{"definitions": defs})
 }
@@ -184,10 +194,4 @@ func (h RollupHandler) Metrics(c *gin.Context) {
 	}
 	snap.Pipeline = &pipeline
 	c.JSON(http.StatusOK, gin.H{"rollup_metrics": snap})
-}
-
-func isTimestampType(dt string) bool { return ingestion.IsTimestampType(dt) }
-
-func resolveRollupValueType(model ingestion.PublishedDataModel, table ingestion.ObjectSchema, valueField string) (ingestion.RollupValueType, bool) {
-	return ingestion.ResolveRollupValueType(model, table, valueField)
 }

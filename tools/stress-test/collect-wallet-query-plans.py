@@ -159,7 +159,7 @@ def point(sql, label, query, details, args):
 def rollup_probe(sql, table, tenant, end, values, definitions, args):
     # Use 30 minutes, exercising 15-minute buckets and production-style raw edges.
     # Both result queries and the branch counts share one repeatable-read snapshot.
-    for column in ('key_id', 'merchant_id'):
+    for column in ('merchant_id',) if getattr(args, 'merchant_parity_only', False) else ('key_id', 'merchant_id'):
         defs = [d for d in definitions if (d['group_field'], d['time_field'], d['value_field'], d['purpose'],
                 d['partition_field'], d['status']) == (column, 'created_at', 'object_id', 'aggregate', '', 'ready')]
         if not defs or not values.get(column):
@@ -211,11 +211,16 @@ def collect(sql, tenant, args, report):
     except ProbeError as err:
         report['gaps'].append({'rollup_definitions': str(err)})
     vals = {}
-    for group in ('key_id', 'merchant_id', 'source_ip', 'customer_wallet'):
+    for group in ('merchant_id',) if getattr(args, 'merchant_parity_only', False) else ('key_id', 'merchant_id', 'source_ip', 'customer_wallet'):
         try:
             vals[group] = candidates(sql, table, end, group)
         except ProbeError as err:
             report['gaps'].append({group: str(err)})
+    if getattr(args, 'merchant_parity_only', False):
+        checks = list(rollup_probe(sql, table, tenant, end, vals, defs, args))
+        report['bucket_comparison'] = checks
+        return any(c.get('group') == 'merchant_id' and c.get('same_result') is True and c.get('bucket_rows', 0) > 0
+                   for c in checks)
     cases = []
     for name, group, expression, extra, windows in SHAPES:
         for sample, value, frequency in vals.get(group, []):
@@ -257,12 +262,15 @@ def collect(sql, tenant, args, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--measure', action='store_true', help='also execute bounded read-only EXPLAIN ANALYZE probes')
+    parser.add_argument('--merchant-parity-only', action='store_true', help='require a populated matching merchant bucket and raw result parity')
     parser.add_argument('--repeats', type=int, choices=range(1, 6), default=3)
     parser.add_argument('--timeout-ms', type=int, choices=(250, 500, 1000, 2000), default=500)
     parser.add_argument('--budget-seconds', type=int, default=300, choices=(120, 300, 600))
     parser.add_argument('--compose-env', type=Path, default=Path('.local/ec2/compose.env'))
     parser.add_argument('--seed-state', type=Path, default=Path('.local/demo-seed-fraud-ec2/state.json'))
     args = parser.parse_args()
+    if args.merchant_parity_only and not args.measure:
+        parser.error('--merchant-parity-only requires --measure')
     try:
         wallet = json.loads(args.seed_state.read_text())['tenants']['wallet-api']
         tenant = str(UUID(wallet.get('tenant_id') or wallet['id']))

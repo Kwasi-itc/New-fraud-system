@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	auth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	authtest "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth/authtest"
 	"github.com/google/uuid"
 	"log/slog"
@@ -15,6 +16,48 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func TestRollupRegistrationRouteEnforcesTenantAndServicePolicy(t *testing.T) {
+	const audience = "urn:fraud:ingestion-service"
+	tenant := uuid.New()
+	signer := authtest.ServiceSigner(t, "decision-engine-service")
+	service := authtest.ServiceVerifier(t, signer, audience)
+	human, userToken := authtest.HumanIdentity(t, tenant, "ingest:write", "records:read")
+	router := NewRouter(slog.Default(), nil, nil, RouterConfig{Verifier: authtest.MergeVerifiers(service, human)})
+	token := func(id uuid.UUID, cap string) string {
+		t.Helper()
+		raw, err := signer.Sign(id, audience, []string{cap}, auth.Principal{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	internal := "/internal/tenants/" + tenant.String() + "/rollups"
+	public := "/v1/tenants/" + tenant.String() + "/rollups"
+	for _, tc := range []struct {
+		path, raw string
+		code      int
+	}{
+		{internal, "", http.StatusUnauthorized},
+		{internal, userToken, http.StatusForbidden},
+		{internal, token(uuid.New(), "rollups:register"), http.StatusForbidden},
+		{internal, token(tenant, "records:read"), http.StatusForbidden},
+		{internal, token(tenant, "rollups:register"), http.StatusBadRequest}, // reaches owner JSON validation
+		{public, token(tenant, "rollups:register"), http.StatusForbidden},
+		{public, userToken, http.StatusBadRequest},
+	} {
+		req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		if tc.raw != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.raw)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.code {
+			t.Errorf("%s: got %d, want %d: %s", tc.path, rec.Code, tc.code, rec.Body.String())
+		}
+	}
+}
 
 func TestRouterReadMetricsPoolContract(t *testing.T) {
 	gin.SetMode(gin.TestMode)

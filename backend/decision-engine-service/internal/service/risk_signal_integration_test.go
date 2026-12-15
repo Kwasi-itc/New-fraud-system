@@ -15,6 +15,7 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	migratepostgres "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/platform"
@@ -45,6 +46,142 @@ func newIntegrationSignal(tenant, subjectType, subject, name string, weight int,
 		ID: uuid.NewString(), TenantID: tenant, SubjectType: subjectType, SubjectValue: subject, SignalName: name,
 		Weight: weight, SourceDecisionID: uuid.NewString(), SourceWorkflowActionID: uuid.NewString(),
 		CreatedAt: createdAt, ExpiresAt: createdAt.Add(ttl),
+	}
+}
+
+func TestIntegrationHasActiveRiskSignal(t *testing.T) {
+	pool, _ := riskIntegrationPool(t)
+	ctx := context.Background()
+	repo := storepostgres.NewRiskSignalRepository(pool)
+	tenant, other := uuid.NewString(), uuid.NewString()
+	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	subject := "test-api-key"
+	if n, err := repo.CreateMany(ctx, []platform.RiskSignal{
+		newIntegrationSignal(tenant, "api_key", subject, "present", 10, at.Add(-time.Hour), 2*time.Hour),
+		newIntegrationSignal(tenant, "api_key", subject, "present", -10, at.Add(-time.Hour), 2*time.Hour),
+		newIntegrationSignal(tenant, "api_key", subject, "boundary", 10, at.Add(-time.Hour), time.Hour),
+		newIntegrationSignal(tenant, "api_key", subject, "expired", 10, at.Add(-2*time.Hour), time.Hour),
+		newIntegrationSignal(tenant, "ip", subject, "other-type", 10, at.Add(-time.Hour), 2*time.Hour),
+		newIntegrationSignal(tenant, "api_key", "other-key", "other-subject", 10, at.Add(-time.Hour), 2*time.Hour),
+	}); err != nil || n != 6 {
+		t.Fatalf("CreateMany primary tenant = %d, %v", n, err)
+	}
+	if n, err := repo.CreateMany(ctx, []platform.RiskSignal{
+		newIntegrationSignal(other, "api_key", subject, "other-tenant", 10, at.Add(-time.Hour), 2*time.Hour),
+	}); err != nil || n != 1 {
+		t.Fatalf("CreateMany other tenant = %d, %v", n, err)
+	}
+	for _, tc := range []struct {
+		signal string
+		asOf   time.Time
+		want   bool
+	}{
+		{"present", at, true},
+		{"boundary", at.Add(-time.Microsecond), true},
+		{"boundary", at, false},
+		{"expired", at, false},
+		{"missing", at, false},
+		{"other-tenant", at, false},
+		{"other-type", at, false},
+		{"other-subject", at, false},
+	} {
+		t.Run(tc.signal+"/"+tc.asOf.Format(time.RFC3339Nano), func(t *testing.T) {
+			has, err := repo.HasActiveSignal(ctx, tenant, "api_key", subject, tc.signal, tc.asOf)
+			if err != nil || has != tc.want {
+				t.Fatalf("HasActiveSignal = %v, %v; want %v", has, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestIntegrationHasActiveRiskSignalDoesNotApplyScoreGroupLimit(t *testing.T) {
+	pool, _ := riskIntegrationPool(t)
+	ctx := context.Background()
+	repo := storepostgres.NewRiskSignalRepository(pool)
+	tenant := uuid.NewString()
+	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	const subject = "hot-api-key"
+	items := make([]platform.RiskSignal, platform.MaxActiveRiskSignalNames+1)
+	for i := range items {
+		items[i] = newIntegrationSignal(tenant, "api_key", subject, fmt.Sprintf("signal-%d", i), 1, at, time.Hour)
+	}
+	if n, err := repo.CreateMany(ctx, items); err != nil || n != len(items) {
+		t.Fatalf("CreateMany = %d, %v", n, err)
+	}
+	if _, err := repo.ActiveSummary(ctx, tenant, "api_key", subject, at); err == nil || !strings.Contains(err.Error(), "distinct active risk signal names") {
+		t.Fatalf("score summary must still fail on overflow: %v", err)
+	}
+	if found, err := repo.HasActiveSignal(ctx, tenant, "api_key", subject, items[len(items)-1].SignalName, at); err != nil || !found {
+		t.Fatalf("presence must not depend on the group limit: %v, %v", found, err)
+	}
+}
+
+type riskPresencePlanProbe struct {
+	*pgxpool.Pool
+	stmt string
+	args []any
+}
+
+func (p *riskPresencePlanProbe) QueryRow(ctx context.Context, stmt string, args ...any) pgx.Row {
+	p.stmt, p.args = stmt, args
+	return p.Pool.QueryRow(ctx, stmt, args...)
+}
+
+func TestIntegrationHasActiveRiskSignalQueryPlan(t *testing.T) {
+	pool, _ := riskIntegrationPool(t)
+	ctx := context.Background()
+	tenant := uuid.NewString()
+	at := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	// The hot key has 30k active and 5k expired rows; background rows keep
+	// the table larger than this one tenant/key. Probe the real repository SQL.
+	if _, err := pool.Exec(ctx, `
+INSERT INTO core.risk_signals (tenant_id,id,subject_type,subject_value,signal_name,weight,source_decision_id,source_workflow_action_id,created_at,expires_at)
+SELECT CASE WHEN g <= 35004 THEN $1::uuid ELSE gen_random_uuid() END, gen_random_uuid(), 'api_key',
+       CASE WHEN g <= 35000 THEN 'hot' WHEN g <= 35004 THEN 'sparse' ELSE 'key-' || g % 5000 END,
+       CASE WHEN g <= 5000 THEN 'expired_only' WHEN g = 10000 THEN 'rare' WHEN g % 3 = 0 THEN 'present' ELSE 'other' END,
+       1, gen_random_uuid(), gen_random_uuid(), $2::timestamptz - interval '2 days',
+       CASE WHEN g <= 5000 THEN $2::timestamptz - interval '1 hour' ELSE $2::timestamptz + (1 + g % 60) * interval '1 minute' END
+FROM generate_series(1, 235000) g`, tenant, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `VACUUM ANALYZE core.risk_signals`); err != nil {
+		t.Fatal(err)
+	}
+	probe := &riskPresencePlanProbe{Pool: pool}
+	repo := storepostgres.NewRiskSignalRepository(probe)
+	for _, tc := range []struct {
+		subject, signal string
+		want            bool
+	}{
+		{"hot", "present", true},
+		{"hot", "rare", true},
+		{"hot", "missing", false},
+		{"hot", "expired_only", false},
+		{"sparse", "present", true},
+		{"sparse", "missing", false},
+	} {
+		t.Run(tc.subject+"/"+tc.signal, func(t *testing.T) {
+			found, err := repo.HasActiveSignal(ctx, tenant, "api_key", tc.subject, tc.signal, at)
+			if err != nil || found != tc.want {
+				t.Fatalf("HasActiveSignal = %v, %v; want %v", found, err, tc.want)
+			}
+			if !strings.HasPrefix(probe.stmt, "SELECT EXISTS (") {
+				t.Fatalf("presence read is not an EXISTS query: %s", probe.stmt)
+			}
+			rows, err := pool.Query(ctx, "EXPLAIN (ANALYZE, BUFFERS) "+probe.stmt, probe.args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := strings.Join(plan, "\n")
+			t.Logf("%s", text)
+			if !strings.Contains(text, "risk_signals_subject_expiry_idx") {
+				t.Fatal("expected subject/expiry index on synthetic skew")
+			}
+		})
 	}
 }
 

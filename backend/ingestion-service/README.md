@@ -372,6 +372,34 @@ Current supported predicate operators:
 
 This endpoint is intended for decision-time aggregate execution, not for exposing raw SQL or arbitrary query semantics.
 
+## Aggregate rollup registration
+
+`POST /v1/tenants/{tenantId}/rollups` requires `ingest:write`. For the Wallet
+demo's merchant count, use the existing tenant UUID and this body:
+
+```json
+{"table_name":"wallet_transactions","group_field":"merchant_id","time_field":"created_at","value_field":"object_id"}
+```
+
+The response is the definition: `201` for new or explicitly reactivated
+definitions (`capturing`), `200` for an unchanged equivalent active definition,
+and `409` when admitting a new or reactivated definition would exceed the
+four active aggregate/profile definitions allowed per tenant table. Retrying
+an active definition still returns `200` at cap. No idempotency key is needed.
+`GET /v1/tenants/{tenantId}/rollups?table_name=wallet_transactions` requires
+`records:read` and returns `{"definitions":[...]}`. Poll the matching
+aggregate definition's `status` until `ready`; a successful POST only starts
+capture. In a signed-in browser session, the respective proxy path is
+`/api/ingestion/tenants/{tenantId}/rollups`.
+
+Decision publication and preparation use `POST /internal/tenants/{tenantId}/rollups`
+on ingestion, with the same body and a tenant-bound `decision-engine-service`
+token scoped to `rollups:register` for audience `urn:fraud:ingestion-service`.
+The internal route does not reactivate a disabled definition (`409`). Existing
+installations need to refresh the generated service trust ring and reload it
+before automatic registration can succeed. Backfill still runs on the existing
+enabled ingestion rollup worker; registering does not enable rollup reads.
+
 ## Statistical foundations (profiles, histograms, seen values)
 
 Migration `000005_statistical_foundations` (metadata track, additive) adds the
