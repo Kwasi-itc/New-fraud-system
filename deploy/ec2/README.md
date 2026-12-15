@@ -295,7 +295,7 @@ sizes its pool to match: 20 queue workers + LISTEN + maintenance = 22 (guide
 section 4.3). The database-wide total is 71 (74 with the anomaly trainer) of
 the 80 left after a 20-connection reserve.
 
-## Scaling Auth, Screening, and Case Management
+## Scaling application services
 
 The standard EC2 Compose deployment runs on one host and uses one logical
 PostgreSQL database. Qualify additional replicas on the intended staging
@@ -312,25 +312,45 @@ sudo bash deploy/ec2/run.sh up --auth-v9-cutover
 sudo python3 deploy/ec2/rds.py up --database-url-file /secure/rds-database.url --auth-v9-cutover
 ```
 
-Set the desired replica count to `2` for one service at a time in the host's
+Increase the desired replica count for one service at a time in the host's
 `.local/ec2/compose.env`, then run the usual `up` and `verify` commands. Every
-setting defaults to `1`. To revert a canary, set its count to `1` and run `up`.
+setting defaults to `1`. To revert a canary, restore its prior count and run
+`up`.
 
 | Setting | Process |
 | --- | --- |
+| `EC2_FRONTEND_REPLICAS` | Frontend and browser API |
 | `EC2_AUTH_REPLICAS` | Auth API |
+| `EC2_DATA_MODEL_REPLICAS` | Data Model API |
+| `EC2_DATA_MODEL_WORKER_REPLICAS` | Data Model index worker |
+| `EC2_INGESTION_REPLICAS` | Ingestion API |
+| `EC2_INGESTION_WORKER_REPLICAS` | Ingestion worker |
 | `EC2_SCREENING_REPLICAS` | Screening API |
 | `EC2_SCREENING_WORKER_REPLICAS` | Screening job worker |
 | `EC2_SCREENING_CASE_DELIVERY_REPLICAS` | Screening-to-Case callback worker |
 | `EC2_CASE_MANAGER_REPLICAS` | Case Manager API |
 | `EC2_CASE_MANAGER_WORKER_REPLICAS` | Case Manager worker |
 
-When any of these is set to `2`, `up` checks the resolved pool caps against
-the database's current connection limit with a reserve of at least 20. It
-uses the configured trainer and AI Assist concurrency for service config files
-in the checkout. For external config files, it budgets the maximum supported
-concurrency. Include any consumers outside this Compose project in the host
-budget review, including independently deployed source publication jobs.
+When any of these is above `1`, `up` checks the resolved pool caps against the
+database's current connection limit with a reserve of at least 20. The runner
+reports the requested count and the highest count verified in local failover
+tests, currently two replicas per service. Larger counts can proceed if the
+database budget fits and the Auth cutover is complete when scaling Auth.
+Measure load and failover in the target environment before relying on the new
+count. The budget uses the configured trainer and AI Assist concurrency for
+service config files in the checkout. For external config files, it budgets the
+maximum supported concurrency. Include consumers outside this Compose project
+in the host budget review, including independently deployed source publication
+jobs.
+
+Each extra Ingestion API and worker pair adds nine connections at the
+reference caps. Each extra Data Model pair adds eight. Frontend replicas
+share the Auth service for browser sessions and use no direct PostgreSQL
+connections. In canary tests, start and finish a login on different frontend
+replicas. Exercise record reads, writes and CSV jobs for Ingestion, and catalog
+reads and index builds for Data Model.
+
+### Scaling Auth, Screening, and Case Management
 
 1. **Record the baseline and budget.** Capture the deployed revision, active
    profiles, database server connection limit and API/worker pool maxima.

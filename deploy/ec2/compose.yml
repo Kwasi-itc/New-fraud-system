@@ -67,6 +67,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/public-keys.json:/run/secrets/public-keys.json:ro
 
   data-model-service:
+    scale: ${EC2_DATA_MODEL_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/data-model-service.env
     restart: unless-stopped
@@ -76,6 +77,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/data-model-service-private.pem:/run/secrets/data-model-service-private.pem:ro
 
   ingestion-service:
+    scale: ${EC2_INGESTION_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-service.env
     restart: unless-stopped
@@ -116,6 +118,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/case-manager-service-private.pem:/run/secrets/case-manager-service-private.pem:ro
 
   data-model-worker:
+    scale: ${EC2_DATA_MODEL_WORKER_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/data-model-worker.env
     restart: unless-stopped
@@ -125,6 +128,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/data-model-worker-private.pem:/run/secrets/data-model-worker-private.pem:ro
 
   ingestion-worker:
+    scale: ${EC2_INGESTION_WORKER_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-worker.env
     restart: unless-stopped
@@ -176,6 +180,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/case-manager-worker-private.pem:/run/secrets/case-manager-worker-private.pem:ro
 
   frontend:
+    scale: ${EC2_FRONTEND_REPLICAS:-1}
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/frontend-bff.env
     restart: unless-stopped

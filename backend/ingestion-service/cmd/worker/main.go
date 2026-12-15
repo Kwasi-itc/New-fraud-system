@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"log/slog"
 	"os"
@@ -199,20 +198,24 @@ func main() {
 		"profile_refresh_interval", cfg.ProfileRefreshInterval.String(),
 		"training_exclusion_interval", cfg.TrainingExclusionInterval.String(),
 	)
-	if err := riverClient.Start(ctx); err != nil {
+	// River jobs inherit this context. Stop fetching before cancelling active work.
+	if err := riverClient.Start(context.WithoutCancel(ctx)); err != nil {
 		logger.Error("failed to start river client", "error", err)
 		os.Exit(1)
 	}
-	defer func() {
-		stopCtx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		_ = riverClient.Stop(stopCtx)
-	}()
-
 	<-ctx.Done()
-	if err := ctx.Err(); err != nil && !errors.Is(err, context.Canceled) {
-		logger.Error("worker exited with error", "error", err)
-		os.Exit(1)
+	stopCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	err = riverClient.Stop(stopCtx)
+	cancel()
+	if err != nil {
+		logger.Warn("worker drain expired, cancelling active jobs", "error", err)
+		forceCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := riverClient.StopAndCancel(forceCtx)
+		cancel()
+		if err != nil {
+			logger.Error("worker failed to stop", "error", err)
+			os.Exit(1)
+		}
 	}
 }
 

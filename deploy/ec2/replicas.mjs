@@ -3,9 +3,11 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const scalable = new Set([
-  'auth-service', 'case-manager-service', 'case-manager-worker',
+  'frontend', 'auth-service', 'data-model-service', 'data-model-worker',
+  'ingestion-service', 'ingestion-worker', 'case-manager-service', 'case-manager-worker',
   'screening-service', 'screening-worker', 'screening-case-delivery-worker',
 ]);
+const locallyVerifiedReplicas = 2;
 
 function positiveInteger(value) {
   const number = Number(value);
@@ -59,18 +61,20 @@ function servicePool(name, service, trainerJobs, reviewerJobs) {
 
 export function replicaBudget(services, { schema, legacy, maxConnections, reservedConnections, trainerJobs = 8, reviewerJobs = 10 }) {
   const counts = new Map(Object.entries(services).map(([name, service]) => [name, service.scale ?? service.deploy?.replicas ?? 1]));
+  let highestRequested = 1;
   for (const name of scalable) {
     if (!counts.has(name)) continue;
     const count = counts.get(name);
-    if (count !== 1 && count !== 2) throw new Error(`${name} supports one or two EC2 replicas.`);
-    if (count === 2 && (services[name].ports?.length || services[name].container_name)) {
+    if (!Number.isSafeInteger(count) || count < 1) throw new Error(`${name} requires a positive whole-number replica count.`);
+    if (count > 1 && (services[name].ports?.length || services[name].container_name)) {
       throw new Error(`${name} needs internal-only ports and unique container names before adding a replica.`);
     }
+    highestRequested = Math.max(highestRequested, count);
   }
-  if (counts.get('auth-service') === 2 && (schema !== 9 || legacy)) {
-    throw new Error('Complete the Auth v9 cutover with one replica before adding a second Auth replica.');
+  if (counts.get('auth-service') > 1 && (schema !== 9 || legacy)) {
+    throw new Error('Complete the Auth v9 cutover with one replica before adding Auth replicas.');
   }
-  if (![...scalable].some(name => counts.get(name) === 2)) return;
+  if (highestRequested === 1) return;
 
   let required = 0;
   for (const [name, service] of Object.entries(services)) {
@@ -82,7 +86,7 @@ export function replicaBudget(services, { schema, legacy, maxConnections, reserv
   if (required > available) {
     throw new Error(`Configured pool limits require ${required} connections. PostgreSQL allows ${available} after its deployment reserve.`);
   }
-  return { required, available };
+  return { required, available, highestRequested };
 }
 
 function jobLimit(service, hostRoot, target, key, max) {
@@ -112,7 +116,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const trainerJobs = jobLimit(model.services['anomaly-trainer'], hostRoot, '/etc/anomaly-trainer/service.json', 'max_concurrent_jobs', 8);
     const reviewerJobs = jobLimit(model.services['adaptation-review-service'], hostRoot, '/etc/adaptation-review/service.json', 'max_concurrent_tenants', 10);
     const budget = replicaBudget(model.services, { schema, legacy, maxConnections, reservedConnections, trainerJobs, reviewerJobs });
-    if (budget) console.log(`Configured steady-state pools: ${budget.required} of ${budget.available} PostgreSQL connections after reserve.`);
+    if (budget) {
+      console.log(`Configured steady-state pools: ${budget.required} of ${budget.available} PostgreSQL connections after reserve.`);
+      console.log(`Highest requested replica count: ${budget.highestRequested}. Highest verified locally: ${locallyVerifiedReplicas} replicas per service.`);
+      if (budget.highestRequested > locallyVerifiedReplicas) {
+        console.warn('The requested replica count exceeds the local failover tests. Validate it under load in the target environment.');
+      }
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

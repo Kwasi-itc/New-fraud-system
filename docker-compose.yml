@@ -212,6 +212,7 @@ services:
     restart: "no"
 
   data-model-service:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/data-model-service.env
     build:
@@ -233,6 +234,7 @@ services:
       - "${DATA_MODEL_FORWARDED_PORT:-8080}:8080"
 
   ingestion-service:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-service.env
     build:
@@ -399,6 +401,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/screening-case-delivery-worker-private.pem:/run/secrets/screening-case-delivery-worker-private.pem:ro
 
   data-model-worker:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/data-model-worker.env
     build:
@@ -419,6 +422,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/data-model-worker-private.pem:/run/secrets/data-model-worker-private.pem:ro
 
   ingestion-worker:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-worker.env
     build:

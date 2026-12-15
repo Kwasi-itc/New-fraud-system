@@ -160,9 +160,30 @@ test('HTTPS forwarding is fixed to configured origin rather than client-supplied
 test('merged EC2 Compose hides database/APIs, keeps PostgreSQL ownership and has no dependency cycle', { skip: process.env.EC2_COMPOSE_TESTS !== 'true' }, t => {
   const root = fixture(t);
   const values = configure({ root, ...options });
-  const result = spawnSync('docker', ['compose', '--project-directory', root, '--env-file', path.join(root, '.local/ec2/compose.env'), '-p', 'fraud-ec2', '-f', path.join(root, 'docker-compose.yml'), '-f', path.join(root, 'docker-compose.gateway.yml'), '-f', path.join(root, 'deploy/ec2/compose.yml'), 'config', '--format', 'json'], { encoding: 'utf8', maxBuffer: 5 * 1024 * 1024 });
+  const composeArgs = ['compose', '--project-directory', root, '--env-file', path.join(root, '.local/ec2/compose.env'), '-p', 'fraud-ec2',
+    '-f', path.join(root, 'docker-compose.yml'), '-f', path.join(root, 'docker-compose.gateway.yml'),
+    '-f', path.join(root, 'deploy/ec2/compose.yml'), 'config', '--format', 'json'];
+  const composeOptions = { encoding: 'utf8', maxBuffer: 5 * 1024 * 1024 };
+  const replicaSettings = {
+    frontend: 'EC2_FRONTEND_REPLICAS',
+    'data-model-service': 'EC2_DATA_MODEL_REPLICAS',
+    'data-model-worker': 'EC2_DATA_MODEL_WORKER_REPLICAS',
+    'ingestion-service': 'EC2_INGESTION_REPLICAS',
+    'ingestion-worker': 'EC2_INGESTION_WORKER_REPLICAS',
+  };
+  const defaults = Object.fromEntries(Object.values(replicaSettings).map(setting => [setting, '']));
+  const result = spawnSync('docker', composeArgs, { ...composeOptions, env: { ...process.env, ...defaults } });
   assert.equal(result.status, 0, 'EC2 Compose rendering failed');
   const model = JSON.parse(result.stdout);
+  const overrides = Object.fromEntries(Object.values(replicaSettings).map(setting => [setting, '3']));
+  const scaled = spawnSync('docker', composeArgs, { ...composeOptions, env: { ...process.env, ...overrides } });
+  assert.equal(scaled.status, 0, 'EC2 Compose rendering with replica overrides failed');
+  const scaledServices = JSON.parse(scaled.stdout).services;
+  for (const name of Object.keys(replicaSettings)) {
+    assert.equal(model.services[name].scale, 1, `${name} defaults to one replica`);
+    assert.equal(scaledServices[name].scale, 3, `${name} accepts a three-replica configuration`);
+    assert.equal(scaledServices[name].ports?.length ?? 0, 0, `${name} publishes a private port when replicated`);
+  }
   for (const [name, service] of Object.entries(model.services)) if (name !== 'tls-edge') assert.equal(service.ports?.length ?? 0, 0, `${name} publishes a private port`);
   assert.deepEqual(model.services['tls-edge'].ports.map(port => port.published).sort(), ['443', '80']);
   assert.equal(model.volumes.postgres_data.name, 'fraud-ec2_postgres_data');

@@ -84,6 +84,7 @@ test('one RDS up can opt in to trainer, AI Assist and Mailpit together', t => {
 test('merged configuration has no active local database and preserves ordered migrations', {skip: process.env.EC2_COMPOSE_TESTS !== 'true'}, t => {
   const { ca } = fixture(t);
   const env = { ...process.env, COMPOSE_PROFILES: 'local-idp,screening-worker', EC2_DOMAIN: 'fraud.example.test', EC2_ACME_EMAIL: 'ops@example.test',
+    EC2_FRONTEND_REPLICAS: '3', EC2_INGESTION_WORKER_REPLICAS: '2', EC2_DATA_MODEL_WORKER_REPLICAS: '2',
     EC2_PUBLIC_ORIGIN: 'https://fraud.example.test', EC2_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full&pool_max_conns=4&pool_min_conns=0',
     EC2_MIGRATION_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full',
     EC2_POSTGRES_VOLUME: 'fraud-ec2_postgres_data', FRAUD_RDS_HOST: host, FRAUD_RDS_PORT: '5432', FRAUD_RDS_DATABASE: 'fraud',
@@ -94,6 +95,9 @@ test('merged configuration has no active local database and preserves ordered mi
   assert.equal(r.status, 0, r.stderr);
   const { services } = JSON.parse(r.stdout);
   assert.equal(services.postgres, undefined);
+  assert.equal(services.frontend.scale, 3);
+  assert.equal(services['ingestion-worker'].scale, 2);
+  assert.equal(services['data-model-worker'].scale, 2);
   assert.equal(services['ingestion-worker'].environment.PROFILE_REFRESH_INTERVAL, '1h');
   for (const [name, service] of Object.entries(services)) {
     assert.equal(service.depends_on?.postgres, undefined);
@@ -107,7 +111,7 @@ test('merged configuration has no active local database and preserves ordered mi
   assert.equal(services.keycloak.environment.KC_DB_SCHEMA, 'keycloak');
   assert.equal(services.keycloak.environment.KC_DB_USERNAME, 'fraud_keycloak');
   assert.equal(services['keycloak-db-init'].environment.KC_DB_USERNAME, 'fraud_keycloak');
-  assert.ok(services['keycloak-db-init'].env_file.some(file => file.path.endsWith('/database.env')));
+  assert.ok(services['keycloak-db-init'].env_file.some(file => path.basename(file.path) === 'database.env'));
   assert.ok(services['keycloak-db-init'].volumes.some(mount => mount.target === '/provider/provision.sql'));
   assert.equal(services.keycloak.environment.KC_DB_URL, env.FRAUD_RDS_KEYCLOAK_JDBC_URL);
   const officeOrigin = 'http://203.0.113.10:8098';
