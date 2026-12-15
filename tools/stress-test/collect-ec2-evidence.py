@@ -136,9 +136,9 @@ def summarize(log):
         print(' ', key, 'n=', len(vals), 'p50=', vals[math.ceil(.5 * len(vals)) - 1], 'p95=', vals[math.ceil(.95 * len(vals)) - 1])
 
 
-def database(containers, env_path, sample_seconds=0):
+def database(containers, env_path, sample_seconds=0, *, probe=None, emit=print):
     if not shutil.which('psql'):
-        print('Database checks skipped: host psql not installed')
+        emit('Database checks skipped: host psql not installed')
         return False
     try:
         saved = shell_env(env_path)
@@ -186,7 +186,9 @@ def database(containers, env_path, sample_seconds=0):
                 rc, out = sql('SHOW transaction_read_only')
                 if rc or 'on' not in out.split():
                     continue
-                print('Read-only, verify-full connection using', source)
+                emit('Read-only, verify-full connection using ' + source)
+                if probe is not None:
+                    return probe(env)
                 if sample_seconds:
                     sys.stdout.flush()
                     try:
@@ -212,7 +214,7 @@ def database(containers, env_path, sample_seconds=0):
                 return True
         except (OSError, ValueError):
             continue
-    print('Database checks unavailable: no usable verify-full RDS connection from compose.env or live API; check host CA, psql access and Docker permissions.')
+    emit('Database checks unavailable: no usable verify-full RDS connection from compose.env or live API; check host CA, psql access and Docker permissions.')
     return False
 
 
