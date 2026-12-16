@@ -277,9 +277,6 @@ func (s Service) Approve(ctx context.Context, p identity.Principal, dataset stri
 	if err != nil {
 		return Import{}, err
 	}
-	if item.CreatedBy.String() == p.Subject {
-		return Import{}, identity.Forbidden()
-	}
 	if item.Status == "published" {
 		return item, s.Policy.check(ctx, s.DB, p, "approve", false)
 	}
@@ -288,13 +285,10 @@ func (s Service) Approve(ctx context.Context, p identity.Principal, dataset stri
 	}
 	ingest := s.scoped(p, "approve")
 	ingest.Finalize = func(ctx context.Context, tx pgx.Tx, result sourceingest.Publication) error {
-		var creator, generation uuid.UUID
+		var generation uuid.UUID
 		var status, hash, action string
-		if e := tx.QueryRow(ctx, `SELECT created_by,status,content_hash,action,generation FROM screening.private_imports WHERE tenant_id=$1 AND dataset_id=$2 AND id=$3 FOR UPDATE`, p.TenantID, dataset, id).Scan(&creator, &status, &hash, &action, &generation); e != nil {
+		if e := tx.QueryRow(ctx, `SELECT status,content_hash,action,generation FROM screening.private_imports WHERE tenant_id=$1 AND dataset_id=$2 AND id=$3 FOR UPDATE`, p.TenantID, dataset, id).Scan(&status, &hash, &action, &generation); e != nil {
 			return e
-		}
-		if creator.String() == p.Subject {
-			return identity.Forbidden()
 		}
 		if status != "pending_review" || hash != item.Hash || generation != *item.Generation {
 			return ErrConflict

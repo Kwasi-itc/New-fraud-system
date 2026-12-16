@@ -1,9 +1,3 @@
-/**
- * Which top-level workspace areas a session's capabilities can open, and where
- * a signed-in user lands. The services enforce every capability again; this
- * only keeps the browser from opening areas whose first reads would be refused.
- */
-
 export type WorkspaceArea = {
   href: string;
   label: string;
@@ -74,14 +68,10 @@ const areas: { area: WorkspaceArea; allowed: (capabilities: readonly string[]) =
   },
 ];
 
-const accountArea: WorkspaceArea = { href: "/my-account", label: "My Account", description: "Your profile and sign-in settings." };
-
-/** The areas this session can open, in landing priority order; My Account is always last. */
 export function workspaceAreas(capabilities: readonly string[]): WorkspaceArea[] {
-  return [...areas.filter((item) => item.allowed(capabilities)).map((item) => item.area), accountArea];
+  return areas.filter((item) => item.allowed(capabilities)).map((item) => item.area);
 }
 
-/** Where a signed-in user lands: the first area their role can open. */
 export function landingPath(capabilities: readonly string[]) {
-  return workspaceAreas(capabilities)[0].href;
+  return workspaceAreas(capabilities)[0]?.href ?? "/tenants";
 }

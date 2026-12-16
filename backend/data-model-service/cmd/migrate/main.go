@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -20,12 +21,31 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: go run ./cmd/migrate [up|down|version] [steps]")
+		log.Fatal("usage: go run ./cmd/migrate [up|down|version|connection-limits] [steps]")
 	}
 
 	cfg, err := app.LoadConfig()
 	if err != nil {
 		log.Fatalf("load config: %v", err)
+	}
+
+	if os.Args[1] == "connection-limits" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+		if err != nil {
+			log.Fatal("invalid database configuration")
+		}
+		defer pool.Close()
+		var max, reserved int
+		err = pool.QueryRow(ctx, `SELECT current_setting('max_connections')::int,
+			current_setting('superuser_reserved_connections')::int +
+			coalesce(current_setting('reserved_connections', true)::int, 0)`).Scan(&max, &reserved)
+		if err != nil {
+			log.Fatal("cannot read connection limits")
+		}
+		fmt.Println(max, reserved)
+		return
 	}
 
 	wd, err := os.Getwd()

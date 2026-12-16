@@ -1,3 +1,10 @@
+# Open workspace
+
+Use the [open workspace guide](../../docs/no-auth.md) for this branch. It uses separate configuration, database volumes and a tenant directory. Anyone with network access can modify every tenant.
+
+<details>
+<summary>Historical instructions for the authenticated branch only</summary>
+
 > Authentication now uses per-service signing identities; see [migration and key operations](../../docs/authentication/operations.md). `--case-tenants` is retired.
 
 # EC2 deployment with a configurable HTTPS domain
@@ -483,3 +490,5 @@ Reference contracts: [Docker Ubuntu installation](https://docs.docker.com/engine
 [Keycloak reverse proxy](https://www.keycloak.org/server/reverseproxy),
 [AWS security groups](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html)
 and [IMDSv2](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/configuring-instance-metadata-service.html).
+
+</details>

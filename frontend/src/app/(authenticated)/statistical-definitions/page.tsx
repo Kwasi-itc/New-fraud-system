@@ -1,17 +1,10 @@
-import { platformSession } from "@/lib/server/auth";
+import { redirect } from "next/navigation";
+import { currentWorkspace } from "@/lib/server/workspace";
 import { StatisticalDefinitionsWorkspace } from "@/components/statistical-definitions/statistical-definitions-workspace";
 
 export default async function StatisticalDefinitionsRoute() {
-  const identity = await platformSession();
-  // Ingestion enforces every capability again (records:read to list,
-  // ingest:write to create and disable); this only avoids showing a
-  // workspace the session cannot read.
-  if (!identity?.session.capabilities?.includes("records:read"))
-    return (
-      <p role="alert" className="p-6 text-sm text-slate-600">
-        You do not have permission to view statistical definitions.
-      </p>
-    );
+  const identity = await currentWorkspace();
+  if (!identity) redirect("/tenants");
   const { session } = identity;
   return (
     <StatisticalDefinitionsWorkspace

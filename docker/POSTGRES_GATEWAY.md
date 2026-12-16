@@ -1,3 +1,10 @@
+# Open workspace
+
+Use the [open workspace guide](../docs/no-auth.md) for this branch. It uses separate configuration, database volumes and a tenant directory. Anyone with network access can modify every tenant.
+
+<details>
+<summary>Historical instructions for the authenticated branch only</summary>
+
 # PostgreSQL development gateway
 
 The base `docker-compose.yml` runs the PostgreSQL services; `docker-compose.gateway.yml` adds the retained single-origin frontend/API gateway.
@@ -168,3 +175,5 @@ Stop application containers while retaining data:
 ```powershell
 docker compose --env-file .local/postgres-dev/compose.env -p new-fraud-system -f docker-compose.yml -f docker-compose.gateway.yml stop
 ```
+
+</details>

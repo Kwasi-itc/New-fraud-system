@@ -522,7 +522,7 @@ paths:
         Every count is bounded (see the field descriptions), so a scrape never scans an
         arbitrarily large backlog. A failed database read returns 503.
 
-        Requires capability `metrics:read`.
+
       responses:
         '200':
           description: Rollup metrics snapshot
@@ -548,8 +548,6 @@ paths:
       tags: [Statistical Definitions]
       summary: Register an exact aggregate rollup
       description: |-
-        Requires a tenant-bound `decision-engine-service` service JWT with
-        `rollups:register` and audience `urn:fraud:ingestion-service`.
         Registers an unpartitioned aggregate against the published model.
         The worker backfills new definitions asynchronously. An equivalent
         active definition is returned unchanged, including at the table cap.
@@ -574,10 +572,8 @@ paths:
           description: New definition returned in capturing state.
         '400':
           description: Invalid request or fields not supported by the published model.
-        '401':
-          description: Missing or invalid service token.
         '403':
-          description: Service, capability or tenant scope does not authorize registration.
+          description: The requested resource falls outside the selected tenant.
         '409':
           description: The table is at its active definition cap or the matching definition is disabled.
   /v1/tenants/{tenantId}/profiles:
@@ -601,7 +597,7 @@ paths:
         Keys are scoped per tenant and endpoint and are kept for 7 days; a failed create keeps
         no key.
 
-        Requires capability `ingest:write`.
+
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/DefinitionIdempotencyKey'
@@ -660,7 +656,7 @@ paths:
         with their underlying rollup definitions and backfill progress, in (`name`, `scope`)
         order, one keyset page at a time. The default page (500) holds every definition of a
         tenant within the per-table caps; follow `next_cursor` until it is `null` to read
-        more. Requires capability `records:read`.
+        more.
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/DefinitionListLimit'
@@ -692,7 +688,7 @@ paths:
         Disables the entity and peer-group rollup definitions of the named profile. Capture stops
         once ingestion replicas refresh their definition cache (at most a few seconds). Stored
         profiles remain readable through `entity_profiles_v1` with `definition_status = disabled`.
-        Requires capability `ingest:write`.
+
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - name: profileName
@@ -717,7 +713,7 @@ paths:
       tags: [Statistical Definitions]
       summary: Name rules of profiles and seen-value sets
       description: |-
-        Requires records:read (the same capability as listing profiles and seen-value sets). Returns the name
+        Returns the name
         patterns that profile and seen-value set creation enforce, read from the same validator, so rule authoring
         clients do not keep their own copy. Decision-engine rule functions (profile_stat, z_score, percentile_rank,
         ratio_to_baseline, time_of_day_rarity, is_novel) refer to these names. The response is the same for every
@@ -729,7 +725,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/StatisticalDefinitionNameConstraints'
-        '401': {description: Missing or invalid credentials}
         '403': {description: 'Missing records:read or no tenant in the credential'}
   /v1/tenants/{tenantId}/seen-value-sets:
     post:
@@ -748,7 +743,7 @@ paths:
         original body and `Idempotent-Replayed: true`; different request `409`
         `idempotency_key_reused`; 7-day retention).
 
-        Requires capability `ingest:write`.
+
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/DefinitionIdempotencyKey'
@@ -792,7 +787,7 @@ paths:
       description: |-
         Lists the tenant's seen-value sets (all statuses) in `name` order, one keyset page at a
         time. The default page (500) holds every set of a typical tenant; follow `next_cursor`
-        until it is `null` to read more. Requires capability `records:read`.
+        until it is `null` to read more.
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/DefinitionListLimit'
@@ -823,7 +818,7 @@ paths:
       description: |-
         Stops recording sightings for the set once ingestion replicas refresh their definition
         cache. Existing sightings remain readable with `definition_status = disabled` until pruned.
-        Requires capability `ingest:write`.
+
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - name: definitionId

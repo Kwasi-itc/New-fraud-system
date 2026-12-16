@@ -165,6 +165,7 @@ func (p Policy) Middleware(v TokenVerifier) []gin.HandlerFunc {
 // Router requires an explicit policy at registration. ValidateCoverage rejects
 // routes registered directly on the engine without a declared policy.
 type Router struct {
+	workspace     bool
 	engine        *gin.Engine
 	verifier      TokenVerifier
 	policies      map[string]Policy
@@ -222,7 +223,14 @@ func (r *Router) Handle(method, path string, p Policy, h ...gin.HandlerFunc) {
 		panic(fmt.Errorf("%s: %w", key, err))
 	}
 	r.policies[key] = p
-	pipeline := p.Middleware(r.verifier)
+	var pipeline []gin.HandlerFunc
+	if r.workspace {
+		if !p.Public {
+			pipeline = []gin.HandlerFunc{p.workspaceContext()}
+		}
+	} else {
+		pipeline = p.Middleware(r.verifier)
+	}
 	if !p.Public {
 		pipeline = append(pipeline, r.authenticated...)
 	}

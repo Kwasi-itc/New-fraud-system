@@ -13,7 +13,7 @@ import (
 const requestIDHeader = "X-Request-ID"
 
 var corsAllowedMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions}
-var corsAllowedHeaders = []string{"Authorization", "Content-Type", requestIDHeader}
+var corsAllowedHeaders = []string{"X-Tenant-ID", "X-Case-Profile", "Content-Type", requestIDHeader}
 
 func requestContextMiddleware(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {

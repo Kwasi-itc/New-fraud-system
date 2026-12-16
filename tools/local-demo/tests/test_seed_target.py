@@ -1,5 +1,4 @@
 import argparse
-import base64
 import http.server
 import json
 import subprocess
@@ -19,20 +18,20 @@ import demo
 
 class SeedTargetTests(unittest.TestCase):
     def test_seed_exposes_deployment_options(self):
-        result = subprocess.run(['bash', str(TOOLS / 'demo.sh'), 'seed', '--help'],
+        result = subprocess.run([sys.executable, str(TOOLS / 'demo.py'), 'seed', '--help'],
                                 capture_output=True, text=True, check=True)
-        for option in ('--origin', '--compose-project', '--identity-dir', '--demo-dir', '--connect-host', '--confirm-demo'):
+        for option in ('--origin', '--compose-project', '--demo-dir', '--connect-host', '--confirm-demo'):
             self.assertIn(option, result.stdout)
 
     def test_partial_remote_target_is_rejected_before_loading_local_configuration(self):
-        result = subprocess.run(['bash', str(TOOLS / 'demo.sh'), 'seed', '--origin', 'http://203.0.113.1:8088'],
+        result = subprocess.run([sys.executable, str(TOOLS / 'demo.py'), 'seed', '--origin', 'http://203.0.113.1:8088'],
                                 capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('requires --origin, --compose-project and --confirm-demo', result.stderr)
 
     def test_deployment_history_requires_an_explicit_workload_and_url_file(self):
-        result = subprocess.run(['bash', str(TOOLS / 'demo.sh'), 'history', '--origin', 'https://demo.example.test',
-                                 '--compose-project', 'fraud-ec2', '--confirm-demo'], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, str(TOOLS / 'demo.py'), 'history', '--origin', 'https://demo.example.test',
+                                 '--compose-project', 'fraud-open-ec2', '--confirm-demo'], capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('EC2 history requires explicit --days, --scale and --database-url-file', result.stderr)
 
@@ -41,7 +40,7 @@ class SeedTargetTests(unittest.TestCase):
             admin = Mock(return_value={'tenants': [{'external_key': 'starter', 'id': 'existing'}]})
             cfg = Mock(spec=demo.Config)
             cfg.demo_dir = Path(directory)
-            cfg.project = 'fraud-ec2'
+            cfg.project = 'fraud-open-ec2'
             cfg.origin = 'https://example.test'
             cfg.tenants = []
             cfg.admin = admin
@@ -54,7 +53,7 @@ class SeedTargetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             cfg = Mock(spec=demo.Config)
             cfg.demo_dir = Path(directory)
-            cfg.project = 'fraud-ec2'
+            cfg.project = 'fraud-open-ec2'
             cfg.origin = 'https://demo.example.test'
             (cfg.demo_dir / 'state.json').write_text(json.dumps({
                 'seeded_at': '2026-01-01T00:00:00+00:00',
@@ -88,21 +87,13 @@ class SeedTargetTests(unittest.TestCase):
         self.assertEqual(cfg.session.return_value.call.call_count, 2)
         local.assert_not_called()
 
-    def test_deployment_signer_uses_requested_identity(self):
-        with tempfile.TemporaryDirectory() as directory:
-            identity = Path(directory)
-            (identity / 'platform-admin-cli.env').write_text('PLATFORM_AUTH_SIGNING_KEY_ID=deployment-test-key\n')
-            subprocess.run(['node', '-e',
-                            'const {privateKey} = require("node:crypto").generateKeyPairSync("rsa", {modulusLength:2048});'
-                            'require("node:fs").writeFileSync(process.argv[1], privateKey.export({type:"pkcs8",format:"pem"}));',
-                            str(identity / 'platform-admin-cli-private.pem')], check=True)
-            for tenant in (None, '8d84eea9-9b2d-46cb-b2c2-4b2a2e1c6e31'):
-                header, payload, signature = demo_http.admin_bearer(tenant, identity_dir=identity).split('.')
-                self.assertEqual(json.loads(base64.urlsafe_b64decode(header + '==='))['kid'], 'deployment-test-key')
-                claims = json.loads(base64.urlsafe_b64decode(payload + '==='))
-                self.assertEqual(claims['tenant_id'], tenant or '00000000-0000-0000-0000-000000000000')
-                self.assertEqual(claims['capabilities'], ['tenants:provision'])
-                self.assertTrue(signature)
+    def test_provisioning_calls_data_model_without_identity(self):
+        with patch.object(demo_http, 'raw_request', return_value=(200, {}, b'{"tenants":[]}')) as request:
+            self.assertEqual(demo_http.admin_call('http://localhost:8099', 'GET', '/v1/tenants'), {'tenants': []})
+        request.assert_called_once()
+        _, method, url, _, headers = request.call_args.args
+        self.assertEqual((method, url), ('GET', 'http://localhost:8099/services/data-model/v1/tenants'))
+        self.assertNotIn('Authorization', headers)
 
     def test_private_http_transport_preserves_public_host(self):
         class Handler(http.server.BaseHTTPRequestHandler):

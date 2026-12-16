@@ -50,13 +50,9 @@ type SettingsCommand struct {
 	ExpectedVersion   *int   `json:"expected_version"`
 }
 
-// actorNameSQL resolves a membership-scoped display name for an actor column
-// through the identity read contract (identity.memberships + identity.users).
-// Non-UUID actors (for example migration:000056) and non-members get NULL.
+// Unverified workspace actors have no account directory.
 func actorNameSQL(column string) string {
-	return `(SELECT CASE WHEN m.active AND u.active THEN u.display_name ELSE 'Former member' END
- FROM identity.memberships m JOIN identity.users u ON u.id=m.user_id
- WHERE m.tenant_id=$1 AND ` + column + ` ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' AND m.user_id=` + column + `::uuid)`
+	return `(CASE WHEN ` + column + ` IS NOT NULL THEN 'Workspace' END)`
 }
 
 var settingsProjection = `SELECT jsonb_build_object('model_calls_enabled',coalesce(s.model_calls_enabled,false),'explicit',s.tenant_id IS NOT NULL,

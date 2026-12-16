@@ -99,9 +99,6 @@ func (d *TrainingStateDeliverer) validate() error {
 	if d.Timeout <= 0 || d.Timeout > time.Minute {
 		return fmt.Errorf("training-state HTTP timeout must be within (0, 1m]")
 	}
-	if d.Enabled() && d.Signer == nil {
-		return fmt.Errorf("training-state delivery requires a service signer")
-	}
 	return nil
 }
 
@@ -235,10 +232,8 @@ func (d *TrainingStateDeliverer) send(ctx context.Context, client *http.Client, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", e.ID.String())
-	// A fresh short-lived token per request; the worker has no persisted human
-	// origin, so the token's originator is the case-manager service itself.
 	if err := platformauth.AuthorizeServiceRequest(req, e.TenantID, TrainingStateAudience, []string{TrainingStateCapability}, d.Signer); err != nil {
-		return trainingStateResult{failure: "service token signing failed", stopRun: true}
+		return trainingStateResult{failure: "tenant context failed", stopRun: true}
 	}
 	response, err := client.Do(req)
 	if err != nil {

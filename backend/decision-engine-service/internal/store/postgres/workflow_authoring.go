@@ -42,15 +42,7 @@ func authorizeWorkflow(ctx context.Context, q queryable, t string, a workflow.Au
 		}
 		return nil
 	}
-	var allowed bool
-	err := q.QueryRow(ctx, `SELECT identity.authorize_capability_v1($1,$2,$3,$4,$5,$6)`, a.UserID, t, a.SessionID, a.Version, capability, write).Scan(&allowed)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return workflow.ErrAuthoringDenied
-	}
-	return nil
+	return workflow.ErrAuthoringDenied
 }
 
 // Delete retains rule/action identities referenced by queued and past executions.
@@ -652,7 +644,5 @@ func workflowAdministrator(ctx context.Context, q queryable, t string, a workflo
 	if p, ok := auth.FromContext(ctx); ok {
 		return p.IsHuman() && p.TenantID.String() == t && p.Subject == a.UserID && p.Can("cases:access-all"), nil
 	}
-	var allowed bool
-	err := q.QueryRow(ctx, `SELECT identity.authorize_capability_v1($1,$2,$3,$4,'cases:access-all',false)`, a.UserID, t, a.SessionID, a.Version).Scan(&allowed)
-	return allowed, err
+	return false, workflow.ErrAuthoringDenied
 }

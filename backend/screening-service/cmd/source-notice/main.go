@@ -1,6 +1,4 @@
 // source-notice is an explicit global-operator tool, never a customer endpoint.
-// Both separately provisioned DB authority and a signed current human session
-// are required. Content approval never grants tenants or approves source rights.
 package main
 
 import (
@@ -58,18 +56,11 @@ func run() error {
 	if e != nil || dsn == "" {
 		return fmt.Errorf("explicit source operator database secret is required")
 	}
-	actorToken, e := sourceconfig.ReadSecret("NOTICE_ACTOR_TOKEN")
-	if e != nil || actorToken == "" {
-		return fmt.Errorf("explicit signed human session secret is required")
+	tenant, e := uuid.Parse(os.Getenv("NOTICE_TENANT_ID"))
+	if e != nil || tenant == uuid.Nil {
+		return fmt.Errorf("NOTICE_TENANT_ID is required")
 	}
-	verifier, e := identity.FromEnvironment()
-	if e != nil || verifier == nil {
-		return fmt.Errorf("platform verification keys are not configured")
-	}
-	principal, e := verifier.VerifyPlatformSession(actorToken)
-	if e != nil {
-		return fmt.Errorf("a valid platform session is required")
-	}
+	principal := identity.WorkspaceActor(tenant, identity.PrincipalUser)
 	cfg, e := pgxpool.ParseConfig(dsn)
 	if e != nil {
 		return fmt.Errorf("invalid operator database configuration")

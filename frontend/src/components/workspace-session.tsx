@@ -8,7 +8,7 @@ import { resetDecisionPages } from "@/lib/decision-pages";
 const TenantContext = createContext("");
 export const useWorkspaceTenant = () => useContext(TenantContext);
 
-// The authenticated layout keys this boundary by session, tenant and version.
+// Switching tenants remounts the query client and resets the selected model.
 export function WorkspaceSession({ tenant, children }: { tenant: string; children: ReactNode }) {
   const boundTenant = useDataModelWorkspaceStore(state => state.tenantId);
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 30000, retry: 1, refetchOnWindowFocus: false } } }));

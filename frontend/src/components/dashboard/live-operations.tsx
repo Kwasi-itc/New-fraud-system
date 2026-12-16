@@ -63,7 +63,7 @@ function formatDelay(ms: number) {
 
 function failureText(error: unknown, what: string) {
   const status = dashboardErrorStatus(error);
-  if (status === 401) return "Your session has ended. Sign in again to continue.";
+  if (status === 401) return "Choose a tenant to open your workspace.";
   if (status === 403) return `Your role doesn't include ${what}.`;
   if (status === 503) return `${what[0].toUpperCase()}${what.slice(1)} is temporarily unavailable.`;
   return `${what[0].toUpperCase()}${what.slice(1)} could not be loaded.`;

@@ -32,7 +32,7 @@ func (h ScreeningAuthoringHandler) Handle(c *gin.Context) {
 	a := workflow.AuthoringActor{UserID: p.Subject, SessionID: p.SessionID.String(), Version: p.AuthzVersion}
 
 	t, sc := c.Param("tenantId"), c.Param("scenarioId")
-	for _, raw := range []string{t, sc, a.UserID, a.SessionID} {
+	for _, raw := range []string{t, sc, a.UserID} {
 		if id, err := uuid.Parse(raw); err != nil || id == uuid.Nil {
 			c.JSON(400, gin.H{"error": "Invalid identity or resource identifier."})
 			return

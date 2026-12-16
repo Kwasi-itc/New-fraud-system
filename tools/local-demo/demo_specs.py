@@ -2,7 +2,7 @@
 rules, workflows, anomaly feature sets and monitors. Pure data (no I/O).
 
 Identifiers are neutral (slugs `wallet-api` and `disbursements`); display names come from the
-git-ignored .local/demo/demo.env. All merchants, clients, people, wallets and IPs are synthetic
+git-ignored .local/demo-open/demo.env. All merchants, clients, people, wallets and IPs are synthetic
 (IPs from the documentation ranges 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24).
 """
 

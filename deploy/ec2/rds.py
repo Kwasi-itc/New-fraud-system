@@ -11,7 +11,6 @@ from typing import NoReturn
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 CA_IN_CONTAINER = '/run/secrets/rds-ca.pem'
-KEYCLOAK_ROLE = 'fraud_keycloak'
 ALLOWED_SETTINGS = {'sslmode', 'sslrootcert', 'connect_timeout', 'pool_max_conns', 'pool_min_conns'}
 
 
@@ -60,36 +59,24 @@ def connection(parser: Parser, dsn: str, *, require_ca: bool):
     for key, value in settings.items():
         if not value.isascii() or not value.isdecimal() or len(value) > 6:
             parser.error(f'{key} must be a nonnegative integer')
-    if user == KEYCLOAK_ROLE:
-        parser.error('use a separate application or trainer role, not the managed Keycloak role')
     return host, port, database, user, password, ca, settings
 
 
 def main():
     parser = Parser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'up', 'verify', 'status', 'stop', 'auth-admin'])
+    parser.add_argument('action', choices=['check', 'up', 'verify', 'status', 'stop'])
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--database-url', help='PostgreSQL URI with sslrootcert; may expose its password in argv')
     source.add_argument('--database-url-file', type=Path, help='Owner-only file containing the PostgreSQL URI')
     parser.add_argument('--reporting-database-url-file', type=Path, help='Read-only URI on the physical reporting replica')
     parser.add_argument('--reporting-connection-budget', type=int, help='Total usable reader connections allocated to Decision APIs')
     parser.add_argument('--trainer-database-url-file', type=Path, help='Optional read-only trainer URI on the same database')
-    parser.add_argument('--with-mailpit', action='store_true', help='Enable loopback-only test email capture')
     parser.add_argument('--ai-assist-config-dir', type=Path, help='Enable AI Assist with this directory’s config.json and service.json')
     parser.add_argument('--skip-build', action='store_true')
-    parser.add_argument('--auth-v9-cutover', action='store_true', help='Allow the one-time legacy Auth interruption')
     argv = sys.argv[1:]
-    admin_args = []
-    if '--' in argv:
-        boundary = argv.index('--')
-        argv, admin_args = argv[:boundary], argv[boundary + 1:]
     args = parser.parse_args(argv)
-    if bool(admin_args) != (args.action == 'auth-admin'):
-        parser.error('auth-admin requires its arguments after --; other commands do not accept them')
     if args.action != 'up' and args.skip_build:
         parser.error('--skip-build is only for up')
-    if args.action != 'up' and args.auth_v9_cutover:
-        parser.error('--auth-v9-cutover is only for up')
 
     dsn = args.database_url if args.database_url is not None else read_private_url(parser, args.database_url_file)
     host, port, database, user, password, ca, settings = connection(parser, dsn, require_ca=True)
@@ -102,7 +89,6 @@ def main():
     env = dict(os.environ)
     env.update(FRAUD_RDS_MODE='1', FRAUD_RDS_HOST=host, FRAUD_RDS_PORT=str(port), FRAUD_RDS_DATABASE=database,
                FRAUD_RDS_USER=user, FRAUD_RDS_PASSWORD=password, FRAUD_RDS_CA_FILE=str(Path(ca).resolve()),
-               FRAUD_RDS_KEYCLOAK_JDBC_URL=f'jdbc:postgresql://{address}?sslmode=verify-full&sslrootcert={CA_IN_CONTAINER}',
                EC2_DATABASE_URL=db_url(user, password, {'pool_max_conns': '4', 'pool_min_conns': '0', **settings}),
                EC2_MIGRATION_DATABASE_URL=db_url(user, password, {key: value for key, value in settings.items()
                                                                 if not key.startswith('pool_')}))
@@ -132,7 +118,6 @@ def main():
         if trainer[:3] != (host, port, database) or trainer[3] == user or trainer[5] and Path(trainer[5]).resolve() != Path(ca).resolve():
             parser.error('the trainer must use the same database and CA with a distinct read-only role')
         env['ANOMALY_TRAINER_DATABASE_URL'] = db_url(trainer[3], trainer[4], trainer[6])
-    env['FRAUD_RDS_MAILPIT'] = '1' if args.with_mailpit else '0'
     env['FRAUD_RDS_AI_ASSIST'] = '1' if args.ai_assist_config_dir else '0'
     if args.ai_assist_config_dir:
         directory = args.ai_assist_config_dir.resolve()
@@ -152,9 +137,7 @@ def main():
     up_args = []
     if args.skip_build:
         up_args.append('--skip-build')
-    if args.auth_v9_cutover:
-        up_args.append('--auth-v9-cutover')
-    os.execvpe('bash', ['bash', runner, args.action, *up_args, *admin_args], env)
+    os.execvpe('bash', ['bash', runner, args.action, *up_args], env)
 
 
 if __name__ == '__main__':

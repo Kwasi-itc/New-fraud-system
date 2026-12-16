@@ -1283,7 +1283,7 @@ export function ScenarioEditPage({
     return (
       <Card className="rounded-2xl border border-amber-200 bg-amber-50 shadow-none">
         <CardContent className="p-5 text-sm text-amber-800">
-          Your session has no active tenant. Sign in again or contact an administrator.
+          Choose a tenant to open your workspace.
         </CardContent>
       </Card>
     );

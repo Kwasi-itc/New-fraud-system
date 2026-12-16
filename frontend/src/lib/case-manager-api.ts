@@ -14,7 +14,7 @@ export type CaseRecord = {
   id: string; tenant_id: string; inbox_id: string; name: string; status: CaseStatus; outcome: CaseOutcome;
   type: "decision" | "continuous_screening" | "manual_screening" | "monitor"; assigned_to?: string; assigned_to_name?: string; snoozed_until?: string;
   sla_due_at?: string; boost_reason?: string; review_level?: string; created_at: string; updated_at: string;
-  tags?: Tag[]; contributors?: { user_id: string; name?: string; created_at: string }[];
+  tags?: Tag[]; contributors?: { user_id: string; name?: string; email?: string; profile_picture_url?: string; created_at: string }[];
   /** Monitor cases on the queue and overview (case-manager openapi CaseMonitorSummary); absent otherwise. */
   monitor?: CaseMonitorSummary;
 };

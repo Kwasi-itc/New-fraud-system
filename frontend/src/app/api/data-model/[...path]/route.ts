@@ -1,4 +1,4 @@
-import { platformSession, privateHeaders } from "@/lib/server/auth";
+import { currentWorkspace, privateHeaders } from "@/lib/server/workspace";
 
 type Context = { params: Promise<{ path: string[] }> };
 function failure(status: number, message: string) {
@@ -7,14 +7,13 @@ function failure(status: number, message: string) {
 
 async function proxy(request: Request, context: Context) {
   try {
-    // This proxy forwards a current user credential, never a shared service token.
     if (request.method !== "GET") {
       const origin = process.env.APP_ORIGIN;
       if (!origin) return failure(503, "Application origin is not configured.");
       if (request.headers.get("origin") !== new URL(origin).origin) return failure(403, "Invalid request origin.");
     }
-    const identity = await platformSession();
-    if (!identity) return failure(401, "Sign in required.");
+    const identity = await currentWorkspace();
+    if (!identity) return failure(400, "Select a tenant.");
     const { path } = await context.params;
     if (!path.length || path.some(segment => !/^[A-Za-z0-9_-]+$/.test(segment))) return failure(400, "Invalid API path.");
     const base = process.env.DATA_MODEL_SERVICE_URL;
@@ -35,7 +34,7 @@ async function proxy(request: Request, context: Context) {
     }
     const response = await fetch(`${base.replace(/\/$/, "")}/v1/${path.join("/")}${new URL(request.url).search}`, {
       method: request.method, body,
-      headers: { Authorization: `Bearer ${identity.access_token}`, "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "X-Tenant-ID": identity.session.tenant_id, "Content-Type": "application/json", Accept: "application/json" },
       cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30000),
     });
     if (response.status >= 300 && response.status < 400) return failure(502, "Unexpected service redirect.");

@@ -1,11 +1,10 @@
+import { redirect } from "next/navigation";
 import { ScreeningHistoryPage } from "@/components/screening/screening-history-page";
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 
 export default async function ScreeningHistoryRoute() {
-  const session = await platformSession();
-  if (!session?.session.capabilities.includes("screening:search")) {
-    return <div className="p-8" role="alert">An investigator role is required to screen entities.</div>;
-  }
-  return <ScreeningHistoryPage scope={`${session.session.tenant_id}:${session.session.user_id}`} canReadPrivateLists={session.session.capabilities.includes("private-lists:read")} />;
+  const session = await currentWorkspace();
+  if (!session) redirect("/tenants");
+  return <ScreeningHistoryPage scope={`${session.session.tenant_id}:${session.session.user_id}`} canReadPrivateLists />;
 }
 

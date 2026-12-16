@@ -14,8 +14,7 @@ from uuid import UUID
 
 ROOT = Path(__file__).resolve().parent
 ENVIRONMENT_KEYS = {
-    'DATABASE_URL', 'DATA_MODEL_SERVICE_URL', 'PLATFORM_AUTH_SERVICE_ID',
-    'PLATFORM_AUTH_SIGNING_KEY_FILE', 'PLATFORM_AUTH_SIGNING_KEY_ID',
+    'DATABASE_URL', 'DATA_MODEL_SERVICE_URL',
     'CODEX_API_KEY', 'AGGREGATE_PUSHDOWN_MODE', 'AGGREGATE_PUSHDOWN_AGGREGATES',
     # Model providers (docs/AI_ASSIST_MODEL_PROVIDERS.md). Prefer
     # openrouter.api_key_file and instance/task roles over inline secrets.
@@ -24,8 +23,7 @@ ENVIRONMENT_KEYS = {
     'AWS_ROLE_ARN', 'AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ROLE_SESSION_NAME',
 }
 REQUIRED_ENVIRONMENT = (
-    'DATABASE_URL', 'DATA_MODEL_SERVICE_URL', 'PLATFORM_AUTH_SERVICE_ID',
-    'PLATFORM_AUTH_SIGNING_KEY_FILE', 'PLATFORM_AUTH_SIGNING_KEY_ID',
+    'DATABASE_URL', 'DATA_MODEL_SERVICE_URL',
 )
 
 
@@ -72,14 +70,9 @@ def load_environment(path, inherited):
             raise SetupError('Environment JSON must contain supported variable names and string values only.')
         # An explicitly selected deployment file overrides ambient service values.
         environment.update(values)
-    environment.setdefault('PLATFORM_AUTH_SERVICE_ID', 'adaptation-review')
     missing = [key for key in REQUIRED_ENVIRONMENT if not environment.get(key, '').strip()]
     if missing:
         raise SetupError('Missing environment variables: ' + ', '.join(missing))
-    if not Path(environment['PLATFORM_AUTH_SIGNING_KEY_FILE']).is_absolute():
-        raise SetupError('PLATFORM_AUTH_SIGNING_KEY_FILE must be an absolute path.')
-    if not Path(environment['PLATFORM_AUTH_SIGNING_KEY_FILE']).is_file():
-        raise SetupError('The configured platform signing-key file does not exist.')
     return environment
 
 

@@ -4,19 +4,15 @@ import { hostname } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export function reviewerEnvironment(root, config, signing) {
+export function reviewerEnvironment(root, config) {
   const port = (name, fallback) => {
     const value = Number(process.env[name] ?? config[name] ?? fallback);
     if (!Number.isInteger(value) || value < 1024 || value > 65535) throw new Error(`${name} must be a port between 1024 and 65535.`);
     return value;
   };
-  if (!signing.PLATFORM_AUTH_SIGNING_KEY_ID) throw new Error('The adaptation-review signing key ID is missing.');
   return {
     DATABASE_URL: `postgres://fraud:fraud@127.0.0.1:${port('ADAPTATION_POSTGRES_PORT', 5433)}/fraud?sslmode=disable`,
     DATA_MODEL_SERVICE_URL: `http://127.0.0.1:${port('ADAPTATION_DATA_MODEL_PORT', 8080)}`,
-    PLATFORM_AUTH_SERVICE_ID: 'adaptation-review',
-    PLATFORM_AUTH_SIGNING_KEY_FILE: path.join(root, '.local/auth-provider/adaptation-review-private.pem'),
-    PLATFORM_AUTH_SIGNING_KEY_ID: signing.PLATFORM_AUTH_SIGNING_KEY_ID,
     AGGREGATE_PUSHDOWN_MODE: process.env.AGGREGATE_PUSHDOWN_MODE ?? config.AGGREGATE_PUSHDOWN_MODE ?? 'enabled',
     AGGREGATE_PUSHDOWN_AGGREGATES: process.env.AGGREGATE_PUSHDOWN_AGGREGATES ?? config.AGGREGATE_PUSHDOWN_AGGREGATES ?? 'count,sum,avg,count_distinct',
   };
@@ -41,9 +37,8 @@ export function hostReviewerPaths(root) {
 export async function startHostReviewer({ root, config, parse }) {
   const { worker, workerConfig, python } = hostReviewerPaths(root);
   const settings = JSON.parse(readFileSync(workerConfig, 'utf8'));
-  const signing = parse(path.join(root, '.local/auth-provider/adaptation-review.env'));
-  const values = reviewerEnvironment(root, config, signing);
-  const directory = path.join(root, '.local/postgres-dev');
+  const values = reviewerEnvironment(root, config);
+  const directory = path.join(root, '.local/postgres-open');
   const envFile = path.join(directory, 'adaptation-review.env.json');
   mkdirSync(directory, { recursive: true });
   if (process.platform !== 'win32' && existsSync(envFile)) chmodSync(envFile, 0o600);

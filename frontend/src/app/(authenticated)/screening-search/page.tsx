@@ -1,10 +1,9 @@
+import { redirect } from "next/navigation";
 import { ManualScreening } from "@/components/screening/manual-screening";
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 
 export default async function ScreeningSearchPage() {
-  const session = await platformSession();
-  if (!session?.session.capabilities.includes("screening:search")) {
-    return <div className="p-8" role="alert">An investigator role is required to screen entities.</div>;
-  }
-  return <ManualScreening scope={`${session.session.tenant_id}:${session.session.user_id}`} canReadPrivateLists={session.session.capabilities.includes("private-lists:read")} />;
+  const session = await currentWorkspace();
+  if (!session) redirect("/tenants");
+  return <ManualScreening scope={`${session.session.tenant_id}:${session.session.user_id}`} canReadPrivateLists />;
 }

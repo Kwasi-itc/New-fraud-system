@@ -1,8 +1,8 @@
 """AI Assist in the local demo: the reviewer worker, a provider check and the tenant setup assistant.
 
 Run through `tools/local-demo/demo.sh ai-assist COMMAND`. The worker runs as the compose service
-`adaptation-review-service` of the `fraud-demo` project (profile `ai-assist`), with the product's own
-image, identity (`adaptation-review`, `models:read`) and configuration format.
+`adaptation-review-service` of the `fraud-open-demo` project (profile `ai-assist`), with the product's own
+image and configuration format.
 
 Provider selection comes from the git-ignored `.local/ai-assist.env` (see the demo README):
 
@@ -53,8 +53,7 @@ EVIDENCE_FIELDS = {
 
 def ai_compose() -> list[str]:
     # No --profile flag: every command names the worker service, which activates its "ai-assist"
-    # profile. Enabling the profile globally would also require the demo's "local-idp" profile,
-    # because the gateway depends on keycloak.
+    # profile.
     return compose_cmd() + ["-f", str(ROOT / "docker-compose.adaptation-review.yml"),
                             "-f", str(ROOT / "tools/local-demo/compose.ai-assist.yml")]
 
@@ -346,7 +345,7 @@ def session_for(cfg: Config, slug: str):
     tid = tenant_state(load_state(), slug)["tenant_id"]
     admin = cfg.users(spec)[0][0]
     session = cfg.session(admin)
-    session.login()
+    session.select_workspace()
     return tid, session
 
 
@@ -618,7 +617,7 @@ def down(_: argparse.Namespace) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="demo.sh ai-assist")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    for name, text in (("configure", "write .local/demo/adaptation-review config from .local/ai-assist.env"),
+    for name, text in (("configure", "write .local/demo-open/adaptation-review config from .local/ai-assist.env"),
                        ("up", "configure, build and start the AI Assist worker")):
         c = sub.add_parser(name, help=text)
         c.add_argument("--replay", action="store_true",

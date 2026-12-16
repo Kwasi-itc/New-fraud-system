@@ -63,7 +63,7 @@ func (s Service) Detail(ctx context.Context, p identity.Principal, dataset strin
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT jsonb_build_object('id',i.id,'action',i.action,'status',i.status,'generation',i.generation,'published_generation',i.published_generation,'record_count',i.record_count,'created_by',i.created_by,'created_by_name',coalesce(u.display_name,'Unavailable'),'reviewed_by',i.reviewed_by,'reviewed_by_name',reviewer.display_name,'created_at',i.created_at,'reviewed_at',i.reviewed_at,'content_hash',i.content_hash,'artifact_sha256',i.artifact_sha256,'diagnostic',i.diagnostic) FROM screening.private_imports i LEFT JOIN identity.users u ON u.id=i.created_by LEFT JOIN identity.users reviewer ON reviewer.id=i.reviewed_by WHERE i.tenant_id=$1 AND i.dataset_id=$2 AND ($3::uuid IS NULL OR (i.created_at,i.id)<(SELECT created_at,id FROM screening.private_imports anchor WHERE anchor.tenant_id=$1 AND anchor.dataset_id=$2 AND anchor.id=$3)) ORDER BY i.created_at DESC,i.id DESC LIMIT 51`, p.TenantID, dataset, before)
+	rows, err := s.DB.Query(ctx, `SELECT jsonb_build_object('id',i.id,'action',i.action,'status',i.status,'generation',i.generation,'published_generation',i.published_generation,'record_count',i.record_count,'created_by',i.created_by,'created_by_name',coalesce(u.display_name,'Unavailable'),'reviewed_by',i.reviewed_by,'reviewed_by_name',reviewer.display_name,'created_at',i.created_at,'reviewed_at',i.reviewed_at,'content_hash',i.content_hash,'artifact_sha256',i.artifact_sha256,'diagnostic',i.diagnostic) FROM screening.private_imports i LEFT JOIN case_manager.profiles u ON u.tenant_id=i.tenant_id AND u.user_id=i.created_by LEFT JOIN case_manager.profiles reviewer ON reviewer.tenant_id=i.tenant_id AND reviewer.user_id=i.reviewed_by WHERE i.tenant_id=$1 AND i.dataset_id=$2 AND ($3::uuid IS NULL OR (i.created_at,i.id)<(SELECT created_at,id FROM screening.private_imports anchor WHERE anchor.tenant_id=$1 AND anchor.dataset_id=$2 AND anchor.id=$3)) ORDER BY i.created_at DESC,i.id DESC LIMIT 51`, p.TenantID, dataset, before)
 	if err != nil {
 		return nil, err
 	}
@@ -134,17 +134,13 @@ func (s Service) Reject(ctx context.Context, p identity.Principal, dataset strin
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var creator uuid.UUID
 	var status string
-	err = tx.QueryRow(ctx, `SELECT created_by,status FROM screening.private_imports WHERE tenant_id=$1 AND dataset_id=$2 AND id=$3 FOR UPDATE`, p.TenantID, dataset, id).Scan(&creator, &status)
+	err = tx.QueryRow(ctx, `SELECT status FROM screening.private_imports WHERE tenant_id=$1 AND dataset_id=$2 AND id=$3 FOR UPDATE`, p.TenantID, dataset, id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
-	}
-	if creator.String() == p.Subject {
-		return identity.Forbidden()
 	}
 	if status == "rejected" {
 		return nil

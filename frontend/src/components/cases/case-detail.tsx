@@ -484,11 +484,14 @@ export function CaseDetail({
                               ? "bg-blue-50 text-blue-800 border-blue-200"
                               : "bg-slate-50 text-slate-800 border-slate-200"
                           )}
-                          title={person.user_id}
+                          title={person.email ? `Self-reported · ${person.email}` : "Anonymous"}
                         >
-                          <span className="font-semibold">
-                            {person.name || (isSelf ? "You" : `${person.user_id.slice(0, 8)}…`)}
-                          </span>
+                          {person.profile_picture_url?.startsWith("https://") && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={person.profile_picture_url} alt="" referrerPolicy="no-referrer" className="size-5 rounded-full object-cover" />
+                          )}
+                          <span className="font-semibold">{person.name || "Anonymous"}</span>
+                          {person.email && <span>{person.email} · unverified</span>}
                           {person.name && (
                             <span className="font-mono text-[10px] text-slate-400">
                               ({isSelf ? "You" : `${person.user_id.slice(0, 8)}…`})

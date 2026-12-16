@@ -131,7 +131,7 @@ class CheckTest(unittest.TestCase):
 
     def _cfg(self, session):
         spec = SimpleNamespace(slug="wallet")
-        session.login = lambda: None
+        session.select_workspace = lambda: None
         return SimpleNamespace(tenants=[spec], users=lambda s: [("admin@example.test", "", "tenant_admin"), ("analyst@example.test", "", "case_investigator")],
                                session=lambda email: session)
 

@@ -69,7 +69,7 @@ export function dashboardErrorMessage(error: unknown, fallback: string) {
   const message = error instanceof Error ? error.message.trim() : "";
   const code = machineCode.test(message);
   if (status === 401 || (code && /unauthori[sz]ed|session/i.test(message))) {
-    return "Your session has ended. Sign in again to continue.";
+    return "Choose a tenant to open your workspace.";
   }
   if (status === 403 || (code && /permission|forbidden/i.test(message))) {
     return "Your role doesn't include this information.";
@@ -590,7 +590,7 @@ export function FraudManagerDashboard({ capabilities }: { capabilities: readonly
 
   if (!tenantId) {
     return (
-      <DashboardError message="Your workspace is unavailable. Sign in again to continue." />
+      <DashboardError message="Choose a tenant to open your workspace." />
     );
   }
 

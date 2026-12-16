@@ -44,30 +44,27 @@ def preview(blocking: list[str] | None = None) -> dict:
 
 
 class EnvTest(unittest.TestCase):
-    def test_additions_fill_only_missing_keys_with_a_unique_password(self) -> None:
-        tokens = iter(["Demo-taken", "Demo-fresh"])
-        added = starter.env_additions({"DEMO_ADMIN_A_PASSWORD": "Demo-taken"}, token=lambda: next(tokens))
-        self.assertEqual(added, {starter.EMAIL_KEY: starter.DEFAULT_EMAIL, starter.PASSWORD_KEY: "Demo-fresh"})
-        self.assertEqual(starter.env_additions({starter.EMAIL_KEY: "x@demo.local", starter.PASSWORD_KEY: "Demo-1"}), {})
+    def test_additions_fill_only_a_missing_profile_email(self) -> None:
+        self.assertEqual(starter.env_additions({}), {starter.EMAIL_KEY: starter.DEFAULT_EMAIL})
+        self.assertEqual(starter.env_additions({starter.EMAIL_KEY: "x@demo.local"}), {})
 
     def test_ensure_env_appends_once_and_keeps_the_file_private(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "demo.env"
-            path.write_text("# header\nDEMO_PORT=8098\nDEMO_ADMIN_A_PASSWORD=Demo-a\n", encoding="utf-8")
+            path.write_text("# header\nDEMO_PORT=8099\n", encoding="utf-8")
             os.chmod(path, 0o600)
             added = starter.ensure_env(path)
-            self.assertEqual(added, [starter.EMAIL_KEY, starter.PASSWORD_KEY])
+            self.assertEqual(added, [starter.EMAIL_KEY])
             text = path.read_text(encoding="utf-8")
-            self.assertTrue(text.startswith("# header\nDEMO_PORT=8098\nDEMO_ADMIN_A_PASSWORD=Demo-a\n"))
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertTrue(text.startswith("# header\nDEMO_PORT=8099\n"))
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             self.assertEqual(starter.ensure_env(path), [])
             self.assertEqual(path.read_text(encoding="utf-8"), text)
 
-    def test_users_and_password(self) -> None:
-        env = {starter.EMAIL_KEY: "Admin.Starter@demo.local", starter.PASSWORD_KEY: "Demo-s"}
+    def test_starter_profile(self) -> None:
+        env = {starter.EMAIL_KEY: "Admin.Starter@demo.local"}
         self.assertEqual(starter.users(env), [("Admin.Starter@demo.local", "Starter payments Admin", "tenant_admin")])
-        self.assertEqual(starter.password(env, "admin.starter@demo.local"), "Demo-s")
-        self.assertIsNone(starter.password(env, "someone@demo.local"))
         with self.assertRaises(starter.DemoError):
             starter.users({})
 

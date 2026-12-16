@@ -186,9 +186,11 @@ type InboxUser struct {
 }
 
 type Contributor struct {
-	UserID    string    `json:"user_id"`
-	Name      string    `json:"name,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	Email      string    `json:"email,omitempty"`
+	PictureURL string    `json:"profile_picture_url,omitempty"`
+	UserID     string    `json:"user_id"`
+	Name       string    `json:"name,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type DecisionReference struct {

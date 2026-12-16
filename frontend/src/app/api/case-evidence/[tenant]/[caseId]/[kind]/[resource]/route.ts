@@ -1,4 +1,4 @@
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 import { caseFetch, failure, relay } from "@/lib/server/case-proxy";
 import { screeningEvidence } from "@/lib/server/screening-evidence";
 
@@ -9,11 +9,11 @@ export async function GET(_request: Request, context: { params: Promise<{ tenant
   if (access.status !== 204) return relay(access);
   const base = kind === "decisions" ? process.env.DECISION_ENGINE_SERVICE_URL : process.env.SCREENING_SERVICE_URL;
   if (!base) return failure("The evidence service is not configured.", 503);
-  const identity = await platformSession();
-  if (!identity) return failure("Sign in required.",401);
+  const identity = await currentWorkspace();
+  if (!identity) return failure("Select a tenant.", 400);
   if (identity.session.tenant_id !== tenant) return failure("Tenant access denied.",403);
   try {
-    const headers = { Authorization: `Bearer ${identity.access_token}` };
+    const headers = { "X-Tenant-ID": identity.session.tenant_id };
     const response = await fetch(`${base.replace(/\/$/, "")}/v1/tenants/${tenant}/cases/${caseId}/evidence/${kind}/${resource}`, {
       headers, cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000),
     });

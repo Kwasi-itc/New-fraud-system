@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	investigator "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
-	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"log/slog"
 	"net"
 	"net/http"
@@ -26,13 +24,6 @@ type App struct {
 
 func New(cfg Config, logger *slog.Logger) (*App, error) {
 	gin.SetMode(cfg.GinMode)
-	if err := platformauth.ValidateEnvironment(); err != nil {
-		return nil, err
-	}
-	verifier, err := investigator.FromEnvironment()
-	if err != nil {
-		return nil, fmt.Errorf("platform JWT configuration: %w", err)
-	}
 
 	db, err := postgres.NewPool(context.Background(), cfg.DatabaseURL)
 	if err != nil {
@@ -40,14 +31,10 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 	}
 
 	routerConfig := httpapi.RouterConfig{
-		Verifier: verifier,
 
 		AllowedOrigins:         cfg.ServiceAllowedOrigins,
 		IndexWorkerMaxAttempts: cfg.IndexWorkerMaxAttempts,
 		IndexJobQueueName:      cfg.IndexJobQueueName,
-	}
-	if verifier != nil {
-		routerConfig.UserVerifier = verifier
 	}
 	router := httpapi.NewRouter(logger, db, routerConfig)
 	server := &http.Server{

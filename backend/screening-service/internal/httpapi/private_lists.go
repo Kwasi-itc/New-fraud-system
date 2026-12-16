@@ -25,29 +25,21 @@ func registerPrivateLists(r *platformauth.Router, db, writer *pgxpool.Pool, veri
 	svc := privatelists.Service{DB: writer, Policy: policy}
 	handle := func(c *gin.Context) {
 		c.Header("Cache-Control", "private, no-store")
-		if db == nil || verifier == nil {
+		if db == nil {
 			c.JSON(503, gin.H{"error": "Private lists are not configured."})
 			return
 		}
-		raw, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
-		if !ok {
-			c.JSON(401, gin.H{"error": "Sign in to manage private lists."})
+		p, ok := identity.FromContext(c.Request.Context())
+		if !ok || p.TenantID == uuid.Nil {
+			c.JSON(400, gin.H{"error": "tenant_id_required"})
 			return
 		}
-		p, err := verifier.VerifyPlatformSession(raw)
-		if err != nil {
-			c.JSON(401, gin.H{"error": "A valid platform session is required."})
-			return
-		}
-		if !p.Can("private-lists:read") {
-			privateListError(c, identity.Forbidden())
-			return
-		}
+		var err error
 		if c.Param("listId") == "capabilities" && c.Request.Method == http.MethodGet {
 			can := func(capability string) bool {
 				return policy.Configured() && writer != nil && p.Can(capability)
 			}
-			c.JSON(200, gin.H{"configured": policy.Configured() && writer != nil, "can_import": can(policy.ImportCapability), "can_approve": can(policy.ApproveCapability), "actor_id": p.Subject, "different_reviewer_required": true, "max_bytes": privatelists.MaxCSVBytes, "max_records": privatelists.MaxCSVRecords})
+			c.JSON(200, gin.H{"configured": policy.Configured() && writer != nil, "can_import": can(policy.ImportCapability), "can_approve": can(policy.ApproveCapability), "actor_id": p.Subject, "different_reviewer_required": false, "max_bytes": privatelists.MaxCSVBytes, "max_records": privatelists.MaxCSVRecords})
 			return
 		}
 		if writer == nil || !policy.Configured() {

@@ -28,13 +28,9 @@ CREATE OR REPLACE FUNCTION case_manager.authorize_case_access_v1(
  sid uuid, expected_version bigint, take_locks boolean, read_admin boolean DEFAULT false, capability text DEFAULT 'cases:review')
 RETURNS TABLE(allowed boolean,case_status text,inbox_status text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE inbox uuid; administrator boolean; linked boolean;
+DECLARE inbox uuid; linked boolean;
 BEGIN
  allowed:=false;case_status:='';inbox_status:='';
- IF take_locks THEN
- IF NOT identity.authorize_capability_v1(actor,tenant,sid,expected_version,capability,true) THEN RETURN NEXT;RETURN;END IF;
- administrator:=identity.authorize_capability_v1(actor,tenant,sid,expected_version,'cases:access-all',true);
- ELSE administrator:=read_admin; END IF;
  IF take_locks THEN
   SELECT c.inbox_id,c.status INTO inbox,case_status FROM case_manager.cases c WHERE c.tenant_id=tenant AND c.id=case_ref FOR UPDATE;
   IF NOT FOUND THEN case_status:='';RETURN NEXT;RETURN;END IF;
@@ -44,7 +40,6 @@ BEGIN
   IF NOT FOUND THEN case_status:='';RETURN NEXT;RETURN;END IF;
   SELECT i.status INTO inbox_status FROM case_manager.inboxes i WHERE i.tenant_id=tenant AND i.id=inbox;
  END IF;
- IF NOT administrator AND NOT EXISTS(SELECT 1 FROM case_manager.inbox_users u WHERE u.tenant_id=tenant AND u.inbox_id=inbox AND u.user_id=actor) THEN RETURN NEXT;RETURN;END IF;
  IF owner_name='core' THEN
   SELECT EXISTS(SELECT 1 FROM case_manager.case_decisions l WHERE l.tenant_id=tenant AND l.case_id=case_ref AND l.decision_id::text=resource_ref) INTO linked;
  ELSIF owner_name='screening' THEN

@@ -1,5 +1,5 @@
 import "server-only";
-import { platformSession } from "./auth";
+import { currentWorkspace } from "./workspace";
 import { failure, relay } from "./case-proxy";
 
 export async function manualScreeningProxy(request: Request, id?: string, matchId?: string, action?: "monitor") {
@@ -19,14 +19,13 @@ export async function manualScreeningProxy(request: Request, id?: string, matchI
     body = Buffer.concat(chunks).toString("utf8");
   }
   try {
-    const session = await platformSession();
-    if (!session) return failure("Sign in to screen entities.", 401);
-    if (!session.session.capabilities.includes("screening:search")) return failure("An investigator role is required.", 403);
+    const session = await currentWorkspace();
+    if (!session) return failure("Select a tenant.", 400);
     const base = process.env.SCREENING_SERVICE_URL;
     if (!base) return failure("Screening is not configured.", 503);
     const query = request.method === "GET" && (!id || action === "monitor") ? new URL(request.url).search : "";
     return await relay(await fetch(`${base.replace(/\/$/, "")}/v1/manual-screenings${id ? `/${id}` : ""}${matchId ? `/matches/${encodeURIComponent(matchId)}/enrich` : ""}${action ? `/${action}` : ""}${query}`, {
-      method: request.method, body, headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+      method: request.method, body, headers: { "X-Tenant-ID": session.session.tenant_id, "Content-Type": "application/json" },
       cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000),
     }));
   } catch { return failure("Search response unavailable. Retry to check the same search.", 503); }

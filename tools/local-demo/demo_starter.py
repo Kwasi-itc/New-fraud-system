@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """The demo's third tenant, `starter`: an empty payments tenant for importing starter rule packs.
 
-`demo.sh seed` creates it with one administrator, a small payments data model and an API client; it has
+`demo.sh seed` creates it with a display profile and a small payments data model; it has
 no rules, scenario, statistical definitions or models. `demo.sh live` sends it a little traffic (its
 decisions have no scenario yet, so they return no outcome). `demo.sh starter-import PACK` imports one
 starter rule pack through the decision engine's API, exactly as the Detection > Starter rule packs page
 does: preview with the suggested field mapping, then import every available rule for review. Review and
 apply stay in the browser (the import is a pending suggestion; nothing is published).
 
-Display name: DEMO_TENANT_C_NAME in .local/demo/demo.env (default "Starter payments"). The administrator's
-sign-in is DEMO_ADMIN_C_EMAIL / DEMO_ADMIN_C_PASSWORD there; missing values are added once (never rotated).
+The optional display name and email come from DEMO_TENANT_C_NAME and DEMO_ADMIN_C_EMAIL in .local/demo-open/demo.env.
 All accounts, keys, addresses and narrations are synthetic (IPs from the documentation ranges).
 """
 
@@ -37,7 +36,6 @@ SLUG = "starter"
 NAME_ENV = "DEMO_TENANT_C_NAME"
 DEFAULT_NAME = "Starter payments"
 EMAIL_KEY = "DEMO_ADMIN_C_EMAIL"
-PASSWORD_KEY = "DEMO_ADMIN_C_PASSWORD"
 DEFAULT_EMAIL = "admin.starter@demo.local"
 ROLE_ADMIN = "tenant_admin"
 TABLE = "payments"
@@ -50,7 +48,7 @@ SEED_RECORDS = 40
 
 @dataclass(frozen=True)
 class StarterSpec:
-    """The parts of a demo tenant spec that seeding the identity, data model and API client read."""
+    """The parts of a demo tenant spec that seeding the tenant and data model read."""
 
     slug: str = SLUG
     default_name: str = DEFAULT_NAME
@@ -84,27 +82,15 @@ SPEC = StarterSpec(tables=[payments_table()])
 
 # --- configuration -------------------------------------------------------------------------------
 
-def env_additions(env: dict[str, str], token: Any = None) -> dict[str, str]:
-    """demo.env keys the starter tenant still needs: the administrator's email (default) and its own
-    generated password. Existing values are never changed; the password differs from every other one."""
-    token = token or (lambda: f"Demo-{secrets.token_hex(9)}")
-    added: dict[str, str] = {}
-    if not env.get(EMAIL_KEY):
-        added[EMAIL_KEY] = DEFAULT_EMAIL
-    if not env.get(PASSWORD_KEY):
-        taken = {v for k, v in env.items() if k.endswith("_PASSWORD")}
-        value = token()
-        while value in taken:
-            value = token()
-        added[PASSWORD_KEY] = value
-    return added
+def env_additions(env: dict[str, str]) -> dict[str, str]:
+    return {} if env.get(EMAIL_KEY) else {EMAIL_KEY: DEFAULT_EMAIL}
 
 
 def ensure_env(path: Path = DEMO_DIR / "demo.env") -> list[str]:
     """Appends the missing starter keys to demo.env (owner-only, atomic, every other line unchanged)."""
     env = read_env(path)
     if not env:
-        raise DemoError("missing .local/demo/demo.env; run `tools/local-demo/demo.sh up` first")
+        raise DemoError("missing .local/demo-open/demo.env; run `tools/local-demo/demo.sh up` first")
     added = env_additions(env)
     if added:
         lines = path.read_text(encoding="utf-8").splitlines() + [f"{k}={v}" for k, v in added.items()]
@@ -117,16 +103,11 @@ def ensure_env(path: Path = DEMO_DIR / "demo.env") -> list[str]:
 
 
 def users(env: dict[str, str]) -> list[tuple[str, str, str]]:
-    """(email, display name, role) of the starter tenant's only account, its administrator."""
+    """(email, display name, role) for the starter tenant display profile."""
     if not env.get(EMAIL_KEY):
         raise DemoError(f"demo.env has no {EMAIL_KEY}; run `tools/local-demo/demo.sh seed` (it adds the starter keys)")
     return [(env[EMAIL_KEY], f"{DEFAULT_NAME} Admin", ROLE_ADMIN)]
 
-
-def password(env: dict[str, str], email: str) -> str | None:
-    if env.get(EMAIL_KEY, "").lower() == email.lower() and env.get(PASSWORD_KEY):
-        return env[PASSWORD_KEY]
-    return None
 
 
 # --- traffic -------------------------------------------------------------------------------------
@@ -191,7 +172,7 @@ class Traffic:
 # --- seed and live (called from demo.py, which passes itself as `demo`) ---------------------------
 
 def seed(cfg: Any, state: dict[str, Any], demo: Any) -> None:
-    """Identity, data model, API client and a few recent records. No rules, scenario or models."""
+    """Tenant, data model and a few recent records. No rules, scenario or models."""
     env_path = cfg.demo_dir / "demo.env"
     if not cfg.project:
         added = ensure_env(env_path)
@@ -199,15 +180,14 @@ def seed(cfg: Any, state: dict[str, Any], demo: Any) -> None:
             demo.log(f"{SLUG}: added {', '.join(added)} to {env_path}")
             cfg = demo.Config()
     state_path = cfg.demo_dir / "state.json"
-    demo.seed_tenant_identity(cfg, state, SPEC)
+    demo.seed_tenant(cfg, state, SPEC)
     demo.save_state(state, state_path)
     ts = demo.tenant_state(state, SLUG)
     email = users(cfg.env)[0][0]
-    demo.log(f"== {SLUG}: signing in as {email} through the BFF")
+    demo.log(f"== {SLUG}: selecting workspace as {email} through the BFF")
     session = cfg.session(email)
-    session.login()
+    session.select_workspace()
     demo.seed_data_model(session, ts, SPEC)
-    demo.seed_api_client(session, ts, SPEC, cfg.demo_dir)
     demo.save_state(state, state_path)
     if not ts.get("seed_records"):
         api = demo.client_api(cfg, state, SLUG)
@@ -220,7 +200,7 @@ def seed(cfg: Any, state: dict[str, Any], demo: Any) -> None:
 
 def live_source(cfg: Any, state: dict[str, Any], demo: Any) -> tuple[Any, Traffic] | None:
     """(decider, traffic) for `demo.sh live`, or None while the starter tenant is not seeded."""
-    if not demo.tenant_state(state, SLUG).get("client_id"):
+    if not demo.tenant_state(state, SLUG).get("tenant_id"):
         return None
     return demo.Decider(demo.client_api(cfg, state, SLUG), SPEC), Traffic(seed=int(datetime.now(UTC).timestamp()) + 2)
 
@@ -265,7 +245,7 @@ def import_pack(pack_id: str, object_type: str | None = None) -> None:
         raise DemoError("the starter tenant does not exist yet; run `tools/local-demo/demo.sh seed` first")
     email = users(cfg.env)[0][0]
     session = cfg.session(email)
-    session.login()
+    session.select_workspace()
     base = f"/api/decisions/tenants/{ts['tenant_id']}/rule-packs"
     packs = [p["id"] for p in session.call("GET", base).get("items", [])]
     if pack_id not in packs:

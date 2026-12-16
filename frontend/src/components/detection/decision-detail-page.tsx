@@ -130,7 +130,7 @@ export function DecisionDetailPage({ decisionId, tenantId, session, canReadModel
     return `${pathname}?${params.toString()}`;
   }
 
-  if (!tenantId) return <Card className="rounded-2xl border border-amber-200 bg-amber-50 shadow-none"><CardContent className="p-5 text-sm text-amber-800">Your workspace is unavailable. Sign in again to continue.</CardContent></Card>;
+  if (!tenantId) return <Card className="rounded-2xl border border-amber-200 bg-amber-50 shadow-none"><CardContent className="p-5 text-sm text-amber-800">Choose a tenant to open your workspace.</CardContent></Card>;
   if (isLoading) return <Card className="rounded-2xl border border-slate-200 shadow-none"><CardContent className="p-5 text-sm text-slate-600">Loading decision details...</CardContent></Card>;
   if (error || !decision) return <Card className="rounded-2xl border border-red-200 bg-red-50 shadow-none"><CardContent className="p-5 text-sm text-red-700">{error instanceof Error ? error.message : "Failed to load decision details."}</CardContent></Card>;
   if (searchParams.get("view") === "rule") {

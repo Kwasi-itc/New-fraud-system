@@ -2,10 +2,7 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"github.com/Kwasi-itc/New-fraud-system/backend/case-manager-service/internal/access"
-	casepkg "github.com/Kwasi-itc/New-fraud-system/backend/case-manager-service/internal/domain/case"
-	identity "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"time"
 
 	"github.com/Kwasi-itc/New-fraud-system/backend/case-manager-service/internal/ports"
@@ -45,18 +42,15 @@ func (u UnitOfWork) WithinTransaction(ctx context.Context, fn func(ports.Reposit
 		defer cancel()
 		_ = tx.Rollback(cleanup)
 	}()
-	// Read transactions still enforce owner/inbox rules, but a declared read
-	// policy uses the verified token snapshot. Trusted non-HTTP callers without
-	// route metadata retain the conservative current-authority check.
-	capability := identity.RequiredCapability(ctx)
-	currentAuthority := capability == "" || identity.RequiresCurrentAuthority(capability)
-	if p, ok := access.FromContext(ctx); ok && p.Kind == access.User && currentAuthority {
-		if err := identity.CheckIdentity(ctx, tx, p.Platform(), true); err != nil {
-			var denied *identity.Error
-			if !errors.As(err, &denied) || denied.Code != 403 {
-				return err
-			}
-			return casepkg.ErrForbidden
+	// Insert metadata in the same transaction as the action. Failed actions
+	// leave no orphaned profiles and concurrent submissions are idempotent.
+	if p, ok := access.FromContext(ctx); ok && p.Profile != nil {
+		_, err = tx.Exec(ctx, `INSERT INTO case_manager.profiles
+   (tenant_id,user_id,display_name,email,profile_picture_url)
+   VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,user_id) DO NOTHING`,
+			p.TenantID, p.Subject, p.Profile.Name, p.Profile.Email, p.Profile.PictureURL)
+		if err != nil {
+			return err
 		}
 	}
 	repos := NewRepositories(tx)

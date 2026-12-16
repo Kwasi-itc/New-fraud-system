@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/clients/namerecognition"
-	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"github.com/Kwasi-itc/New-fraud-system/backend/screening-service/lookup"
 	"log/slog"
 	"os"
@@ -88,10 +87,6 @@ func main() {
 	if err != nil {
 		logger := app.NewLogger(os.Stdout, "info")
 		logger.Error("failed to load config", "error", err)
-		os.Exit(1)
-	}
-	if err := platformauth.ValidateEnvironment(); err != nil {
-		slog.Error("platform auth configuration invalid", "error", err)
 		os.Exit(1)
 	}
 

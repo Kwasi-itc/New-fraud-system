@@ -1,3 +1,10 @@
+# Open workspace
+
+Use the [open workspace guide](../../docs/no-auth.md) for this branch. It uses separate configuration, database volumes and a tenant directory. Anyone with network access can modify every tenant.
+
+<details>
+<summary>Historical instructions for the authenticated branch only</summary>
+
 # Local end-to-end demo
 
 This demo runs the whole fraud system on one laptop. It sets up two tenants and sends synthetic
@@ -597,3 +604,5 @@ The demo worker runs with `scheduled_reviews_enabled: false`, so it makes no mod
 The canned names are fixed. After `accept-all`, another `suggest` is refused (correctly, by the name
 checks) because those names now exist. A real provider is given the tenant's existing definitions, and
 the same checks refuse a duplicate name or an equivalent profile.
+
+</details>

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"github.com/Kwasi-itc/New-fraud-system/backend/case-manager-service/internal/access"
 	"net/http"
 	"time"
 
@@ -71,16 +72,25 @@ func (h CaseHandler) Create(c *gin.Context) {
 		return
 	}
 	var body struct {
-		OperationID *uuid.UUID   `json:"operation_id"`
-		InboxID     uuid.UUID    `json:"inbox_id"`
-		Name        string       `json:"name"`
-		AssigneeID  *string      `json:"assignee_id"`
-		Type        casepkg.Type `json:"type"`
-		DecisionIDs []uuid.UUID  `json:"decision_ids"`
+		Actor       *access.Profile `json:"actor"`
+		OperationID *uuid.UUID      `json:"operation_id"`
+		InboxID     uuid.UUID       `json:"inbox_id"`
+		Name        string          `json:"name"`
+		AssigneeID  *string         `json:"assignee_id"`
+		Type        casepkg.Type    `json:"type"`
+		DecisionIDs []uuid.UUID     `json:"decision_ids"`
 	}
 	if err := bindJSON(c, &body); err != nil {
 		presentError(c, err)
 		return
+	}
+	if body.Actor != nil {
+		ctx, err := access.WithProfile(c.Request.Context(), *body.Actor)
+		if err != nil {
+			presentError(c, casepkg.Invalid(access.ErrProfile.Error()))
+			return
+		}
+		c.Request = c.Request.WithContext(ctx)
 	}
 	item, err := h.service.CreateCase(c.Request.Context(), service.CreateCaseInput{
 		TenantID: tid, InboxID: body.InboxID, Name: body.Name, AssigneeID: body.AssigneeID, Type: body.Type, DecisionIDs: body.DecisionIDs, OperationID: body.OperationID,

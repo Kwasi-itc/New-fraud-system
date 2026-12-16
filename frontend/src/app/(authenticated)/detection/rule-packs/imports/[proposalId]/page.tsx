@@ -1,17 +1,11 @@
 import { redirect } from "next/navigation";
 import { RulePackImportReview } from "@/components/rule-packs/import-review";
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 
 export default async function RulePackImportPage({ params }: { params: Promise<{ proposalId: string }> }) {
-  const identity = await platformSession();
-  if (!identity) redirect("/login");
+  const identity = await currentWorkspace();
+  if (!identity) redirect("/tenants");
   const { session } = identity;
-  if (!session.capabilities?.includes("adaptation:read"))
-    return (
-      <p role="alert" className="p-6 text-sm text-slate-600">
-        Reviewing a rule-pack import requires the adaptation:read permission.
-      </p>
-    );
   const { proposalId } = await params;
   return (
     <RulePackImportReview

@@ -1,9 +1,8 @@
+import { redirect } from "next/navigation";
 import { PrivateScreeningLists } from "@/components/screening/private-lists";
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 export default async function PrivateListsPage() {
-  const session = await platformSession();
-  if (!session) return <p className="p-8" role="alert">Sign in to manage private lists.</p>;
-  // The screening service enforces this again; this only avoids opening a page whose reads would be refused.
-  if (!session.session.capabilities.includes("private-lists:read")) return <p className="p-8" role="alert">Your role doesn&apos;t include private screening lists.</p>;
+  const session = await currentWorkspace();
+  if (!session) redirect("/tenants");
   return <PrivateScreeningLists key={`${session.session.tenant_id}:${session.session.user_id}`} />;
 }

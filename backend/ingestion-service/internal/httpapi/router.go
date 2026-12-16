@@ -54,7 +54,7 @@ func (systemClock) Now() time.Time {
 
 func NewRouter(logger *slog.Logger, db *pgxpool.Pool, readDB *pgxpool.Pool, cfg RouterConfig) *gin.Engine {
 	engine := gin.New()
-	router := platformauth.NewRouter(engine, cfg.Verifier)
+	router := platformauth.NewWorkspaceRouter(engine)
 	router.Use(corsMiddleware(cfg.AllowedOrigins))
 	router.Use(requestContextMiddleware(logger))
 	router.Use(gin.Recovery())

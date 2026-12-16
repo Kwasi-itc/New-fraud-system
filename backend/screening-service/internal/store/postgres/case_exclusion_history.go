@@ -107,7 +107,7 @@ func ReadCaseExclusions(ctx context.Context, db *pgxpool.Pool, p identity.Princi
 	if err := tx.QueryRow(ctx, `SELECT status FROM case_manager.inboxes WHERE tenant_id=$1 AND id=$2 FOR SHARE`, tenant, inbox).Scan(&inboxStatus); err != nil {
 		return out, err
 	}
-	if !p.Admin {
+	if !p.Workspace && !p.Admin {
 		var member bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM case_manager.inbox_users WHERE tenant_id=$1 AND inbox_id=$2 AND user_id=$3)`, tenant, inbox, p.Subject).Scan(&member); err != nil {
 			return out, err

@@ -43,7 +43,7 @@ func (m Maintenance) AssignWaiting(ctx context.Context, limit int) (int, error) 
 }
 
 func assignOne(ctx context.Context, tx pgx.Tx) (bool, error) {
-	identityFilter := ` AND EXISTS(SELECT 1 FROM identity.case_actors_v1 im WHERE im.tenant_id=u.tenant_id AND im.user_id::text=u.user_id)`
+	identityFilter := ` AND EXISTS(SELECT 1 FROM case_manager.profiles im WHERE im.tenant_id=u.tenant_id AND im.user_id::text=u.user_id)`
 	var tenant, inbox, id uuid.UUID
 	err := tx.QueryRow(ctx, `WITH eligible_inboxes AS MATERIALIZED (
  SELECT DISTINCT u.tenant_id,u.inbox_id FROM case_manager.inbox_users u

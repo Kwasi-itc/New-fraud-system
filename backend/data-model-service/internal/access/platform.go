@@ -50,28 +50,9 @@ var ownership = map[string]string{
 
 func Check(ctx context.Context, db Queryer, g Grant, lock bool) error {
 	p := g.Principal
-	if p.TenantID == uuid.Nil || g.ID == uuid.Nil ||
-		(!p.IsHuman() && !p.IsService() && !(p.IsClient() && !g.Write)) ||
-		(p.IsHuman() && p.AuthzVersion < 1) {
+	if g.ID == uuid.Nil {
 		return Denied()
 	}
-	capability := investigator.RequiredCapability(ctx)
-	if capability == "" {
-		capability = "models:read"
-		if g.Write {
-			capability = "models:write"
-		}
-	}
-	if !p.Can(capability) {
-		return Denied()
-	}
-	if lock && p.IsHuman() {
-		if err := investigator.CheckCapability(ctx, db, p, capability, true); err != nil {
-			status, message := investigator.HTTPError(err)
-			return &Error{status, message}
-		}
-	}
-
 	tenant := g.ID
 	if g.Kind != "tenantId" {
 		query, ok := ownership[g.Kind]
@@ -85,7 +66,7 @@ func Check(ctx context.Context, db Queryer, g Grant, lock bool) error {
 			return &Error{503, "Resource authorization is temporarily unavailable."}
 		}
 	}
-	if tenant != p.TenantID {
+	if tenant == uuid.Nil || (p.TenantID != uuid.Nil && tenant != p.TenantID) || (p.TenantID == uuid.Nil && !p.Workspace) {
 		return Denied()
 	}
 	return nil

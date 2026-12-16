@@ -4,9 +4,6 @@ from an optional JSON settings file (the adaptation-review worker's split).
 Environment (required):
   DATABASE_URL                    read-only role (SELECT on the three v1 views)
   DECISION_ENGINE_URL             e.g. http://decision-engine-service:8082
-  PLATFORM_AUTH_SERVICE_ID        anomaly-trainer
-  PLATFORM_AUTH_SIGNING_KEY_FILE  PEM private key of that service identity
-  PLATFORM_AUTH_SIGNING_KEY_ID    its kid in the trusted key ring
 
 Settings file (--service-config, or ANOMALY_TRAINER_SERVICE_CONFIG): every key
 optional, unknown keys and out-of-range values refused at startup.
@@ -73,19 +70,11 @@ class ServiceConfig:
 class Environment:
     database_url: str
     decision_engine_url: str
-    service_id: str
-    signing_key_file: str
-    signing_key_id: str
-
     @classmethod
     def load(cls, env=os.environ) -> "Environment":
-        names = {"database_url": "DATABASE_URL", "decision_engine_url": "DECISION_ENGINE_URL",
-                 "service_id": "PLATFORM_AUTH_SERVICE_ID", "signing_key_file": "PLATFORM_AUTH_SIGNING_KEY_FILE",
-                 "signing_key_id": "PLATFORM_AUTH_SIGNING_KEY_ID"}
+        names = {"database_url": "DATABASE_URL", "decision_engine_url": "DECISION_ENGINE_URL"}
         missing = [v for v in names.values() if not env.get(v)]
         if missing:
             raise ValueError(f"missing environment: {', '.join(missing)}")
         result = cls(**{k: env[v] for k, v in names.items()})
-        if result.service_id != SERVICE_NAME:
-            raise ValueError(f"PLATFORM_AUTH_SERVICE_ID must be {SERVICE_NAME!r} (the identity granted anomaly-models:submit)")
         return result

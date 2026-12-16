@@ -51,7 +51,7 @@ def main():
                 raise DemoError('saved demo state does not match the requested deployment or seed did not finish')
             tenant = str(UUID(state['tenants']['wallet-api']['tenant_id']))
             session = cfg.session(cfg.users(spec)[0][0])
-            session.login()
+            session.select_workspace()
             endpoint = f'/api/ingestion/tenants/{tenant}/rollups'
 
             def read():

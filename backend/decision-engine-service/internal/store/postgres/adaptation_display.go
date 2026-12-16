@@ -33,9 +33,7 @@ func (r AdaptationRepository) addAdaptationActors(ctx context.Context, tenant st
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := r.q.Query(ctx, `SELECT u.id::text,CASE WHEN m.active AND u.active THEN u.display_name ELSE 'Former member' END
- FROM identity.memberships m JOIN identity.users u ON u.id=m.user_id
- WHERE m.tenant_id=$1 AND m.user_id=ANY($2::uuid[])`, tenant, ids)
+	rows, err := r.q.Query(ctx, `SELECT user_id::text, display_name FROM case_manager.profiles WHERE tenant_id=$1 AND user_id=ANY($2::uuid[])`, tenant, ids)
 	if err != nil {
 		return err
 	}

@@ -1,8 +1,7 @@
 """Decision-engine trainer API client (claim, heartbeat, submit, complete).
 
 Routes and error codes: backend/decision-engine-service/internal/httpapi/
-openapi.yaml, paths under /internal/anomaly/. Every call carries a fresh
-service token (60 s lifetime) for the path tenant.
+openapi.yaml, paths under /internal/anomaly/. Each request carries the tenant ID.
 
 Retries: heartbeat, submit, complete and the submission status read are
 idempotent on the server (lease token, submission id, same outcome), so
@@ -21,9 +20,6 @@ import time
 from urllib.parse import quote, urlsplit
 import uuid
 
-from .auth import DECISION_ENGINE_AUDIENCE, ServiceSigner
-
-CAPABILITY = "anomaly-models:submit"
 MAX_RESPONSE_BYTES = 4 << 20
 RETRYABLE_STATUS = {502, 503, 504}
 
@@ -71,15 +67,15 @@ def _uuid(value: str) -> str:
 
 
 class DecisionEngineClient:
-    def __init__(self, base_url: str, signer: ServiceSigner, *, timeout: float = 30.0, retries: int = 4,
-                 backoff: float = 1.0, audience: str = DECISION_ENGINE_AUDIENCE, sleep=time.sleep):
+    def __init__(self, base_url: str, *, timeout: float = 30.0, retries: int = 4,
+                 backoff: float = 1.0, sleep=time.sleep):
         parts = urlsplit(base_url)
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment or parts.username:
             raise ValueError("DECISION_ENGINE_URL must be an http(s) URL without credentials, query or fragment")
         self._scheme, self._host, self._port = parts.scheme, parts.hostname, parts.port
         self._prefix = parts.path.rstrip("/")
-        self._signer, self._timeout, self._retries, self._backoff = signer, timeout, retries, backoff
-        self._audience, self._sleep = audience, sleep
+        self._timeout, self._retries, self._backoff = timeout, retries, backoff
+        self._sleep = sleep
 
     def _connection(self) -> http.client.HTTPConnection:
         if self._scheme == "https":
@@ -88,8 +84,7 @@ class DecisionEngineClient:
         return http.client.HTTPConnection(self._host, self._port, timeout=self._timeout)
 
     def _once(self, method: str, tenant: str, path: str, body: bytes | None, headers: dict) -> Response:
-        token = self._signer.sign(tenant, self._audience, [CAPABILITY])
-        all_headers = {"Authorization": "Bearer " + token, "Accept": "application/json", **headers}
+        all_headers = {"X-Tenant-ID": tenant, "Accept": "application/json", **headers}
         if body is not None:
             all_headers.setdefault("Content-Type", "application/json")
         connection = self._connection()

@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	identity "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
-	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"log/slog"
 	"net"
 	"net/http"
@@ -28,20 +26,12 @@ type App struct {
 
 func New(cfg Config, logger *slog.Logger) (*App, error) {
 	gin.SetMode(cfg.GinMode)
-	if err := platformauth.ValidateEnvironment(); err != nil {
-		return nil, err
-	}
 
 	db, err := storepostgres.NewPool(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		return nil, err
 	}
 
-	verifier, err := identity.FromEnvironment()
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
 	var privateWriter *pgxpool.Pool
 	if cfg.PrivateListPolicy.Configured() {
 		poolConfig, e := pgxpool.ParseConfig(cfg.PrivateListDatabaseURL)
@@ -60,13 +50,6 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 		}
 		check, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		e = privatelists.CheckDatabaseBinding(check, db, privateWriter)
-		if e == nil {
-			var contract bool
-			e = privateWriter.QueryRow(check, `SELECT CASE WHEN to_regprocedure('identity.authorize_capability_v1(text,uuid,uuid,bigint,text,boolean)') IS NULL THEN false ELSE has_function_privilege(current_user,'identity.authorize_capability_v1(text,uuid,uuid,bigint,text,boolean)','EXECUTE') END`).Scan(&contract)
-			if e == nil && !contract {
-				e = fmt.Errorf("auth owner role contract unavailable")
-			}
-		}
 		cancel()
 		if e != nil {
 			privateWriter.Close()
@@ -75,12 +58,9 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 		}
 	}
 	router := httpapi.NewRouter(logger, db, httpapi.RouterConfig{
-		Verifier:          verifier,
 		RemoteProvider:    cfg.RemoteProvider,
 		PrivateListWriter: privateWriter,
 		PrivateListPolicy: cfg.PrivateListPolicy,
-
-		InvestigatorVerifier: verifier,
 
 		ScreeningProviderURL:   cfg.ScreeningProviderURL,
 		ScreeningProviderURLs:  cfg.ScreeningProviderURLs,

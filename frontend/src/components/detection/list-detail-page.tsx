@@ -351,7 +351,7 @@ export function ListDetailPage({ listId }: { listId: string }) {
     return (
       <Card className="rounded-xl border border-amber-200 bg-amber-50 shadow-none">
         <CardContent className="p-5 text-sm text-amber-800">
-          Your workspace is unavailable. Sign in again to continue.
+          Choose a tenant to open your workspace.
         </CardContent>
       </Card>
     );

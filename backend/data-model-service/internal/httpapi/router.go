@@ -42,7 +42,7 @@ type RouterConfig struct {
 
 func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Engine {
 	engine := gin.New()
-	router := platformauth.NewRouter(engine, cfg.Verifier)
+	router := platformauth.NewWorkspaceRouter(engine)
 	router.Use(requestContextMiddleware(logger))
 	router.Use(corsMiddleware(cfg.AllowedOrigins))
 	router.Use(gin.Recovery())

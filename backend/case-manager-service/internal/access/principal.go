@@ -1,5 +1,3 @@
-// Package access defines the verified identity passed from authentication to
-// application services. A caller-supplied actor or tenant header is not identity.
 package access
 
 import (
@@ -19,6 +17,8 @@ const (
 )
 
 type Principal struct {
+	Workspace    bool
+	Profile      *Profile
 	Kind         Kind
 	Subject      string
 	TenantID     uuid.UUID
@@ -61,7 +61,7 @@ func Administrator(ctx context.Context, tenantID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if p.Kind != User || !p.Capabilities["inboxes:manage"] {
+	if p.Kind != User || (!p.Workspace && !p.Capabilities["inboxes:manage"]) {
 		return casepkg.ErrForbidden
 	}
 	return nil
@@ -78,8 +78,8 @@ func Integration(ctx context.Context, tenantID uuid.UUID) error {
 }
 
 func FromPlatform(p auth.Principal) Principal {
-	return Principal{Kind: Kind(p.Type), Subject: p.Subject, TenantID: p.TenantID, Admin: p.Can("cases:access-all"), SessionID: p.SessionID, AuthzVersion: p.AuthzVersion, Capabilities: p.Capabilities, OrigType: p.OrigType, OrigID: p.OrigID}
+	return Principal{Workspace: p.Workspace, Kind: Kind(p.Type), Subject: p.Subject, TenantID: p.TenantID, Admin: p.Can("cases:access-all"), SessionID: p.SessionID, AuthzVersion: p.AuthzVersion, Capabilities: p.Capabilities, OrigType: p.OrigType, OrigID: p.OrigID}
 }
 func (p Principal) Platform() auth.Principal {
-	return auth.Principal{Type: auth.PrincipalType(p.Kind), Subject: p.Subject, TenantID: p.TenantID, Admin: p.Admin, SessionID: p.SessionID, AuthzVersion: p.AuthzVersion, Capabilities: p.Capabilities, OrigType: p.OrigType, OrigID: p.OrigID}
+	return auth.Principal{Workspace: p.Workspace, Type: auth.PrincipalType(p.Kind), Subject: p.Subject, TenantID: p.TenantID, Admin: p.Admin, SessionID: p.SessionID, AuthzVersion: p.AuthzVersion, Capabilities: p.Capabilities, OrigType: p.OrigType, OrigID: p.OrigID}
 }

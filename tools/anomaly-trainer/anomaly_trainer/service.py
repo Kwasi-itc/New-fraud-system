@@ -36,7 +36,6 @@ from . import SERVICE_NAME, __version__
 from . import artifact as artifacts
 from . import store
 from .api import ApiError, DecisionEngineClient, TransportError
-from .auth import ServiceSigner
 from .config import Environment, ServiceConfig
 from .logging import EventLog
 from .runner import Job, JobSettings
@@ -242,8 +241,7 @@ def main(argv=None) -> int:
         if args.healthcheck:
             return 0 if healthy(config) else 1
         env = Environment.load()
-        signer = ServiceSigner.from_file(env.signing_key_file, env.signing_key_id, env.service_id)
-        client = DecisionEngineClient(env.decision_engine_url, signer, timeout=config.http_timeout_seconds)
+        client = DecisionEngineClient(env.decision_engine_url, timeout=config.http_timeout_seconds)
         service = TrainerService(env, config, client, log)
         for name in (signal.SIGINT, signal.SIGTERM):
             signal.signal(name, lambda signum, frame: (service.stop.set(), service.wake.set()))

@@ -175,8 +175,6 @@ paths:
 
         The operation also records audit-oriented schema history so tenant registration is visible in
         both schema-change logs and tenant schema migration history.
-      security:
-        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -207,8 +205,6 @@ paths:
                   updated_at: "2026-07-13T10:00:00Z"
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
     get:
       tags: [tenants]
       operationId: listTenants
@@ -218,8 +214,6 @@ paths:
 
         Use this to inspect registration state, provisioning status, and basic tenant identity
         information before performing schema-management work against a specific tenant.
-      security:
-        - bearerAuth: []
       responses:
         '200':
           description: Tenant list
@@ -232,8 +226,6 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Tenant'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/tenants/{tenantId}:
     get:
       tags: [tenants]
@@ -244,8 +236,6 @@ paths:
 
         This is useful when another service or admin tool already knows the tenant id and needs to
         confirm whether the tenant exists and whether provisioning has already happened.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -260,8 +250,6 @@ paths:
                     $ref: '#/components/schemas/Tenant'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/tenants/{tenantId}/provision:
@@ -277,8 +265,6 @@ paths:
         the operation in schema-change history.
 
         After provisioning, the tenant becomes active and is ready for table and field creation flows.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -302,8 +288,6 @@ paths:
                   updated_at: "2026-07-13T10:05:00Z"
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/tenants/{tenantId}/data-model:
@@ -318,9 +302,7 @@ paths:
         includes the published `revision_id`, tenant writability metadata, managed system fields, and
         the assembled table, field, link, pivot, navigation-option, and table-option graph.
         Supports If-None-Match revalidation using an ETag of the full representation.
-        Current model reads and authentication precede revalidation; this is not a TTL cache.
-      security:
-        - bearerAuth: []
+        Current model reads precede revalidation; this is not a TTL cache.
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - in: header
@@ -381,8 +363,6 @@ paths:
                   pivots: []
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '304':
           description: Current representation matches If-None-Match. No response body.
           headers:
@@ -403,8 +383,6 @@ paths:
         The export uses stable names rather than source UUIDs so the model can be moved into another
         tenant or environment. Managed system fields are omitted because the service recreates them
         automatically during normal tenant-schema management.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -419,8 +397,6 @@ paths:
                     $ref: '#/components/schemas/PortableDataModelDocument'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/tenants/{tenantId}/data-model/import:
     post:
       tags: [data-model]
@@ -433,8 +409,6 @@ paths:
         and navigation options instead of bypassing domain logic. Import is best-effort across many
         operations and is not wrapped in one global transaction for the entire document, so partial
         success is possible if later steps fail.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -452,8 +426,6 @@ paths:
                 $ref: '#/components/schemas/PortableImportResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/tenants/{tenantId}/tables:
     get:
       tags: [data-model]
@@ -464,8 +436,6 @@ paths:
 
         Use this for admin screens and service workflows that need a direct table listing without
         reading the full assembled data model payload.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -482,8 +452,6 @@ paths:
                       $ref: '#/components/schemas/Table'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
     post:
       tags: [data-model]
       operationId: createTable
@@ -497,8 +465,6 @@ paths:
         The managed create flow also establishes the platform baseline for a tenant object table,
         including default metadata fields such as `object_id` and `updated_at`, service-owned physical
         columns, and the default unique index on `object_id`.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -535,8 +501,6 @@ paths:
                   updated_at: "2026-07-13T10:10:00Z"
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/tables/{tableId}:
     patch:
       tags: [data-model]
@@ -552,8 +516,6 @@ paths:
         When `caption_field` is set to a valid string field, the service also auto-requests a
         background `search` index job for that field. Reusing the same effective caption field does
         not create a duplicate managed index job.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -574,8 +536,6 @@ paths:
                     $ref: '#/components/schemas/Table'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -588,8 +548,6 @@ paths:
         Use `dry_run=true` first when you need a preflight check. The service validates whether links,
         pivots, or other internal dependencies still reference the table. If deletion is blocked, the
         API returns `409` with a structured conflict report instead of partially deleting anything.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
         - $ref: '#/components/parameters/DryRun'
@@ -602,8 +560,6 @@ paths:
                 $ref: '#/components/schemas/DeleteReport'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -622,8 +578,6 @@ paths:
 
         This is a narrower alternative to reading the full assembled model when a client already knows
         the target table and only needs direct field metadata.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       responses:
@@ -640,8 +594,6 @@ paths:
                       $ref: '#/components/schemas/Field'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -654,8 +606,6 @@ paths:
         The service validates field rules, writes metadata, and updates the tenant table schema in the
         same managed flow. For enum fields, inline enum values can be created transactionally as part of
         the request.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -695,8 +645,6 @@ paths:
                   updated_at: "2026-07-13T10:12:00Z"
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/fields/{fieldId}/enum-values:
     get:
       tags: [data-model]
@@ -706,8 +654,6 @@ paths:
         Returns the configured enum values for one managed enum field.
 
         Use this when editing or inspecting constrained field values without reloading the broader model.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
       responses:
@@ -724,8 +670,6 @@ paths:
                       $ref: '#/components/schemas/FieldEnumValue'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -737,8 +681,6 @@ paths:
 
         This route is only valid for fields configured with `is_enum=true` and should be treated as part
         of the field's published ingestion contract.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
       requestBody:
@@ -759,8 +701,6 @@ paths:
                     $ref: '#/components/schemas/FieldEnumValue'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/fields/{fieldId}:
@@ -774,8 +714,6 @@ paths:
         Typical uses include display-name changes, optionality changes, uniqueness configuration, and
         other supported field-level edits. The service preserves invariants around reserved names and
         incompatible schema transitions.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
       requestBody:
@@ -796,8 +734,6 @@ paths:
                     $ref: '#/components/schemas/Field'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -809,8 +745,6 @@ paths:
 
         Use `dry_run=true` to inspect dependency conflicts first. The delete can be blocked when links,
         pivots, navigation rules, or other internal references still depend on the field.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
         - $ref: '#/components/parameters/DryRun'
@@ -830,8 +764,6 @@ paths:
                   pivots: []
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -856,8 +788,6 @@ paths:
         Updates one managed enum value.
 
         This should be used for safe label or value maintenance on an enum field's allowed-value set.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/EnumValueId'
       requestBody:
@@ -878,8 +808,6 @@ paths:
                     $ref: '#/components/schemas/FieldEnumValue'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     delete:
@@ -891,8 +819,6 @@ paths:
 
         Removing enum values changes the downstream allowed-value contract, so callers should treat this
         as a schema-management action rather than a UI-only metadata edit.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/EnumValueId'
       responses:
@@ -900,8 +826,6 @@ paths:
           description: Enum value deleted
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/tenants/{tenantId}/links:
@@ -914,8 +838,6 @@ paths:
 
         Links describe how tables relate to each other and are later consumed by higher-level traversal,
         navigation, and decisioning flows.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -932,8 +854,6 @@ paths:
                       $ref: '#/components/schemas/Link'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
     post:
       tags: [data-model]
       operationId: createLink
@@ -943,8 +863,6 @@ paths:
 
         This establishes graph structure used by downstream navigation and relationship-aware features.
         The request should reference compatible parent and child fields from the same tenant model.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -965,8 +883,6 @@ paths:
                     $ref: '#/components/schemas/Link'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/links/{linkId}:
     delete:
       tags: [data-model]
@@ -977,8 +893,6 @@ paths:
 
         Use `dry_run=true` to inspect whether pivots or other internal metadata still depend on the link
         before executing the delete.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/LinkId'
         - $ref: '#/components/parameters/DryRun'
@@ -991,8 +905,6 @@ paths:
                 $ref: '#/components/schemas/DeleteReport'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1011,8 +923,6 @@ paths:
 
         Pivots capture reusable relationship traversal metadata rooted at a base table and can be used by
         downstream systems that need stable graph navigation semantics.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -1029,8 +939,6 @@ paths:
                       $ref: '#/components/schemas/Pivot'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
     post:
       tags: [data-model]
       operationId: createPivot
@@ -1041,8 +949,6 @@ paths:
         A pivot can optionally reference a field and a path of link ids that describe how traversal should
         move through the tenant model. This is metadata only, but it is important for higher-level
         navigation and relationship-aware consumers.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -1063,8 +969,6 @@ paths:
                     $ref: '#/components/schemas/Pivot'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/pivots/{pivotId}:
     delete:
       tags: [data-model]
@@ -1075,8 +979,6 @@ paths:
 
         Use `dry_run=true` when you want a preflight delete report without changing state. This is useful
         when cleaning up relationship metadata or before reshaping traversal rules.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/PivotId'
         - $ref: '#/components/parameters/DryRun'
@@ -1089,8 +991,6 @@ paths:
                 $ref: '#/components/schemas/DeleteReport'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/tables/{tableId}/options:
@@ -1103,8 +1003,6 @@ paths:
 
         The payload is enriched with resolved field details so UI clients do not need to separately map
         ids back to field names when rendering visible columns, field order, or related presentation state.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       responses:
@@ -1116,8 +1014,6 @@ paths:
                 $ref: '#/components/schemas/TableOptions'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     put:
@@ -1129,8 +1025,6 @@ paths:
 
         This is the write surface for display-oriented metadata such as visible fields and ordering. It
         does not change the physical tenant schema.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -1148,8 +1042,6 @@ paths:
                 $ref: '#/components/schemas/TableOptions'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/tables/{tableId}/navigation-options:
@@ -1162,8 +1054,6 @@ paths:
 
         Navigation options are read-oriented metadata that help clients move from one table into related
         records. The response includes resolved names so consumers can render the options directly.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       responses:
@@ -1180,8 +1070,6 @@ paths:
                       $ref: '#/components/schemas/NavigationOption'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -1193,8 +1081,6 @@ paths:
 
         Besides storing metadata, this operation also enqueues a managed-index job for the target table so
         the supporting index infrastructure can be applied asynchronously when needed.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -1235,8 +1121,6 @@ paths:
                   created_at: "2026-07-13T10:20:00Z"
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/navigation-options/{navigationOptionId}:
@@ -1248,8 +1132,6 @@ paths:
         Deletes a stored navigation option.
 
         Use this when a navigation path is no longer valid or no longer desirable in downstream clients.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/NavigationOptionId'
       responses:
@@ -1257,8 +1139,6 @@ paths:
           description: Navigation option deleted
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/tenants/{tenantId}/schema-change-log:
@@ -1271,8 +1151,6 @@ paths:
 
         This history includes logical metadata changes and physical schema work so operators can inspect
         how the tenant model evolved over time.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -1289,8 +1167,6 @@ paths:
                       $ref: '#/components/schemas/SchemaChange'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/tenants/{tenantId}/index-jobs:
     get:
       tags: [index-jobs]
@@ -1301,8 +1177,6 @@ paths:
 
         Use this to inspect pending, applied, or failed async index work created by navigation or other
         schema-management actions.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -1319,8 +1193,6 @@ paths:
                       $ref: '#/components/schemas/IndexJob'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
     post:
       tags: [index-jobs]
       operationId: createIndexJob
@@ -1332,8 +1204,6 @@ paths:
         work should be handled by the worker rather than inline with the original request.
 
         The service currently accepts managed job types such as `navigation`, `search`, and `repair`.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -1376,8 +1246,6 @@ paths:
                   dedupe_key: 7ab8b76f3ce96ca9da6dc43f0c3f9d0e3ecfb650
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/index-jobs/{jobId}:
@@ -1389,8 +1257,6 @@ paths:
         Returns one managed-index job by id.
 
         This is useful for polling worker-owned progress after enqueueing or retrying an index job.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
@@ -1405,8 +1271,6 @@ paths:
                     $ref: '#/components/schemas/IndexJob'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/index-jobs/{jobId}/retry:
@@ -1422,8 +1286,6 @@ paths:
 
         Retrying does not execute the index inline on the request path; it only reschedules the job for
         the background worker.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
@@ -1455,8 +1317,6 @@ paths:
                   dedupe_key: 7ab8b76f3ce96ca9da6dc43f0c3f9d0e3ecfb650
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
   /v1/tenants/{tenantId}/schema-migrations:
@@ -1469,8 +1329,6 @@ paths:
 
         This is more migration-oriented than the schema-change log and is useful when operators need to
         inspect the physical schema lifecycle rather than high-level change events alone.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -1487,8 +1345,6 @@ paths:
                       $ref: '#/components/schemas/TenantSchemaMigration'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
   /v1/admin/reconcile:
     get:
       tags: [reconcile]
@@ -1499,8 +1355,6 @@ paths:
 
         This is an administrative repair-oriented endpoint. In addition to reporting mismatches, it can
         schedule managed-index repair jobs when expected secondary indexes are missing from tenant schemas.
-      security:
-        - bearerAuth: []
       responses:
         '200':
           description: Reconciliation report
@@ -1511,8 +1365,6 @@ paths:
                 properties:
                   report:
                     $ref: '#/components/schemas/ReconcileReport'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '500':
           description: Reconciliation failed
           content:
@@ -1520,14 +1372,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: opaque
-      description: >
-        Required for /v1 routes when auth mode is set to token.
-        In local development, auth may be disabled entirely.
   parameters:
     TenantId:
       name: tenantId
@@ -1603,12 +1447,6 @@ components:
   responses:
     BadRequest:
       description: Invalid input, invalid id, or failed domain validation.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ErrorEnvelope'
-    Unauthorized:
-      description: Missing or invalid bearer token.
       content:
         application/json:
           schema:

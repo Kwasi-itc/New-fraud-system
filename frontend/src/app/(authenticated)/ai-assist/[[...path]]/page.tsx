@@ -1,4 +1,4 @@
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 import { AiAssistWorkspace } from "@/components/ai-assist/workspace";
 import { redirect } from "next/navigation";
 
@@ -9,13 +9,8 @@ export default async function AiAssistRoute({
   params: Promise<{ path?: string[] }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const identity = await platformSession();
-  if (!identity?.session.capabilities?.includes("adaptation:read"))
-    return (
-      <p role="alert" className="p-6 text-sm text-slate-600">
-        You do not have permission to view AI Assist.
-      </p>
-    );
+  const identity = await currentWorkspace();
+  if (!identity) redirect("/tenants");
   const { session } = identity;
   const { path = [] } = await params;
   const search = await searchParams;

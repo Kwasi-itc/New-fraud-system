@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 
 import type { ASTNodeDTO } from "@/lib/decision-engine-api";
-import { platformSession, privateHeaders } from "@/lib/server/auth";
+import { currentWorkspace, privateHeaders } from "@/lib/server/workspace";
 import { getRuleAssistantProvider } from "@/lib/server/rule-assistant/provider";
 import {
   RuleAssistantError,
@@ -30,7 +30,6 @@ function fail(status: number, code: string, message: string) {
 
 async function fetchScenarioMetadata(
   baseUrl: string,
-  accessToken: string,
   tenantId: string,
   scenarioId: string
 ): Promise<{ name: string; trigger_object_type: string } | null> {
@@ -39,7 +38,7 @@ async function fetchScenarioMetadata(
     {
       headers: {
         Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        "X-Tenant-ID": tenantId,
       },
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
@@ -62,7 +61,6 @@ async function fetchScenarioMetadata(
 
 async function validateFormulaUpstream(
   baseUrl: string,
-  accessToken: string,
   tenantId: string,
   scenarioId: string,
   formula: ASTNodeDTO
@@ -74,7 +72,7 @@ async function validateFormulaUpstream(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        "X-Tenant-ID": tenantId,
       },
       body: JSON.stringify({ formula }),
       cache: "no-store",
@@ -108,9 +106,9 @@ export async function POST(request: Request) {
     return fail(403, "invalid_origin", "Invalid request origin.");
   }
 
-  const identity = await platformSession();
+  const identity = await currentWorkspace();
   if (!identity) {
-    return fail(401, "unauthorized", "Sign in required.");
+    return fail(400, "missing_tenant", "Select a tenant.");
   }
 
   const decisionEngineBase = process.env.DECISION_ENGINE_SERVICE_URL?.replace(/\/$/, "");
@@ -150,7 +148,6 @@ export async function POST(request: Request) {
 
   const scenarioMeta = await fetchScenarioMetadata(
     decisionEngineBase,
-    identity.access_token,
     tenantId,
     scenarioId
   );
@@ -187,7 +184,6 @@ export async function POST(request: Request) {
     let draft = await provider.generateRule(baseInput, request.signal);
     let validation = await validateFormulaUpstream(
       decisionEngineBase,
-      identity.access_token,
       tenantId,
       scenarioId,
       draft.formula
@@ -208,7 +204,6 @@ export async function POST(request: Request) {
       );
       validation = await validateFormulaUpstream(
         decisionEngineBase,
-        identity.access_token,
         tenantId,
         scenarioId,
         draft.formula

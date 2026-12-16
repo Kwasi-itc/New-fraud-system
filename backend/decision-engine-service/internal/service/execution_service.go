@@ -448,7 +448,7 @@ func (s ExecutionService) GetClientAsyncDecisionExecution(ctx context.Context, t
 	if err != nil {
 		return execution.AsyncDecisionExecution{}, err
 	}
-	if item.ClientOwnerID != client.String() {
+	if !principal.Workspace && item.ClientOwnerID != client.String() {
 		return execution.AsyncDecisionExecution{}, pgx.ErrNoRows
 	}
 	return item, nil

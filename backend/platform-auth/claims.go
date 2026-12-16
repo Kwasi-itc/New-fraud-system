@@ -31,6 +31,7 @@ type Claims struct {
 }
 type PlatformClaims = Claims
 type Principal struct {
+	Workspace    bool // Open request scope. No credentials, session or account.
 	Type         PrincipalType
 	Subject      string
 	TenantID     uuid.UUID
@@ -45,7 +46,7 @@ type Principal struct {
 	Admin bool
 }
 
-func (p Principal) Can(capability string) bool { return p.Capabilities[capability] }
+func (p Principal) Can(capability string) bool { return p.Workspace || p.Capabilities[capability] }
 func (p Principal) IsHuman() bool              { return p.Type == PrincipalUser }
 func (p Principal) IsClient() bool             { return p.Type == PrincipalClient }
 func (p Principal) IsService() bool            { return p.Type == PrincipalService }

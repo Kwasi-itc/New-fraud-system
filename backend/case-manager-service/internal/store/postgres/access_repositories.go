@@ -54,7 +54,7 @@ func (r MembershipRepository) Put(ctx context.Context, m casepkg.InboxUser) (cas
 			return m, err
 		}
 		if !active {
-			return m, casepkg.Invalid("inbox member must be an active tenant investigator")
+			return m, casepkg.Invalid("inbox member must be a case profile in this tenant")
 		}
 	}
 	err := r.db.QueryRow(ctx, `INSERT INTO case_manager.inbox_users(id,tenant_id,inbox_id,user_id,auto_assign_enabled,created_at,capacity) VALUES($1,$2,$3,$4,$5,$6,$7)
@@ -85,7 +85,7 @@ func (r MembershipRepository) activeIdentity(ctx context.Context, tenant uuid.UU
 		return false, nil
 	}
 	var active bool
-	err = r.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.case_actors_v1 WHERE tenant_id=$1 AND user_id=$2)`, tenant, id).Scan(&active)
+	err = r.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM case_manager.profiles WHERE tenant_id=$1 AND user_id=$2)`, tenant, id).Scan(&active)
 	return active, err
 }
 
@@ -94,9 +94,9 @@ func (r ContributorRepository) Add(ctx context.Context, tenantID, caseID uuid.UU
 	return err
 }
 func (r ContributorRepository) List(ctx context.Context, tenantID, caseID uuid.UUID) ([]casepkg.Contributor, error) {
-	rows, err := r.db.Query(ctx, `SELECT c.user_id,COALESCE(u.display_name,''),c.created_at
+	rows, err := r.db.Query(ctx, `SELECT c.user_id,COALESCE(u.display_name,'Anonymous'),coalesce(u.email,''),coalesce(u.profile_picture_url,''),c.created_at
 	FROM case_manager.case_contributors c
-	LEFT JOIN identity.users u ON u.id::text=c.user_id
+	LEFT JOIN case_manager.profiles u ON u.tenant_id=c.tenant_id AND u.user_id::text=c.user_id
 	WHERE c.tenant_id=$1 AND c.case_id=$2 ORDER BY c.created_at,c.user_id`, tenantID, caseID)
 	if err != nil {
 		return nil, err
@@ -105,7 +105,7 @@ func (r ContributorRepository) List(ctx context.Context, tenantID, caseID uuid.U
 	out := []casepkg.Contributor{}
 	for rows.Next() {
 		var c casepkg.Contributor
-		if err := rows.Scan(&c.UserID, &c.Name, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.UserID, &c.Name, &c.Email, &c.PictureURL, &c.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -118,7 +118,7 @@ func (r ContributorRepository) ResolveNames(ctx context.Context, tenantID uuid.U
 	if len(userIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.db.Query(ctx, `SELECT u.id::text,COALESCE(u.display_name,'') FROM identity.memberships m JOIN identity.users u ON u.id=m.user_id WHERE m.tenant_id=$1 AND u.id::text = ANY($2)`, tenantID, userIDs)
+	rows, err := r.db.Query(ctx, `SELECT u.user_id::text,u.display_name FROM case_manager.profiles u WHERE u.tenant_id=$1 AND u.user_id::text = ANY($2)`, tenantID, userIDs)
 	if err != nil {
 		return out, err
 	}

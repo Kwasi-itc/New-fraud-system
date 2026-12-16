@@ -59,15 +59,11 @@ func (h WorkflowAuthoringHandler) Handle(c *gin.Context) {
 	a := workflow.AuthoringActor{UserID: p.Subject, SessionID: p.SessionID.String(), Version: p.AuthzVersion}
 
 	t, sc := c.Param("tenantId"), c.Param("scenarioId")
-	for _, id := range []string{t, sc, a.UserID, a.SessionID} {
+	for _, id := range []string{t, sc, a.UserID} {
 		if v, e := uuid.Parse(id); e != nil || v == uuid.Nil {
 			authoringError(c, 400, authoringCodeInvalidRequest, "Invalid identity or resource ID.", nil)
 			return
 		}
-	}
-	if a.Version < 1 {
-		authoringError(c, 403, authoringCodeMembershipRequired, "Current membership required.", nil)
-		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()

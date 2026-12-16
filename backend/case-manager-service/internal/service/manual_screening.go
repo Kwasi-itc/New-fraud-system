@@ -22,7 +22,7 @@ func (s CaseService) InvestigateManualScreening(ctx context.Context, in ManualSc
 	if err != nil {
 		return casepkg.Case{}, err
 	}
-	if p.Kind != access.User || p.SessionID == uuid.Nil {
+	if p.Kind != access.User {
 		return casepkg.Case{}, casepkg.ErrForbidden
 	}
 	if err := requireIDs(in.ScreeningID, in.InboxID); err != nil {

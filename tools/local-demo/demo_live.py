@@ -1,26 +1,4 @@
-"""Outage handling, status file and pid file of `demo.sh live` (standard library only).
-
-Why this exists: on 2026-12-07 the generator stopped after 13 consecutive `POST /oauth/token 401`.
-The client assertion is signed on the HOST (backend/auth-service/scripts/client-proof.mjs: iat = host
-now, exp = iat + 60 s) and verified inside the Docker VM with a 5 s leeway
-(backend/platform-auth/client_keys.go, VerifyClientAssertion). After the laptop slept, the host clock
-ran minutes ahead of the Docker VM clock, so every proof was refused with `invalid_client` (the token
-endpoint answers that for every denial cause). The old loop stopped after 20 failed decisions. Now an
-outage is a degraded state: new submissions pause, a retry is attempted with exponential backoff,
-the clock difference read from the gateway's Date header is reported, and the generator gives up
-only after a configurable period of continuous failure or on an error that retrying cannot fix.
-
-States:
-  running   every generated record is submitted (bounded by MAX_IN_FLIGHT; extra records are dropped).
-  degraded  generated records are dropped, not queued, so no backlog builds up and nothing replays a
-            burst after recovery; one record at a time is let through as a retry ("probe") when the
-            backoff delay has passed. Backoff: 1 s doubling to a cap of 60 s, each delay jittered
-            down to half (so several generators do not retry in lockstep).
-  stopped   Ctrl-C / SIGTERM, --duration reached, or give-up.
-
-Give-up: immediately on a non-healable failure (see `classify`), otherwise when the generator has been
-degraded continuously for --give-up-after minutes (0 = never).
-"""
+"""Live demo traffic with bounded retries during temporary service outages."""
 
 from __future__ import annotations
 
@@ -35,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from demo_http import ClientConfigError, DemoError, HttpError, TokenExchangeError, TransportError
+from demo_http import ClientConfigError, DemoError, HttpError, TransportError
 
 UTC = timezone.utc
 BACKOFF_BASE_SECONDS = 1.0
@@ -63,40 +41,10 @@ def _short(text: str, limit: int = 300) -> str:
 
 
 def classify(exc: BaseException) -> Failure:
-    """Healable: the same request can succeed later without anyone changing the demo's configuration.
-
-    Non-healable (the generator gives up at once):
-      * ClientConfigError: the client key directory or its files are missing, or the proof script fails.
-      * token endpoint 400 (invalid_scope / invalid_request): the client asks for something it is not allowed.
-      * service 403: the token lacks a scope for the call, or the tenant is not permitted (an authorization
-        decision, not an outage).
-      * service 404: the tenant, table or route does not exist (nginx answers 404 for unknown /services/
-        paths from its static config; a restarting upstream gives 502 instead).
-      * service 400/422 and other 4xx not listed below: the API rejects the request the generator built,
-        which it would build the same way again.
-      * any non-DemoError exception: a bug in the generator.
-    Healable (degraded state, backoff, give-up only after --give-up-after):
-      * token endpoint 401 invalid_client: clock skew (named when the Date header shows it), or a client or
-        key deactivated by an administrator (cannot be told apart from the response; seed re-registers keys).
-      * service 401 after one re-authentication.
-      * 408, 409, 425, 429 and every 5xx, from the token endpoint or a service.
-      * TransportError: connection refused/reset, timeout, broken response (a container being recreated).
-      * other DemoError (for example a proof script timeout).
-    Missing tenant state in .local/demo/state.json is detected before the loop starts and stops the
-    command with the seed hint."""
+    """Retry outages and transient conflicts. Stop on invalid requests or missing tenant configuration."""
     if isinstance(exc, ClientConfigError):
         return Failure("client_configuration", False, _short(str(exc)))
-    if isinstance(exc, TokenExchangeError):
-        detail = _short(exc.body, 200)
-        if exc.status == 401:
-            cause = exc.skew_note or "clock skew beyond 5 s, or the client or its key was deactivated"
-            return Failure("token_rejected", True, f"token endpoint refused the client proof (HTTP 401 {detail}); {cause}")
-        if exc.status in (408, 409, 425, 429) or exc.status >= 500:
-            return Failure("token_endpoint_unavailable", True, f"token endpoint HTTP {exc.status} {detail}")
-        return Failure("token_request_invalid", False, f"token endpoint HTTP {exc.status} {detail}")
     if isinstance(exc, HttpError):
-        if exc.status == 401:
-            return Failure("unauthorized", True, _short(str(exc)))
         if exc.status == 403:
             return Failure("forbidden", False, _short(str(exc)))
         if exc.status == 404:

@@ -39,6 +39,9 @@ func HTTPError(err error) (int, string) {
 // CheckCapability calls the identity-owned current-authority contract.
 // Only mutations request locks, and their caller must supply its existing transaction.
 func CheckCapability(ctx context.Context, q Queryer, p Principal, capability string, lock bool) error {
+	if p.Workspace && p.TenantID != uuid.Nil {
+		return nil
+	}
 	if !p.IsHuman() || !p.Can(capability) || p.TenantID == uuid.Nil || p.SessionID == uuid.Nil || p.AuthzVersion < 1 {
 		return Forbidden()
 	}

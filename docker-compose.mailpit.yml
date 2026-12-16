@@ -21,20 +21,5 @@ services:
       start_period: 5s
       retries: 10
 
-  auth-service:
-    environment:
-      AUTH_INVITATIONS_ENABLED: "true"
-      AUTH_INVITATION_KEY: ${AUTH_INVITATION_KEY:?Run node docker/setup-mailpit.mjs first}
-      AUTH_APP_ORIGIN: ${MAILPIT_APP_ORIGIN:?Run node docker/setup-mailpit.mjs first}
-      AUTH_SMTP_ADDR: mailpit:1025
-      AUTH_SMTP_FROM: access@example.test
-      AUTH_SMTP_USERNAME: ""
-      AUTH_SMTP_PASSWORD: ""
-      AUTH_SMTP_LOCAL_CAPTURE: "true"
-      AUTH_INVITATION_ALLOW_HTTP_CAPTURE: "true"
-    depends_on:
-      mailpit:
-        condition: service_healthy
-
 volumes:
   mailpit_data:

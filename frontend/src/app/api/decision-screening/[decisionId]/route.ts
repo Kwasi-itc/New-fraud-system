@@ -1,17 +1,17 @@
-import { platformSession, privateHeaders } from "@/lib/server/auth";
+import { currentWorkspace, privateHeaders } from "@/lib/server/workspace";
 
 export async function GET(_request: Request, context: { params: Promise<{ decisionId: string }> }) {
   const fail = (status: number, error: string) => Response.json({ error }, { status, headers: privateHeaders });
   try {
-    const identity = await platformSession();
-    if (!identity) return fail(401, "Sign in required.");
+    const identity = await currentWorkspace();
+    if (!identity) return fail(400, "Select a tenant.");
     const { decisionId } = await context.params;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decisionId)) return fail(400, "Invalid decision.");
     const base = process.env.DECISION_ENGINE_SERVICE_URL;
     if (!base) return fail(503, "Screening access is unavailable.");
     const s = identity.session;
     const response = await fetch(`${base.replace(/\/$/, "")}/internal/screening-authoring/tenants/${encodeURIComponent(s.tenant_id)}/decisions/${decisionId}/screenings`, {
-      headers: { Authorization: `Bearer ${identity.access_token}` },
+      headers: { "X-Tenant-ID": identity.session.tenant_id },
       cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) return fail([401,403].includes(response.status) ? 403 : 503, "Screening results are unavailable.");

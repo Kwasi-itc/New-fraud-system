@@ -3,7 +3,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const scalable = new Set([
-  'frontend', 'auth-service', 'data-model-service', 'data-model-worker',
+  'frontend', 'data-model-service', 'data-model-worker',
   'ingestion-service', 'ingestion-worker', 'decision-engine-service', 'decision-engine-worker',
   'case-manager-service', 'case-manager-worker',
   'screening-service', 'screening-worker', 'screening-case-delivery-worker',
@@ -27,8 +27,6 @@ function servicePool(name, service, trainerJobs, reviewerJobs) {
   const env = service.environment ?? {};
   const databasePool = urlPool(env.DATABASE_URL);
   switch (name) {
-    case 'auth-service': return 5;
-    case 'keycloak': return positiveInteger(env.KC_DB_POOL_MAX_SIZE);
     case 'anomaly-trainer': return 2 + trainerJobs;
     case 'screening-source-worker': return 4;
     // Scheduler scan, manual listener and reservation, plus one per active review.
@@ -56,7 +54,7 @@ function servicePool(name, service, trainerJobs, reviewerJobs) {
       return primary + privateLists;
     }
     default:
-      if (name.endsWith('-migrate') || name === 'keycloak-db-init') return 0;
+      if (name.endsWith('-migrate')) return 0;
       return Object.entries(env).some(([key, value]) => value && /DATABASE_URL(?:_FILE)?$/.test(key)) ? undefined : 0;
   }
 }
@@ -68,7 +66,7 @@ const backgroundServices = new Set([
 ]);
 
 export function replicaBudget(services, {
-  schema, legacy, maxConnections, reservedConnections, trainerJobs = 8, reviewerJobs = 10,
+  maxConnections, reservedConnections, trainerJobs = 8, reviewerJobs = 10,
   liveReserve = 30, decisionJobBudget, reportingBudget,
 }) {
   if (!Number.isSafeInteger(maxConnections) || maxConnections < 1 ||
@@ -85,10 +83,6 @@ export function replicaBudget(services, {
     }
     highestRequested = Math.max(highestRequested, count);
   }
-  if (counts.get('auth-service') > 1 && (schema !== 9 || legacy)) {
-    throw new Error('Complete the Auth v9 cutover with one replica before adding Auth replicas.');
-  }
-
   let required = 0;
   let background = 0;
   let decisionJobs = 0;
@@ -167,7 +161,7 @@ function jobLimit(service, hostRoot, target, key, max) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [schema, legacy, maxConnections, reservedConnections] = process.argv.slice(2).map(Number);
+  const [maxConnections, reservedConnections] = process.argv.slice(2).map(Number);
   let model;
   try {
     model = JSON.parse(readFileSync(0, 'utf8'));
@@ -176,11 +170,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   }
   try {
-    const hostRoot = process.argv[6];
+    const hostRoot = process.argv[4];
     const trainerJobs = jobLimit(model.services['anomaly-trainer'], hostRoot, '/etc/anomaly-trainer/service.json', 'max_concurrent_jobs', 8);
     const reviewerJobs = jobLimit(model.services['adaptation-review-service'], hostRoot, '/etc/adaptation-review/service.json', 'max_concurrent_tenants', 10);
     const budget = replicaBudget(model.services, {
-      schema, legacy, maxConnections, reservedConnections, trainerJobs, reviewerJobs,
+      maxConnections, reservedConnections, trainerJobs, reviewerJobs,
       liveReserve: process.env.EC2_LIVE_CONNECTION_RESERVE,
       decisionJobBudget: process.env.EC2_DECISION_JOB_BUDGET,
       reportingBudget: process.env.EC2_REPORTING_CONNECTION_BUDGET,

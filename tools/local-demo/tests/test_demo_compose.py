@@ -20,7 +20,7 @@ class DemoComposeTest(unittest.TestCase):
         env.update(overrides)
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Path(tmp) / 'compose.env'
-            fixture.write_text('COMPOSE_PROFILES=local-idp,anomaly-trainer\n'
+            fixture.write_text('COMPOSE_PROFILES=anomaly-trainer\n'
                                'ENABLE_ROLLUP_AGGREGATES=true\n'
                                'ANOMALY_TRAINER_DATABASE_URL=postgres://test@postgres/fraud\n')
             cmd = ['docker', 'compose', '--env-file', str(fixture), '-p', 'demo-config-test']
@@ -32,6 +32,7 @@ class DemoComposeTest(unittest.TestCase):
 
     def test_direct_rollup_reads_for_api_and_worker(self):
         model = self.model()
+        self.assertTrue({"auth-service", "auth-migrate", "keycloak"}.isdisjoint(model))
         for service in ('ingestion-service', 'ingestion-worker', 'decision-engine-service', 'decision-engine-worker'):
             self.assertEqual(model[service]['ENABLE_ROLLUP_AGGREGATES'], 'true')
         for service in ('decision-engine-service', 'decision-engine-worker'):

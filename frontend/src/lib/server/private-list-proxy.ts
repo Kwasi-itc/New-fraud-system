@@ -1,5 +1,5 @@
 import "server-only";
-import { platformSession } from "./auth";
+import { currentWorkspace } from "./workspace";
 import { failure, relay, privateHeaders } from "./case-proxy";
 
 export async function privateListProxy(request: Request, path: string[] = []) {
@@ -22,13 +22,13 @@ export async function privateListProxy(request: Request, path: string[] = []) {
     body = Buffer.concat(chunks).toString("utf8");
   }
   try {
-    const session = await platformSession();
-    if (!session) return failure("Sign in to manage private lists.", 401);
+    const session = await currentWorkspace();
+    if (!session) return failure("Select a tenant.", 400);
     const base = process.env.SCREENING_SERVICE_URL;
     if (!base) return failure("Screening is not configured.", 503);
     const query = request.method === "GET" ? new URL(request.url).search : "";
     const result = await fetch(`${base.replace(/\/$/, "")}/v1/private-lists${path.length ? `/${path.join("/")}` : ""}${query}`, {
-      method: request.method, body, headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+      method: request.method, body, headers: { "X-Tenant-ID": session.session.tenant_id, "Content-Type": "application/json" },
       cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(60000),
     });
     if (action === "artifact" && result.ok) return new Response(await result.arrayBuffer(), { status: 200, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": 'attachment; filename="original-upload.txt"', "X-Content-Type-Options": "nosniff", "X-Artifact-SHA256": result.headers.get("X-Artifact-SHA256") ?? "" } });

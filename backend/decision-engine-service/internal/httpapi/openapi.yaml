@@ -48,12 +48,10 @@ paths:
     get: &assistRead
       tags: [AI Assist]
       summary: Read AI Assist overview and coverage
-      security: [{adaptationJWT: []}]
       description: Requires human adaptation:read. Tenant-scoped private data; no prompts, raw CLI errors or filesystem paths. Lists are keyset paginated. Evidence records are frozen allowlisted exports.
       responses:
         '200': {description: Saved resource or paginated list}
         '400': {description: Invalid filter or cursor}
-        '401': {description: Human sign-in required}
         '403': {description: Capability denied}
         '404': {description: Resource unavailable}
         '503': {description: AI Assist storage or service unavailable}
@@ -78,7 +76,6 @@ paths:
     post:
       tags: [AI Assist]
       summary: Queue a manual review or a tenant setup suggestion without advancing the automatic checkpoint
-      security: [{adaptationJWT: []}]
       description: Requires current human adaptation:run and adaptation:read. Returns promptly. With mode setup the worker suggests statistical definitions, an anomaly feature set and a starter scenario from the tenant data model and an optional bounded ingestion sample; the result is one pending proposal of kind tenant_setup, never applied automatically. The optional description (at most 4000 bytes) is sent to the configured model provider as untrusted context and is not echoed back. Model calls are opt-in per tenant, so the request is rejected with 409 model_calls_disabled unless a settings row enables them (see settings); the message says an administrator must enable AI Assist for the tenant. One queued/running manual or setup request per tenant. With an empty object the Python service reviews the latest eligible completed hour as of request time. Provide both window_start and window_end to select 1–24 completed UTC hours (end exclusive). Recent ranges wait for the configured ingestion delay. One queued/running manual request per tenant. The automatic schedule and checkpoint remain intact. Identical actor/key/body retries return the same request, including after completion; a changed range with the same key conflicts.
       parameters:
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
@@ -98,7 +95,6 @@ paths:
       responses:
         '202': {description: Durable manual request accepted or identical request replay; contains id status requested_by created_at and eventual run_id}
         '400': {description: Invalid body or idempotency key}
-        '401': {description: Human sign-in required}
         '403': {description: Current authority denied}
         '409': {description: Another manual or setup request is queued/running (run_already_requested), this idempotency key was used for a different body (idempotency_conflict), or model calls are disabled for the tenant (model_calls_disabled)}
         '503': {description: AI Assist storage unavailable}
@@ -185,8 +181,7 @@ paths:
     post:
       tags: [AI Assist]
       summary: Reject proposal or request a scheduled revision
-      security: [{adaptationJWT: []}]
-      description: Requires adaptation:read and current adaptation:review. Actor comes from the verified principal. Saving a revision request does not immediately invoke Codex.
+      description: The workspace supplies the attribution key. Saving a revision request does not immediately invoke Codex.
       parameters:
         - &assistKey {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -204,7 +199,6 @@ paths:
     post:
       tags: [AI Assist]
       summary: Atomically approve into one editable unpublished draft
-      security: [{adaptationJWT: []}]
       description: Requires adaptation:read, adaptation:approve and scenarios:write. Not for tenant_setup proposals (409 unsupported_proposal_kind). Revalidates current model before locking. Saves draft, approval and receipt together; never publishes or changes live pointer.
       parameters: [*assistKey]
       requestBody:
@@ -226,7 +220,6 @@ paths:
     post:
       tags: [AI Assist]
       summary: Accept or reject one item of a tenant setup suggestion
-      security: [{adaptationJWT: []}]
       description: Requires adaptation:read and current adaptation:review. Optimistic concurrency through expected_version (the item's version; 0 before its first decision). Applied items are final. When every item is rejected or applied the suggestion closes (approved when anything was applied, otherwise rejected). Identical retries with the same Idempotency-Key replay the saved response.
       parameters: [*assistKey]
       requestBody:
@@ -245,7 +238,6 @@ paths:
     post:
       tags: [AI Assist]
       summary: Apply the accepted items of one section of a tenant setup suggestion
-      security: [{adaptationJWT: []}]
       description: |
         Requires adaptation:read and current adaptation:approve; the scenario section also requires scenarios:write and the
         feature_set section the anomaly registry's anomaly-models:write. Apply in order:
@@ -279,7 +271,6 @@ paths:
     get:
       tags: [Rule packs]
       summary: List the starter rule packs
-      security: [{adaptationJWT: []}]
       description: Requires human scenarios:read. Packs are versioned, tenant-agnostic rule templates embedded in the service (README "Starter rule packs").
       responses:
         '200':
@@ -299,7 +290,6 @@ paths:
     get:
       tags: [Rule packs]
       summary: Read one rule pack and the tenant tables ranked for it
-      security: [{adaptationJWT: []}]
       description: Requires human scenarios:read. Reads the tenant's current data model to rank tables by the rules the suggested field mapping makes available.
       responses:
         '200':
@@ -315,7 +305,6 @@ paths:
     post:
       tags: [Rule packs]
       summary: Bind a pack to tenant fields and validate it without writing anything
-      security: [{adaptationJWT: []}]
       description: |
         Requires human scenarios:read. An empty object_type picks the best-ranked table; omitted roles use the suggested
         mapping (a field fills a role only when its name and type match; the person confirms). Omitted rules select every
@@ -345,7 +334,6 @@ paths:
     post:
       tags: [Rule packs]
       summary: Import a pack as a pending setup proposal (no model call)
-      security: [{adaptationJWT: []}]
       description: |
         Requires human scenarios:write and adaptation:read (checked against current authority). Re-runs the preview and
         stores a tenant_setup proposal with source rule_pack, no AI Assist run, generator provider "none" and model
@@ -378,7 +366,6 @@ paths:
     get:
       tags: [Rule packs]
       summary: List the tenant's rule-pack imports, newest first
-      security: [{adaptationJWT: []}]
       description: Requires human adaptation:read. Keyset pagination over the partial index on rule-pack proposals.
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
@@ -403,13 +390,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AdaptationSettings'}
-        '401': {description: Human sign-in required}
         '403': {description: Capability denied}
         '503': {description: AI Assist storage unavailable}
     put:
       tags: [AI Assist]
       summary: Enable or disable model calls for this tenant (audited)
-      security: [{adaptationJWT: []}]
       description: Requires human adaptation:read and current clients:approve-sensitive (held by Tenant Administrators and the tenant-scoped Platform Administrator), because enabling sends tenant evidence to an external model provider. expected_version 0 creates the tenant's first settings row; a concurrent first write loses with 409. The row and one audit event (actor from the signed identity, previous and new state, reason, resulting version) are written in one transaction. While disabled, no manual or setup request is accepted and the worker makes no model call (no tenant evidence leaves the deployment) for this tenant; scheduled reviews are not dispatched.
       requestBody:
         required: true
@@ -441,7 +426,6 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AdaptationSettingEventPage'}
         '400': {description: Invalid limit, unknown parameter or cursor}
-        '401': {description: Human sign-in required}
         '403': {description: Capability denied}
   /internal/workflow-authoring/tenants/{tenantId}/scenarios/{scenarioId}:
     parameters:
@@ -451,13 +435,12 @@ paths:
       tags: [Workflows]
       summary: List the scenario's authorable structured workflow rules
       description: |
-        Private BFF boundary for the workflow editor. Requires a human platform session with `workflows:read`
+        Workflow editor endpoint for the selected tenant.
         (route policy, then re-checked against current membership, session and authz version). Rules that route
         to an inbox are listed only when the caller can access that inbox; rules without an inbox
         (`do_nothing`, `set_risk_signal`) are listed for any caller with `workflows:read`. Rules are returned in
         evaluation order. Active structured rules this contract cannot represent are counted in `other_rules`,
         kept and still evaluated.
-      security: [{adaptationJWT: []}]
       responses:
         '200':
           description: Authorable rules
@@ -494,7 +477,6 @@ paths:
         recreate it. New continuing `set_risk_signal` rules are evaluated before existing rules; other new rules
         after them. Existing rules are never reordered. Risk-signal subjects are validated against the
         scenario's trigger object in the current tenant data model (503 when it cannot be read).
-      security: [{adaptationJWT: []}]
       requestBody:
         required: true
         content:
@@ -510,7 +492,7 @@ paths:
           description: '`invalid_request`, `workflow_rule_invalid` (rule, condition or subject expression), `workflow_rule_id_mismatch`'
           content: {application/json: {schema: {$ref: '#/components/schemas/WorkflowAuthoringError'}}}
         '403':
-          description: '`human_operator_required`, `membership_required`, `workflow_access_denied`, `authorization_denied`'
+          description: 'Resource outside the selected scope'
           content: {application/json: {schema: {$ref: '#/components/schemas/WorkflowAuthoringError'}}}
         '404':
           description: '`scenario_not_found`'
@@ -537,7 +519,6 @@ paths:
       tags: [Workflows]
       summary: Delete one authored workflow rule (audited)
       description: Requires `workflows:write`; case rules also require inbox access. Deletes the rule and all its actions (case and risk-signal). Risk signals already written stay until they expire.
-      security: [{adaptationJWT: []}]
       requestBody:
         required: true
         content:
@@ -584,7 +565,6 @@ paths:
       tags: [Screening and Scoring]
       summary: Read scenario screening rules and tenant-authorized provider choices
       description: Private BFF boundary. Current auth-owned membership and scenario/inbox access are checked before reading rules or source metadata. Returns explicit provider profiles and only entitled global/own-tenant dataset refs. Existing v1 rules retain OpenSanctions identity; internal v2 configuration is explicit. No inline capability is enabled.
-      security: [{screeningAuthoringBearer: []}]
       responses:
         '200': {description: Rules, mapped fields, capabilities and provider/dataset choices}
         '403': {description: Current membership or scenario access denied}
@@ -601,7 +581,6 @@ paths:
       tags: [Screening and Scoring]
       summary: Save an audited scenario screening rule with explicit provider selection
       description: Existing strict authoring rule fields apply. Internal selection requires provider internal-watchlists, profile exact-name-v1 or name-fuzzy-v1, and 1-500 unique dataset_selection refs with scope global or tenant and a stable id. A tenant ref's owner comes from verified scope. Threshold is profile-specific; fuzzy minimum is 50. Every dataset must be entitled and published. Unsupported provider/profile/fields, NER for internal matching and forced outcomes are rejected. Existing updated_at conflict checks, current administrator role and inbox authorization remain mandatory. Provider selection is persisted into the execution request and revalidated at actual intake/worker execution.
-      security: [{screeningAuthoringBearer: []}]
       requestBody:
         required: true
         content:
@@ -619,8 +598,7 @@ paths:
       - {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}
     get:
       summary: Read current linked-resource investigator review eligibility
-      description: Requires the original signed human JWT and current tenant, case, inbox and exact resource access. Service credentials cannot authorize this route.
-      security: [{investigatorJWT: []}]
+      description: The resource must be linked to the case in the selected tenant.
       parameters:
         - {name: resource_id, in: query, required: true, schema: {type: string}}
       responses:
@@ -630,13 +608,11 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/InvestigatorReviewState'}
         '400': {description: Invalid identifiers}
-        '401': {description: Invalid investigator session}
         '403': {description: Current case or resource access denied}
         '500': {description: Owner state could not be read}
     post:
       summary: Record the first human review with atomic case history
-      description: Open linked case and active inbox required. Findings are trimmed and limited to 10000 UTF-8 bytes. Original actor is verified from JWT; extra fields are rejected. Retry uncertain responses with the identical operation ID and payload. Human review does not change case lifecycle or machine outcome.
-      security: [{investigatorJWT: []}]
+      description: Open linked case and active inbox required. Findings are trimmed and limited to 10000 UTF-8 bytes. Retry uncertain responses with the identical operation ID and payload. Human review does not change case lifecycle or machine outcome.
       requestBody:
         required: true
         content:
@@ -658,7 +634,6 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/InvestigatorReviewState'}
         '400': {description: Invalid command or case lifecycle}
-        '401': {description: Invalid investigator session}
         '403': {description: Current case or resource access denied}
         '409': {description: Stale state or conflicting operation}
         '500': {description: Database failure or uncertain acknowledgement. Retry the same operation to determine the committed result.}
@@ -724,7 +699,7 @@ paths:
                 required: [features]
                 properties:
                   features: {$ref: '#/components/schemas/TenantFeatures'}
-        '403': {description: Missing scenarios:read, service principal or tenant mismatch}
+        '403': {description: Tenant or resource scope mismatch}
   /v1/rule-functions:
     get:
       tags: [Validation]
@@ -788,8 +763,7 @@ paths:
         (README "Rule performance"). A case counts once for every rule that hit at least one of its
         decisions in the window. Precision = confirmed_risk / (confirmed_risk + false_positive), null
         below counting.min_resolved_for_precision resolved cases. Also anomaly_score alias bands and
-        scenario totals. Counts only: no case or decision ids. Human principals with scenarios:read
-        (route) and decisions:read (service, 403 otherwise).
+        scenario totals. Counts only: no case or decision ids.
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScenarioId'
@@ -2295,7 +2269,7 @@ paths:
       tags: [Monitors]
       summary: Re-drive a monitor's failed case deliveries
       description: |-
-        Requires monitors:write (human principal of the tenant). Re-queues, oldest first, at most limit (default and
+        Re-queues, oldest first, at most limit (default and
         maximum 200) of the monitor's case deliveries that need attention: failed and not superseded, or pending in a
         failure back-off (they become due now). Each keeps its delivery id and payload, so case-manager answers an
         event it already applied from its receipt and never creates a second case. A row whose signal has since had a
@@ -2318,7 +2292,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/MonitorRedriveResult'}
         '400': {description: 'invalid_request (monitor id, body or limit out of range; error.details.fields locates the field)', content: {application/json: {schema: {$ref: '#/components/schemas/MonitorError'}}}}
-        '403': {description: 'authorization_denied: not a human principal of the tenant with monitors:write'}
+        '403': {description: Tenant or resource scope mismatch}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {description: 'monitors_unavailable (storage not installed or temporarily unavailable)'}
   /v1/tenants/{tenantId}/monitors/{monitorId}/replay:
@@ -2470,7 +2444,7 @@ paths:
       tags: [Monitors]
       summary: Re-drive a signal's failed case deliveries
       description: |-
-        Requires monitors:write (human principal of the tenant). Re-queues the signal's case deliveries that need
+        Re-queues the signal's case deliveries that need
         attention (failed and not superseded, or pending in a failure back-off; at most 100), keeping their delivery
         ids and payloads (case-manager's receipt makes a repeat idempotent). The worker delivers them in sequence order
         (opened before updated before resolved). Same response and rules as the monitor-wide re-drive; the body, if
@@ -2490,7 +2464,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/MonitorRedriveResult'}
         '400': {description: 'invalid_request (signal id or body)', content: {application/json: {schema: {$ref: '#/components/schemas/MonitorError'}}}}
-        '403': {description: 'authorization_denied: not a human principal of the tenant with monitors:write'}
+        '403': {description: Tenant or resource scope mismatch}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {description: 'monitors_unavailable (storage not installed or temporarily unavailable)'}
   /v1/tenants/{tenantId}/monitor-replays:
@@ -2600,7 +2574,7 @@ paths:
       tags: [Monitors]
       summary: Read a monitor signal linked to a case, as of a time
       description: |-
-        Requires cases:read and access to the case and its link to the signal (case-manager authorize_case_access_v1,
+        Requires a case in this tenant and its link to the signal (case-manager authorize_case_access_v1,
         owner monitor). Returns the signal as it stood at as_of (default now): resolved only if it resolved by then;
         otherwise open, with the latest observation ending by as_of as its current values and the breached
         observations ending by as_of as windows_breached, peak_observed and last_breach_window_end. Observations are
@@ -2642,12 +2616,11 @@ paths:
       tags: [Internal]
       summary: Read a submission's status (anomaly trainer)
       description: |-
-        Service principals only, capability anomaly-models:submit; the path tenant must equal the token tenant. Answers
+        Use the selected tenant in the path. Answers
         whether the engine accepted the submission (parity passed on submission; fixed at submission), its current
         model status, checksum and the training request it was submitted for. 404 when the tenant has no submission
         with the id. The trainer uses it to recover after a crash: an earlier attempt's accepted submission is the
         request's result; a rejected one is ignored and the current attempt submits afresh.
-      security: [{serviceJWT: []}]
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - {name: submissionId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2662,15 +2635,13 @@ paths:
                 properties:
                   submission: {$ref: '#/components/schemas/AnomalySubmissionStatus'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {description: 'authorization_denied (invalid token, or capability not granted to the caller)'}
-        '403': {description: authorization_denied (tenant mismatch or not a service principal)}
+        '403': {description: Tenant or resource scope mismatch}
         '404': {$ref: '#/components/responses/NotFound'}
     put:
       tags: [Internal]
       summary: Submit a trained model artifact (anomaly trainer)
       description: |-
-        Service principals only, with capability anomaly-models:submit (granted to anomaly-trainer, audience
-        urn:fraud:decision-engine-service); the path tenant must equal the token tenant. The body is the exact artifact
+        The anomaly trainer supplies the tenant in the path. The body is the exact artifact
         (tree_ensemble.v1 JSON, schema internal/domain/anomaly/schema/tree_ensemble_v1.schema.json), at most 16 MiB.
         The service checks the sha256 checksum header against the bytes (422 on mismatch), parses and validates the
         artifact against the limits, checks that its feature_set block names this version, content hash and input
@@ -2695,7 +2666,6 @@ paths:
         training_request_has_model, whose error.submission names the accepted one (complete succeeded with it).
         Parity-rejected submissions are kept for audit and do not count. An approximate request requires
         training.approximate = true in the artifact (400). The lease token is never logged or echoed.
-      security: [{serviceJWT: []}]
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - {name: submissionId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -2720,7 +2690,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AnomalySubmissionResult'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {description: Tenant mismatch or not a service principal}
+        '403': {description: Tenant or resource scope mismatch}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
           description: lease_lost, training_request_finished, submission_conflict or training_request_has_model
@@ -2987,7 +2957,7 @@ paths:
       tags: [Anomaly Models]
       summary: Approve a candidate (moves the alias)
       description: |-
-        Requires anomaly-models:approve (human principal; current authority re-checked in the transaction); the
+        The
         verified token subject is the approver. The request must be open (409 otherwise). In one transaction the alias
         points at the candidate, the previous active model is retired (rollback re-activates it through the alias
         rollback route), the approval is approved, the candidate evaluation is approved, the model_approval_pending
@@ -3015,8 +2985,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AnomalyAliasChangeResult'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {description: authorization_denied (no valid token)}
-        '403': {description: 'authorization_denied (missing anomaly-models:approve, service principal or tenant mismatch)'}
+        '403': {description: Tenant or resource scope mismatch}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {description: 'conflict (request not open, revision moved, or the model/version is no longer eligible)'}
   /v1/tenants/{tenantId}/anomaly/approvals/{approvalId}/reject:
@@ -3053,7 +3022,7 @@ paths:
                 properties:
                   approval: {$ref: '#/components/schemas/AnomalyApproval'}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {description: authorization_denied}
+        '403': {description: Tenant or resource scope mismatch}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {description: 'conflict (request not open, or revision moved)'}
   /v1/tenants/{tenantId}/anomaly/models/{modelId}/comparison:
@@ -3106,7 +3075,7 @@ paths:
                   disagreements: {type: array, items: {$ref: '#/components/schemas/AnomalyDisagreement'}}
                   next_cursor: {type: string, nullable: true}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '403': {description: authorization_denied (missing decisions:read or anomaly-models:read)}
+        '403': {description: Tenant or resource scope mismatch}
         '404': {$ref: '#/components/responses/NotFound'}
   /v1/tenants/{tenantId}/anomaly/feature-set-versions/{versionId}/backfills:
     post:
@@ -3181,7 +3150,7 @@ paths:
       tags: [Internal]
       summary: Claim the tenant's oldest pending training request (anomaly trainer)
       description: |-
-        Service principals only, capability anomaly-models:submit; the path tenant must equal the token tenant. First
+        Use the selected tenant in the path. First
         returns the tenant's expired leases to pending (or fails them as lease_expired after max_attempts), then
         leases the oldest pending request (FOR UPDATE SKIP LOCKED: concurrent trainers never get the same request).
         The lease lasts lease_seconds (default parameters.lease_seconds). Each claim is a new attempt (attempts) with a
@@ -3190,7 +3159,6 @@ paths:
         shaped as internal/httpapi/handlers/testdata/training_claim_response.json. 204 when nothing is claimable.
         Discover tenants with work through the read-only view core.anomaly_training_queue_v1. No database lock is
         held after the response: train, then submit the artifact with Anomaly-Training-Request-Id, then complete.
-      security: [{serviceJWT: []}]
       parameters: [{$ref: '#/components/parameters/TenantId'}]
       requestBody:
         required: true
@@ -3216,19 +3184,17 @@ paths:
                   feature_set_version: {$ref: '#/components/schemas/AnomalyFeatureSetVersion'}
         '204': {description: Nothing pending for the tenant}
         '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {description: 'authorization_denied (invalid token, or capability not granted to the caller)'}
-        '403': {description: authorization_denied (tenant mismatch or not a service principal)}
+        '403': {description: Tenant or resource scope mismatch}
   /internal/anomaly/tenants/{tenantId}/training-requests/{requestId}/heartbeat:
     post:
       tags: [Internal]
       summary: Extend a training request's lease (anomaly trainer)
       description: |-
-        Service principals only (anomaly-models:submit). Extends the lease to now + lease_seconds (default
+        Extends the lease to now + lease_seconds (default
         parameters.lease_seconds). Lease rules (shared with submit and complete; checked with the request row
         locked): the token must be the request's current lease token, the request claimed, and now before
         lease_expires_at. An expired lease cannot be revived, even before a reclaim runs. 409 lease_lost: stop
         training and do not submit. 409 training_request_finished: this token's lease ended with a completion.
-      security: [{serviceJWT: []}]
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - {name: requestId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -3265,7 +3231,7 @@ paths:
       tags: [Internal]
       summary: Record the training outcome (anomaly trainer)
       description: |-
-        Service principals only (anomaly-models:submit), under the lease rules of heartbeat (409 lease_lost). outcome
+        Uses the lease rules of heartbeat (409 lease_lost). outcome
         succeeded requires submission_id of a model submitted for this request (409 submission_not_found otherwise)
         that the engine accepted (409 submission_rejected for a parity-rejected one) and maps to status completed;
         skipped (status skipped) and failed (status failed; raises training_request_failed) require reason_code
@@ -3274,7 +3240,6 @@ paths:
         Idempotent: once finished, a replay with the same token, outcome, reason_code and submission returns 200
         with the finished request; anything else with that token is 409 training_request_finished. A request the
         engine failed (lease_expired) has no lease token: 409 lease_lost.
-      security: [{serviceJWT: []}]
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - {name: requestId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -3483,8 +3448,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/DashboardDecisionActivity'}
         '400': {description: 'invalid_window: window is not 15m, 1h or 24h'}
-        '401': {description: Missing or invalid credentials}
-        '403': {description: Missing decisions:read, a non-human principal or a tenant mismatch}
+        '403': {description: Tenant or resource scope mismatch}
         '503': {description: 'dashboard_unavailable: the rollup tables are not installed or the read failed'}
   /v1/tenants/{tenantId}/decisions/all:
     post:
@@ -5441,8 +5405,7 @@ paths:
       summary: Receive a case training-state event from case-manager
       description: |-
         Receiver of case-manager's training-state callback (case-manager-service TRAINING_STATE_CONTRACT.md, schema
-        version 1). Service principals only, with capability training-exclusions:case-events (granted to
-        case-manager-service and case-manager-worker); the body tenant_id must equal the token tenant (403 otherwise).
+        version 1). Case Manager sends the tenant_id in the event body.
 
         Each event is a full snapshot of one decision's case state. The event applies only when its sequence is larger
         than the stored last_sequence for (tenant_id, decision_id), atomically with the exclusion change; stale and
@@ -5452,7 +5415,6 @@ paths:
         a new open_case exclusion row on the decision's trigger record. An event for a decision that does not exist in
         the tenant is recorded and answered 200 with status "decision_not_found" (no exclusion can be written).
         Unknown body fields are ignored.
-      security: [{serviceJWT: []}]
       parameters:
         - {name: Idempotency-Key, in: header, required: false, description: Equals event_id when present., schema: {type: string, format: uuid}}
       requestBody:
@@ -5480,8 +5442,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CaseTrainingStateResult'
         '400': {$ref: '#/components/responses/BadRequest'}
-        '401': {description: Missing or untrusted service token}
-        '403': {description: Missing capability, non-service principal, or body tenant differs from the token tenant}
+        '403': {description: Tenant or resource scope mismatch}
         '422': {description: schema_version is not supported by this service; the event is neither applied nor recorded}
         '500': {description: Unexpected failure; the sender retries with backoff}
         '503': {description: Temporarily unable to apply (database unavailable, lock or statement timeout); the sender backs off}
@@ -5522,26 +5483,6 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 components:
-  securitySchemes:
-    adaptationJWT:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: Signed human platform session with tenant-scoped adaptation capabilities.
-    screeningAuthoringBearer:
-      type: http
-      scheme: bearer
-      description: Dedicated private authoring credential used only by the session-protected BFF; headers alone do not confer authority.
-    serviceJWT:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: Signed platform service token (RS256, typ at+jwt) for audience urn:fraud:decision-engine-service, minted per request by platform-auth AuthorizeServiceRequest.
-    investigatorJWT:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: RS256 human session with trusted issuer/audience, tenant_id and case_investigator or case_manager_admin role.
   parameters:
     RulePerformanceWindowDays: {name: window_days, in: query, description: 'Window in days ending at the rollup watermark (1-90, default 30).', schema: {type: integer, minimum: 1, maximum: 90, default: 30}}
     AnomalyLimit: {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
@@ -10266,7 +10207,7 @@ components:
                   redrivable: {type: boolean, description: 'Needs attention (failed and not superseded, or pending after a failure); a re-drive would re-queue it.'}
                   redrive_count: {type: integer}
                   redriven_at: {type: string, format: date-time}
-                  redriven_by: {type: string, description: Subject of the principal of the latest re-drive.}
+                  redriven_by: {type: string, description: Attribution key of the latest re-drive.}
     MonitorRedriveCommand:
       type: object
       additionalProperties: false

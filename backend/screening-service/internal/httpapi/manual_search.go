@@ -40,22 +40,12 @@ func registerManualSearch(router *platformauth.Router, db *pgxpool.Pool, verifie
 
 func manualAuthorization(db manualIdentityDB, verifier *identity.Verifier, ready bool) manualAuthorizer {
 	return func(r *http.Request) (identity.Principal, error) {
-		if db == nil || verifier == nil || !ready {
+		if db == nil || !ready {
 			return identity.Principal{}, &identity.Error{Code: 503, Message: "Screening is not configured."}
 		}
-		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok {
-			return identity.Principal{}, &identity.Error{Code: 401, Message: "Sign in to screen entities."}
-		}
-		if _, err := verifier.VerifyPlatformSession(raw); err != nil {
-			return identity.Principal{}, &identity.Error{Code: 401, Message: "A valid platform session is required."}
-		}
-		p, err := verifier.Verify(raw)
-		if err != nil {
-			return p, &identity.Error{Code: 403, Message: "An investigator role is required."}
-		}
-		if !p.Can("screening:search") {
-			return p, identity.Forbidden()
+		p, ok := identity.FromContext(r.Context())
+		if !ok || p.TenantID == uuid.Nil {
+			return p, identity.Invalid("Tenant ID required.")
 		}
 		return p, nil
 	}

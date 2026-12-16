@@ -101,12 +101,9 @@ func AuthorizeServiceRequest(req *http.Request, tenant uuid.UUID, audience strin
 	if origin.ID != "" && (!validPrincipalType(origin.Type) || origin.TenantID != tenant) {
 		return errors.New("invalid persisted origin")
 	}
-	var err error
 	if signer == nil {
-		signer, err = SignerFromEnvironment()
-		if err != nil {
-			return err
-		}
+		req.Header.Set("X-Tenant-ID", tenant.String())
+		return nil
 	}
 	p := Principal{}
 	if origin.ID != "" {

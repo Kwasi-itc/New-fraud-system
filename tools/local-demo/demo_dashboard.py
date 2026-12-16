@@ -133,7 +133,7 @@ def check(cfg: Any, demo: Any) -> None:
         if admin is None:
             continue
         session = cfg.session(admin)
-        session.login()
+        session.select_workspace()
         tenant_id = demo.tenant_state(state, spec.slug)["tenant_id"]
         verdict = read_sections(spec.slug, tenant_id, session, lambda: datetime.now(timezone.utc))
         verdicts.append(verdict)

@@ -163,7 +163,7 @@ func newRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig, declarat
 	// declared without a database.
 	declareStubs := db == nil && declaration == declareDatabaseRoutes
 	engine := gin.New()
-	router := platformauth.NewRouter(engine, cfg.Verifier)
+	router := platformauth.NewWorkspaceRouter(engine)
 	router.Use(requestContextMiddleware(logger))
 	router.Use(corsMiddleware(cfg.AllowedOrigins))
 	router.Use(gin.Recovery())

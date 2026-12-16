@@ -11,6 +11,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from email.utils import formatdate
 from pathlib import Path
 
@@ -18,7 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import demo_live as live  # noqa: E402
-from demo_http import (ClientApi, ClientConfigError, DemoError, HttpError, TokenExchangeError,  # noqa: E402
+from demo_http import (ClientApi, ClientConfigError, DemoError, HttpError,  # noqa: E402
                        TransportError, clock_skew_seconds, describe_skew)
 
 
@@ -166,7 +167,7 @@ class DegradedStateTest(unittest.TestCase):
     def test_non_healable_error_gives_up_immediately(self) -> None:
         for exc in (HttpError("POST", "/services/ingestion/v1/tenants/x/ingest/t", 404, "tenant not found"),
                     HttpError("POST", "/services/decisions/v1/tenants/x/decisions/all", 403, "insufficient_scope"),
-                    ClientConfigError("client key directory lacks private.pem")):
+                    ClientConfigError("missing tenant")):
             clock, lines = FakeClock(), []
             c = controller(clock, lines)
             c.failed(c.admit(), exc)
@@ -176,11 +177,11 @@ class DegradedStateTest(unittest.TestCase):
 
     def test_skew_is_named_in_the_degraded_line(self) -> None:
         clock, lines = FakeClock(), []
-        note = "host clock is 463 s ahead of the server; client proofs are rejected until clocks agree"
+        note = "host clock is 463 s ahead of the server; check timestamps before replaying demo traffic"
         c = controller(clock, lines, skew_note=lambda: note)
-        c.failed(c.admit(), TokenExchangeError("/oauth/token", 401, '{"error":"invalid_client"}', note))
+        c.failed(c.admit(), outage())
         self.assertEqual(len(lines), 1)
-        self.assertIn("token_rejected", lines[0])
+        self.assertIn("connection", lines[0])
         self.assertIn("463 s ahead", lines[0])
 
     def test_overload_drops_records_instead_of_queueing(self) -> None:
@@ -195,19 +196,15 @@ class DegradedStateTest(unittest.TestCase):
 class ClassifyTest(unittest.TestCase):
     def test_classification(self) -> None:
         cases = [
-            (TokenExchangeError("/oauth/token", 401, '{"error":"invalid_client"}', None), "token_rejected", True),
-            (TokenExchangeError("/oauth/token", 429, "", None), "token_endpoint_unavailable", True),
-            (TokenExchangeError("/oauth/token", 502, "", None), "token_endpoint_unavailable", True),
-            (TokenExchangeError("/oauth/token", 400, '{"error":"invalid_scope"}', None), "token_request_invalid", False),
-            (HttpError("POST", "/services/decisions/x", 401, ""), "unauthorized", True),
+            (HttpError("POST", "/services/decisions/x", 401, ""), "request_rejected", False),
             (HttpError("POST", "/services/decisions/x", 403, ""), "forbidden", False),
             (HttpError("POST", "/services/decisions/x", 404, ""), "not_found", False),
             (HttpError("POST", "/services/decisions/x", 503, ""), "service_unavailable", True),
             (HttpError("POST", "/services/decisions/x", 409, ""), "service_unavailable", True),
             (HttpError("POST", "/services/decisions/x", 422, ""), "request_rejected", False),
             (outage(), "connection", True),
-            (ClientConfigError("missing key"), "client_configuration", False),
-            (DemoError("client proof timed out after 30 s"), "error", True),
+            (ClientConfigError("missing tenant"), "client_configuration", False),
+            (DemoError("request timed out after 30 s"), "error", True),
             (KeyError("outcome"), "generator_bug", False),
         ]
         for exc, kind, healable in cases:
@@ -215,82 +212,35 @@ class ClassifyTest(unittest.TestCase):
             self.assertEqual((failure.kind, failure.healable), (kind, healable), exc)
 
 
-class FakeGateway:
-    """Scripted (status, headers, body) answers; records every request."""
-
-    def __init__(self, answers: list[tuple[int, dict[str, str], bytes]]) -> None:
-        self.answers = list(answers)
-        self.requests: list[tuple[str, str, dict[str, str]]] = []
-
-    def __call__(self, method, url, body=None, headers=None, timeout=60.0):
-        self.requests.append((method, url, dict(headers or {})))
-        return self.answers.pop(0)
-
-
-def token_answer(token: str, date: str | None = None) -> tuple[int, dict[str, str], bytes]:
-    headers = {"Date": date} if date else {}
-    return 200, headers, json.dumps({"access_token": token, "expires_in": 900}).encode()
-
-
 class ClientApiTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.key_dir = Path(self.tmp.name)
-        for name in ClientApi.KEY_FILES:
-            (self.key_dir / name).write_text("x")
-        self.proofs = 0
+    @patch("demo_http.raw_request")
+    def test_direct_call_sends_only_the_selected_tenant_and_observes_time(self, request) -> None:
+        request.return_value = (200, {"Date": formatdate(1_765_000_000, usegmt=True)}, b'{"results":[]}')
+        api = ClientApi("http://localhost:8099", "tenant")
+        with patch("demo_http.time.time", return_value=1_765_000_001):
+            data = api.call("POST", "ingestion", "/records", [{"id": 1}])
+        self.assertEqual(data, {"results": []})
+        request.assert_called_once()
+        _, method, url, body, headers, _ = request.call_args.args
+        self.assertEqual((method, url), ("POST", "http://localhost:8099/services/ingestion/records"))
+        self.assertEqual(json.loads(body), [{"id": 1}])
+        self.assertEqual(headers["X-Tenant-ID"], "tenant")
+        self.assertNotIn("Authorization", headers)
+        self.assertEqual(api.clock_skew, 1)
 
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+    @patch("demo_http.raw_request", return_value=(401, {}, b""))
+    def test_does_not_retry_with_credentials(self, request) -> None:
+        with self.assertRaises(HttpError) as error:
+            ClientApi("http://localhost:8099", "tenant").call("GET", "decisions", "/x")
+        self.assertEqual(error.exception.status, 401)
+        self.assertFalse(live.classify(error.exception).healable)
+        request.assert_called_once()
 
-    def prover(self, token_url: str) -> str:
-        self.proofs += 1
-        return f"proof-{self.proofs}"
-
-    def api(self, gateway: FakeGateway, clock=lambda: 1_000_000.0) -> ClientApi:
-        return ClientApi("http://localhost:8098", "tenant", "client", self.key_dir, transport=gateway,
-                         prover=self.prover, clock=clock)
-
-    def test_401_drops_the_cached_token_and_reauthenticates_once(self) -> None:
-        gateway = FakeGateway([token_answer("t1"), (200, {}, b"{}"), (401, {}, b""), token_answer("t2"), (200, {}, b"{}")])
-        api = self.api(gateway)
-        api.call("POST", "decisions", "/x")
-        api.call("POST", "decisions", "/x")
-        auth = [h.get("Authorization") for m, u, h in gateway.requests if "/services/" in u]
-        self.assertEqual(auth, ["Bearer t1", "Bearer t1", "Bearer t2"])
-        self.assertEqual(self.proofs, 2)
-
-    def test_second_401_raises_and_leaves_no_cached_token(self) -> None:
-        gateway = FakeGateway([token_answer("t1"), (401, {}, b""), token_answer("t2"), (401, {}, b"")])
-        api = self.api(gateway)
-        with self.assertRaises(HttpError) as raised:
-            api.call("POST", "decisions", "/x")
-        self.assertEqual(raised.exception.status, 401)
-        gateway.answers = [token_answer("t3"), (200, {}, b"{}")]
-        api.call("POST", "decisions", "/x")
-        self.assertEqual(gateway.requests[-1][2]["Authorization"], "Bearer t3")
-
-    def test_failed_exchange_caches_nothing_and_names_the_skew(self) -> None:
-        server_now = 1_000_000.0
-        gateway = FakeGateway([(401, {"Date": formatdate(server_now, usegmt=True)}, b'{"error":"invalid_client"}')])
-        api = self.api(gateway, clock=lambda: server_now + 463)
-        with self.assertRaises(TokenExchangeError) as raised:
-            api.token()
-        self.assertEqual(raised.exception.skew_note,
-                         "host clock is 463 s ahead of the server; client proofs are rejected until clocks agree")
-        failure = live.classify(raised.exception)
-        self.assertTrue(failure.healable)
-        self.assertIn("463 s ahead", failure.summary)
-        gateway.answers = [token_answer("t1")]
-        self.assertEqual(api.token(), "t1")
-        self.assertEqual(self.proofs, 2, "a new proof is signed for every exchange")
-
-    def test_missing_key_files_are_a_configuration_error(self) -> None:
-        (self.key_dir / "private.pem").unlink()
-        api = self.api(FakeGateway([]))
+    @patch("demo_http.raw_request")
+    def test_missing_tenant_stops_before_request(self, request) -> None:
         with self.assertRaises(ClientConfigError):
-            api.token()
-        self.assertFalse(live.classify(ClientConfigError("x")).healable)
+            ClientApi("http://localhost:8099", "").call("GET", "decisions", "/x")
+        request.assert_not_called()
 
 
 class SkewTest(unittest.TestCase):
@@ -307,7 +257,7 @@ class SkewTest(unittest.TestCase):
         self.assertIsNone(describe_skew(1.4))
         self.assertIsNone(describe_skew(-4.9))
         self.assertEqual(describe_skew(-90),
-                         "host clock is 90 s behind the server; client proofs are rejected until clocks agree")
+                         "host clock is 90 s behind the server; check timestamps before replaying demo traffic")
 
 
 class FilesTest(unittest.TestCase):

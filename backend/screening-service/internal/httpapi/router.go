@@ -66,7 +66,7 @@ func (systemClock) Now() time.Time { return time.Now().UTC() }
 
 func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Engine {
 	engine := gin.New()
-	router := platformauth.NewRouter(engine, cfg.Verifier)
+	router := platformauth.NewWorkspaceRouter(engine)
 	router.UseAuthenticated(func(c *gin.Context) {
 		p := platformauth.PrincipalFromContext(c)
 		if p.IsHuman() {

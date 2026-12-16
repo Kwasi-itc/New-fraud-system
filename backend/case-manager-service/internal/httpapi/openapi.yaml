@@ -10,11 +10,10 @@ info:
     Not yet documented (registered in internal/httpapi/router.go): /healthz, /readyz, /v1/service-info, inbox
     administration (/v1/tenants/{tenantId}/inboxes...), /case-analytics, /case-session, /decision-case-memberships,
     /manual-screening-investigations, /case-bulk, /cases/{caseId}/evidence-access/{kind}/{resourceId},
-    /cases/{caseId}/explore and /explore/attach, case reports, /cases/{caseId}/close, GET/POST /cases (list and create),
+    /cases/{caseId}/explore and /explore/attach, case reports, /cases/{caseId}/close, GET /cases (list),
     PATCH /cases/{caseId}, case decisions, decision transfers, events, comments, tags, files, uploads, assignment,
     snooze, escalation, tag administration, /v1/screening-events/*, /internal/v1/tenants/{tenantId}/inboxes/{inboxId},
-    /internal/v1/workflow-actions, /internal/v1/ai-case-reviews/{reviewId}/run, /internal/v1/auto-assignment/run and
-    client inbox access (/v1/tenants/{tenantId}/clients/{clientId}/inboxes...). Their contracts are described in
+    /internal/v1/workflow-actions, /internal/v1/ai-case-reviews/{reviewId}/run and /internal/v1/auto-assignment/run. Their contracts are described in
     README.md, INTAKE_CONTRACT.md and INVESTIGATOR_CONTRACT.md.
 
     Training state: case-manager exposes no HTTP route for case training state. It is the sender: its worker posts
@@ -24,25 +23,54 @@ info:
     Errors. Service errors are `{"error": "<message>", "code": "<code>"}` with code validation_error (400),
     forbidden (403), not_found (404), conflict (409), capacity_reached (409), timeout (504) or internal_error (500).
     A malformed path UUID answers 400 `{"error": "invalid tenantId"}` (or the parameter name) without `code`.
-    Authentication and route-policy failures come from the platform-auth middleware (401/403) before the handler runs.
+    Open access. Supply an optional self-reported actor for attribution.
 tags:
   - name: Monitor signals
     description: Decision-engine monitor signal intake (INTAKE_CONTRACT.md, "Monitor signals").
   - name: Cases
     description: Case queue, case detail, overview and relationships.
 servers:
-  - url: http://localhost:8085
-security:
-  - bearer: []
+  - url: http://localhost:8086
 paths:
+  /v1/tenants/{tenantId}/cases:
+    post:
+      tags: [Cases]
+      operationId: createCase
+      summary: Create a case with optional self-reported attribution
+      parameters:
+        - {$ref: '#/components/parameters/TenantID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inbox_id, name]
+              properties:
+                inbox_id: {type: string, format: uuid}
+                name: {type: string}
+                type: {type: string}
+                operation_id: {type: string, format: uuid}
+                decision_ids: {type: array, items: {type: string, format: uuid}}
+                assignee_id: {type: string}
+                actor:
+                  type: object
+                  required: [name, email]
+                  properties:
+                    name: {type: string, maxLength: 100}
+                    email: {type: string, format: email, maxLength: 254}
+                    profile_picture_url: {type: string, format: uri, pattern: '^https://', maxLength: 2048}
+      responses:
+        '201': {description: Case created}
+        '400': {description: Invalid case or profile}
+        '404': {description: Inbox missing in this tenant}
   /internal/v1/monitor-signals:
     post:
       tags: [Monitor signals]
       operationId: receiveMonitorSignal
       summary: Receive a monitor signal event
       description: |-
-        Service principals only (token audience urn:fraud:case-manager-service), capability `workflows:execute`; the body
-        `tenant_id` must equal the token tenant. opened/updated attach the signal to the case routed for
+        Supply `tenant_id` in the request body. opened/updated attach the signal to the case routed for
         (monitor.id, signal.group_key) while that case is not closed, otherwise a new case of type `monitor` is created
         in `case.inbox_id`. resolved appends a note to the case the signal is attached to and never creates, closes or
         reopens a case. Idempotent by `delivery_id`: an identical retry returns the recorded answer; a different body for
@@ -59,7 +87,6 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/MonitorSignalResult'}
         '400': {$ref: '#/components/responses/Error'}
-        '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
@@ -69,8 +96,8 @@ paths:
       operationId: caseQueue
       summary: Case queue page
       description: |-
-        Human users, capability `cases:read`. Non-administrators (no `cases:access-all`) see cases of inboxes they are
-        members of. Boosted cases first, then newest first; keyset paginated. Monitor cases carry the bounded `monitor`
+        All inboxes in the selected tenant are visible. Boosted cases appear first, followed by the newest cases.
+        Monitor cases carry the bounded `monitor`
         summary (one batched read per page; no signal history is loaded).
       parameters:
         - {$ref: '#/components/parameters/TenantID'}
@@ -197,12 +224,6 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
 components:
-  securitySchemes:
-    bearer:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: Platform-auth token (human session, client or service principal) for audience urn:fraud:case-manager-service.
   parameters:
     TenantID:
       name: tenantId

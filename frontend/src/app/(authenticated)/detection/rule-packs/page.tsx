@@ -1,17 +1,11 @@
 import { redirect } from "next/navigation";
 import { RulePackWorkspace } from "@/components/rule-packs/workspace";
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 
 export default async function RulePacksPage() {
-  const identity = await platformSession();
-  if (!identity) redirect("/login");
+  const identity = await currentWorkspace();
+  if (!identity) redirect("/tenants");
   const { session } = identity;
-  if (!session.capabilities?.includes("scenarios:read"))
-    return (
-      <p role="alert" className="p-6 text-sm text-slate-600">
-        You do not have permission to view starter rule packs.
-      </p>
-    );
   return (
     <RulePackWorkspace
       key={`${session.id}:${session.version}:${session.tenant_id}`}

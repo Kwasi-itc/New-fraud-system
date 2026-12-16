@@ -28,22 +28,19 @@ paths:
       tags: [Screenings]
       summary: "Saved-query monitoring; GET accepts after for history pagination"
       description: "Saved-query monitoring; GET accepts after for history pagination. POST accepts enabled or retry_target. Only the current creator can enroll, pause or retry."
-      security: [{investigatorJWT: []}]
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
     post:
       tags: [Screenings]
       summary: "Saved-query monitoring; GET accepts after for history pagination"
       description: "Saved-query monitoring; GET accepts after for history pagination. POST accepts enabled or retry_target. Only the current creator can enroll, pause or retry."
-      security: [{investigatorJWT: []}]
       requestBody:
         required: true
         content:
@@ -51,35 +48,31 @@ paths:
             schema: {$ref: "#/components/schemas/GenericObject"}
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists:
     get:
       tags: [Screenings]
-      summary: "Private lists in the signed session tenant; GET accepts after"
-      description: "Private lists in the signed session tenant; GET accepts after. POST requires operation_id, name, purpose and rights_reference. Tenant administrators import and approve, with different people required."
-      security: [{investigatorJWT: []}]
+      summary: "Private lists in the selected tenant; GET accepts after"
+      description: "Private lists in the selected tenant; GET accepts after. POST requires operation_id, name, purpose and rights_reference. The same visitor can submit and review an import."
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
     post:
       tags: [Screenings]
-      summary: "Private lists in the signed session tenant; GET accepts after"
-      description: "Private lists in the signed session tenant; GET accepts after. POST requires operation_id, name, purpose and rights_reference. Tenant administrators import and approve, with different people required."
-      security: [{investigatorJWT: []}]
+      summary: "Private lists in the selected tenant; GET accepts after"
+      description: "Private lists in the selected tenant; GET accepts after. POST requires operation_id, name, purpose and rights_reference. The same visitor can submit and review an import."
       requestBody:
         required: true
         content:
@@ -87,28 +80,25 @@ paths:
             schema: {$ref: "#/components/schemas/GenericObject"}
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/capabilities:
     get:
       tags: [Screenings]
-      summary: "Current private-list capabilities and actor identity"
-      description: "Current private-list capabilities and actor identity."
-      security: [{investigatorJWT: []}]
+      summary: "Private-list configuration and workspace attribution key"
+      description: "Private-list configuration and workspace attribution key."
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}:
@@ -118,15 +108,13 @@ paths:
       tags: [Screenings]
       summary: "Private-list metadata and import history; before is an import UUID cursor"
       description: "Private-list metadata and import history; before is an import UUID cursor."
-      security: [{investigatorJWT: []}]
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}/imports:
@@ -136,7 +124,6 @@ paths:
       tags: [Screenings]
       summary: "Submit a reviewed snapshot or explicit clear, archive or restore command"
       description: "Submit a reviewed snapshot or explicit clear, archive or restore command. Body requires operation_id and action; snapshot includes csv, restore includes restore_generation."
-      security: [{investigatorJWT: []}]
       requestBody:
         required: true
         content:
@@ -144,12 +131,11 @@ paths:
             schema: {$ref: "#/components/schemas/GenericObject"}
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}/recover:
@@ -157,9 +143,8 @@ paths:
       - {name: listId, in: path, required: true, schema: {type: string}}
     post:
       tags: [Screenings]
-      summary: "Recover expired staging receipts with current administrator authority"
-      description: "Recover expired staging receipts with current administrator authority."
-      security: [{investigatorJWT: []}]
+      summary: "Recover expired staging receipts in the selected tenant"
+      description: "Recover expired staging receipts in the selected tenant."
       requestBody:
         required: true
         content:
@@ -167,12 +152,11 @@ paths:
             schema: {$ref: "#/components/schemas/GenericObject"}
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}/imports/{importId}:
@@ -183,15 +167,13 @@ paths:
       tags: [Screenings]
       summary: "Read a tenant-scoped immutable import receipt"
       description: "Read a tenant-scoped immutable import receipt."
-      security: [{investigatorJWT: []}]
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}/imports/{importId}/diff:
@@ -202,15 +184,13 @@ paths:
       tags: [Screenings]
       summary: "Bounded before-publication version diff; after is the last record ID"
       description: "Bounded before-publication version diff; after is the last record ID."
-      security: [{investigatorJWT: []}]
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}/imports/{importId}/artifact:
@@ -221,15 +201,13 @@ paths:
       tags: [Screenings]
       summary: "Download retained original upload as a plain text attachment with SHA-256 header"
       description: "Download retained original upload as a plain text attachment with SHA-256 header."
-      security: [{investigatorJWT: []}]
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             text/plain:
               schema: {type: string}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}/imports/{importId}/approve:
@@ -238,9 +216,8 @@ paths:
       - {name: importId, in: path, required: true, schema: {type: string}}
     post:
       tags: [Screenings]
-      summary: "Review this exact pending import using current administrator authority; approval requires a different person and a matching parent generation"
-      description: "Review this exact pending import using current administrator authority; approval requires a different person and a matching parent generation."
-      security: [{investigatorJWT: []}]
+      summary: "Review a pending import in the selected workspace. Publication requires a matching parent generation."
+      description: "Review a pending import in the selected workspace. Publication requires a matching parent generation.."
       requestBody:
         required: true
         content:
@@ -248,12 +225,11 @@ paths:
             schema: {$ref: "#/components/schemas/GenericObject"}
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/private-lists/{listId}/imports/{importId}/reject:
@@ -262,9 +238,8 @@ paths:
       - {name: importId, in: path, required: true, schema: {type: string}}
     post:
       tags: [Screenings]
-      summary: "Review this exact pending import using current administrator authority; approval requires a different person and a matching parent generation"
-      description: "Review this exact pending import using current administrator authority; approval requires a different person and a matching parent generation."
-      security: [{investigatorJWT: []}]
+      summary: "Review a pending import in the selected workspace. Publication requires a matching parent generation."
+      description: "Review a pending import in the selected workspace. Publication requires a matching parent generation.."
       requestBody:
         required: true
         content:
@@ -272,12 +247,11 @@ paths:
             schema: {$ref: "#/components/schemas/GenericObject"}
       responses:
         "200":
-          description: Authorized response; responses are private no-store.
+          description: Workspace response with private no-store caching.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/GenericObject"}
-        "401": {description: Signed platform session required}
-        "403": {description: Current role or resource authorization denied}
+        "403": {description: Resource outside the selected scope}
         "409": {description: Conflicting operation or publication}
         "503": {description: Required database or feature unavailable}
   /v1/investigator/tenants/{tenantId}/cases/{caseId}/matches/{matchId}/enrich:
@@ -289,7 +263,6 @@ paths:
       tags: [Screenings]
       summary: Load retained source details for a candidate linked to an authorized case
       description: Uses the signed human session and current case, inbox, tenant and exact match link. Provider IO runs outside locks; authority is rechecked before merging with the latest review state. No operator credential or client-supplied source reference is accepted.
-      security: [{investigatorJWT: []}]
       requestBody:
         required: true
         content:
@@ -297,37 +270,31 @@ paths:
             schema: {type: object, additionalProperties: false}
       responses:
         '200': {description: Source supplement persisted; original match and review status preserved}
-        '401': {description: Valid signed platform session required}
         '403': {description: Current tenant, case, inbox or resource access denied}
         '404': {description: Dataset unavailable to this tenant}
         '410': {description: Retained source evidence unavailable}
-        '503': {description: Source or identity temporarily unavailable}
+        '503': {description: Source temporarily unavailable}
   /v1/manual-screenings/capabilities:
     get:
       tags: [Provider]
       summary: Discover screening providers and datasets authorized for the current session
       description: Preserves the v1 legacy connection fields and adds a providers collection. Internal dataset refs, names and versions are filtered by the verified tenant and current entitlements. Configuration is not proof of real-source coverage.
-      security: [{investigatorJWT: []}]
       responses:
         '200': {description: Provider capabilities and authorized dataset selections}
-        '401': {description: Valid platform session required}
         '403': {description: Current investigator membership required}
-        '503': {description: Screening or identity unavailable}
+        '503': {description: Screening unavailable}
   /v1/manual-screenings:
     get:
       tags: [Screenings]
       summary: List the current investigator's saved manual searches
-      security: [{investigatorJWT: []}]
       responses:
         '200': {description: Bounded creator-scoped search history}
         '400': {description: Invalid filter or cursor}
-        '401': {description: Valid platform session required}
         '403': {description: Current investigator membership required}
     post:
       tags: [Screenings]
       summary: Queue an authenticated manual screening search
       description: Tenant and actor come from the verified platform session, never request JSON. Internal searches require explicit authorized published dataset refs. exact-name-v1 preserves normalized name/alias semantics; name-fuzzy-v1 adds indexed similarity and explainable identifier/date evidence, with threshold 50-100. Unsupported fields are rejected. Existing omitted-provider requests retain the v1 opensanctions identity. There is no unknown-provider or synthetic fallback.
-      security: [{investigatorJWT: []}]
       requestBody:
         required: true
         content:
@@ -336,7 +303,6 @@ paths:
       responses:
         '202': {description: Persisted search and durable queue job, or identical operation replay}
         '400': {description: Invalid or unsupported input or unknown provider}
-        '401': {description: Valid platform session required}
         '403': {description: Current investigator membership required}
         '404': {description: Requested dataset unavailable or not authorized; no partial selection executes}
         '409': {description: Operation ID already belongs to a different request}
@@ -347,10 +313,8 @@ paths:
     get:
       tags: [Screenings]
       summary: Reopen saved results without rerunning the provider
-      security: [{investigatorJWT: []}]
       responses:
         '200': {description: Creator-scoped status and candidates, including allowed source record, dataset version and matching explanation properties}
-        '401': {description: Valid platform session required}
         '404': {description: Search unavailable to this creator and tenant}
   /v1/manual-screenings/{id}/matches/{matchId}/enrich:
     parameters:
@@ -360,10 +324,8 @@ paths:
       tags: [Screenings]
       summary: Load source details for an authorized saved candidate
       description: Requires the current creator and tenant. Internal evidence reads the saved dataset generation, adds a namespaced supplement and preserves original match evidence and concurrent review state.
-      security: [{investigatorJWT: []}]
       responses:
         '200': {description: Saved result projection with enriched candidate state}
-        '401': {description: Valid platform session required}
         '403': {description: Current membership or scope denied}
         '404': {description: Saved search, candidate or dataset unavailable to this tenant}
         '410': {description: Saved source generation no longer retained}
@@ -374,8 +336,7 @@ paths:
       - {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}
     get:
       summary: Read current linked-resource investigator review eligibility
-      description: Requires the original signed human JWT and current tenant, case, inbox and exact resource access. Service credentials cannot authorize this route.
-      security: [{investigatorJWT: []}]
+      description: The resource must be linked to the case in the selected tenant.
       parameters:
         - {name: resource_id, in: query, required: true, schema: {type: string}}
       responses:
@@ -385,13 +346,11 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/InvestigatorReviewState'}
         '400': {description: Invalid identifiers}
-        '401': {description: Invalid investigator session}
         '403': {description: Current case or resource access denied}
         '500': {description: Owner state could not be read}
     post:
       summary: Record the first human review with atomic case history
-      description: Open linked case and active inbox required. Findings are trimmed and limited to 10000 UTF-8 bytes. Original actor is verified from JWT; extra fields are rejected. Retry uncertain responses with the identical operation ID and payload. Human review does not change case lifecycle or machine outcome.
-      security: [{investigatorJWT: []}]
+      description: Open linked case and active inbox required. Findings are trimmed and limited to 10000 UTF-8 bytes. Retry uncertain responses with the identical operation ID and payload. Human review does not change case lifecycle or machine outcome.
       requestBody:
         required: true
         content:
@@ -413,7 +372,6 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/InvestigatorReviewState'}
         '400': {description: Invalid command or case lifecycle}
-        '401': {description: Invalid investigator session}
         '403': {description: Current case or resource access denied}
         '409': {description: Stale state or conflicting operation}
         '500': {description: Database failure or uncertain acknowledgement. Retry the same operation to determine the committed result.}
@@ -464,8 +422,6 @@ paths:
       tags: [Service]
       summary: Get service connection details
       description: Shows the downstream services and provider settings currently configured for screening-service.
-      security:
-        - bearerAuth: []
       responses:
         '200':
           description: Service information
@@ -478,8 +434,6 @@ paths:
       tags: [Provider]
       summary: Get provider dataset catalog
       description: Returns the provider dataset catalog payload for the selected provider.
-      security:
-        - bearerAuth: []
       parameters:
         - name: provider
           in: query
@@ -500,8 +454,6 @@ paths:
       tags: [Provider]
       summary: Get provider dataset freshness
       description: Returns the provider freshness payload for the selected provider.
-      security:
-        - bearerAuth: []
       parameters:
         - name: provider
           in: query
@@ -522,8 +474,6 @@ paths:
       tags: [Dataset Updates]
       summary: List dataset update jobs
       description: Lists dataset update jobs for one tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -539,8 +489,6 @@ paths:
       tags: [Dataset Updates]
       summary: Create a dataset update job
       description: Creates a dataset update job for one tenant and provider.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -567,8 +515,6 @@ paths:
       tags: [Dataset Updates]
       summary: Get one dataset update job
       description: Returns one dataset update job by id.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/JobId'
@@ -586,8 +532,6 @@ paths:
       tags: [Dataset Updates]
       summary: Retry a dataset update job
       description: Requeues a dataset update job that needs another attempt.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/JobId'
@@ -605,8 +549,6 @@ paths:
       tags: [Screenings]
       summary: Create a decision-linked screening
       description: Creates a screening request tied to a decision and returns the screening record.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -629,8 +571,6 @@ paths:
       tags: [Screenings]
       summary: Create a freeform screening
       description: Creates a manual screening request that is not tied to a decision.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -653,8 +593,6 @@ paths:
       tags: [Screenings]
       summary: List screenings created for a decision
       description: Lists screening records created from one decision.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/DecisionId'
@@ -670,8 +608,6 @@ paths:
       tags: [Screenings]
       summary: Get screening detail
       description: Returns the screening plus its related matches and comments.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScreeningId'
@@ -689,8 +625,6 @@ paths:
       tags: [Screenings]
       summary: Retry a screening
       description: Requeues a screening that needs another provider attempt.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScreeningId'
@@ -708,8 +642,6 @@ paths:
       tags: [Screenings]
       summary: Review a screening match
       description: Records a review outcome for one screening match and can optionally whitelist it.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/MatchId'
@@ -733,8 +665,6 @@ paths:
       tags: [Screenings]
       summary: Add a comment to a screening match
       description: Adds a reviewer comment to one screening match.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/MatchId'
@@ -758,8 +688,6 @@ paths:
       tags: [Screenings]
       summary: Enrich a screening match
       description: Requests additional provider data for one screening match.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/MatchId'
@@ -777,8 +705,6 @@ paths:
       tags: [Screenings]
       summary: List screening files
       description: Lists file metadata attached to one screening.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScreeningId'
@@ -795,8 +721,6 @@ paths:
       tags: [Screenings]
       summary: Create screening file metadata
       description: Stores metadata for a file that has already been uploaded for a screening.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScreeningId'
@@ -820,8 +744,6 @@ paths:
       tags: [Screenings]
       summary: Create a screening file upload session
       description: Creates file metadata plus a delegated upload session for a screening evidence file.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScreeningId'
@@ -845,8 +767,6 @@ paths:
       tags: [Screenings]
       summary: Get one screening file
       description: Returns one file metadata record attached to the screening.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScreeningId'
@@ -865,8 +785,6 @@ paths:
       tags: [Screenings]
       summary: Get screening file download details
       description: Returns the delegated download details for one screening file.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ScreeningId'
@@ -885,8 +803,6 @@ paths:
       tags: [Whitelist]
       summary: Search whitelist entries
       description: Searches whitelist entries for one tenant by entity id or unique counterparty identifier.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - name: entity_id
@@ -912,8 +828,6 @@ paths:
       tags: [Whitelist]
       summary: Create a whitelist entry
       description: Creates one whitelist entry for the tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -935,8 +849,6 @@ paths:
       tags: [Whitelist]
       summary: Delete a whitelist entry
       description: Deletes one whitelist entry using the entity id and optional unique counterparty identifier.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - name: entity_id
@@ -960,8 +872,6 @@ paths:
       tags: [Continuous Screening]
       summary: List continuous-screening configs
       description: Lists continuous-screening configurations for one tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -977,8 +887,6 @@ paths:
       tags: [Continuous Screening]
       summary: Create a continuous-screening config
       description: Creates one continuous-screening configuration for a tenant object type.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -1001,8 +909,6 @@ paths:
       tags: [Continuous Screening]
       summary: Get one continuous-screening config
       description: Returns one continuous-screening configuration by id.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ConfigId'
@@ -1019,8 +925,6 @@ paths:
       tags: [Continuous Screening]
       summary: Update a continuous-screening config
       description: Updates one continuous-screening configuration.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ConfigId'
@@ -1043,8 +947,6 @@ paths:
       tags: [Continuous Screening]
       summary: Delete a continuous-screening config
       description: Removes one continuous-screening configuration.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ConfigId'
@@ -1058,8 +960,6 @@ paths:
       tags: [Continuous Screening]
       summary: List monitored objects for a config
       description: Lists monitored objects attached to one continuous-screening configuration.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ConfigId'
@@ -1076,8 +976,6 @@ paths:
       tags: [Continuous Screening]
       summary: Create a monitored object
       description: Registers one monitored object under a continuous-screening configuration.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/ConfigId'
@@ -1101,8 +999,6 @@ paths:
       tags: [Continuous Screening]
       summary: Get one monitored object
       description: Returns one monitored object by id.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/MonitoredObjectId'
@@ -1119,8 +1015,6 @@ paths:
       tags: [Continuous Screening]
       summary: Delete a monitored object
       description: Removes one monitored object from continuous screening.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/MonitoredObjectId'
@@ -1134,8 +1028,6 @@ paths:
       tags: [Continuous Screening]
       summary: Requeue a monitored object
       description: Requeues one monitored object for another screening attempt.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
         - $ref: '#/components/parameters/MonitoredObjectId'
@@ -1159,8 +1051,6 @@ paths:
       tags: [Internal]
       summary: Create or reuse a decision-linked screening
       description: Internal decision-engine intake endpoint. Calls are idempotent on `idempotency_key`.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -1179,16 +1069,6 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 components:
-  securitySchemes:
-    investigatorJWT:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: RS256 human session with trusted issuer/audience, tenant_id and case_investigator or case_manager_admin role.
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: opaque
   parameters:
     TenantId:
       name: tenantId
@@ -1298,7 +1178,7 @@ components:
         nationality: {type: string, description: Capability-gated Person ISO country input; agreement/disagreement evidence}
         country: {type: string, description: Capability-gated Organization ISO country input; agreement/disagreement evidence}
         registration_number: {type: string, description: Capability-gated Organization input; preserve leading zeros; fuzzy conflict caps score below 50}
-        address: {type: string, description: Capability-gated identity evidence; no guaranteed exact geographic filter}
+        address: {type: string, description: Identity evidence; no guaranteed exact geographic filter}
         identifiers:
           type: array
           maxItems: 10

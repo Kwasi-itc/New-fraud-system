@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	identity "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
-	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"log/slog"
 	"net"
 	"net/http"
@@ -33,9 +31,6 @@ type App struct {
 
 func New(cfg Config, logger *slog.Logger) (*App, error) {
 	gin.SetMode(cfg.GinMode)
-	if err := platformauth.ValidateEnvironment(); err != nil {
-		return nil, err
-	}
 
 	poolConfig := storepostgres.PoolConfig{
 		MaxConns: int32(cfg.DatabaseMaxConns), MinConns: int32(cfg.DatabaseMinConns),
@@ -70,12 +65,6 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 		logger.Info("opened ASN database", "database_type", asnLookup.DatabaseType())
 	}
 
-	verifier, err := identity.FromEnvironment()
-	if err != nil {
-		_ = asnLookup.Close()
-		db.Close()
-		return nil, err
-	}
 	var reports *pgxpool.Pool
 	var snapshot service.ReportSnapshot
 	if cfg.ReportingDatabaseURL != "" {
@@ -111,7 +100,6 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 		MonitorDecisionCountLag:        cfg.Monitor.DecisionCountLag,
 		MonitorReplay:                  cfg.Monitor.ReplayConfig(),
 		MonitorReplayQueueName:         cfg.Monitor.ReplayQueueName,
-		Verifier:                       verifier,
 		ProviderTransport:              cfg.ProviderTransport,
 		InternalScreeningPolicy:        cfg.InternalScreeningPolicy,
 		NameRecognitionURL:             cfg.NameRecognitionURL,
@@ -120,8 +108,6 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 
 		TrainingExclusionBackfillQueueName:   cfg.TrainingExclusionBackfillQueueName,
 		TrainingExclusionBackfillMaxAttempts: cfg.TrainingExclusionBackfillMaxAttempts,
-
-		InvestigatorVerifier: verifier,
 
 		AllowedOrigins:                      cfg.ServiceAllowedOrigins,
 		DataModelServiceURL:                 cfg.DataModelServiceURL,

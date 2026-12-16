@@ -20,6 +20,7 @@ var openAPISpec []byte
 // lists the remaining routes as not yet documented; this test does not
 // claim coverage of them.
 var documentedRoutes = []string{
+	"POST /v1/tenants/{tenantId}/cases",
 	"POST /internal/v1/monitor-signals",
 	"GET /v1/tenants/{tenantId}/case-queue",
 	"GET /v1/tenants/{tenantId}/case-counts",

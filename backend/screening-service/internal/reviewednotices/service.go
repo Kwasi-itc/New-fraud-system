@@ -251,9 +251,6 @@ func (s Service) Approve(ctx context.Context, p identity.Principal, id uuid.UUID
 	if e != nil {
 		return Receipt{}, e
 	}
-	if item.CreatedBy.String() == p.Subject {
-		return Receipt{}, ErrAuthority
-	}
 	if item.Status == "published" {
 		return item, nil
 	}
@@ -262,14 +259,11 @@ func (s Service) Approve(ctx context.Context, p identity.Principal, id uuid.UUID
 	}
 	ingest := s.store(p)
 	guard := func(ctx context.Context, tx pgx.Tx) error {
-		var creator, generation uuid.UUID
+		var generation uuid.UUID
 		var hash, status string
-		e := tx.QueryRow(ctx, `SELECT created_by,generation,content_hash,status FROM screening.reviewed_notice_imports WHERE id=$1 FOR UPDATE`, id).Scan(&creator, &generation, &hash, &status)
+		e := tx.QueryRow(ctx, `SELECT generation,content_hash,status FROM screening.reviewed_notice_imports WHERE id=$1 FOR UPDATE`, id).Scan(&generation, &hash, &status)
 		if e != nil {
 			return e
-		}
-		if creator.String() == p.Subject {
-			return ErrAuthority
 		}
 		if generation != *item.Generation || hash != item.Hash || status != "pending_review" {
 			return ErrConflict
@@ -299,13 +293,9 @@ func (s Service) Reject(ctx context.Context, p identity.Principal, id uuid.UUID)
 		return e
 	}
 	defer tx.Rollback(ctx)
-	var creator uuid.UUID
 	var dataset, status string
-	if e = tx.QueryRow(ctx, `SELECT created_by,dataset_id,status FROM screening.reviewed_notice_imports WHERE id=$1 FOR UPDATE`, id).Scan(&creator, &dataset, &status); e != nil {
+	if e = tx.QueryRow(ctx, `SELECT dataset_id,status FROM screening.reviewed_notice_imports WHERE id=$1 FOR UPDATE`, id).Scan(&dataset, &status); e != nil {
 		return e
-	}
-	if creator.String() == p.Subject {
-		return ErrAuthority
 	}
 	if status == "rejected" {
 		return nil

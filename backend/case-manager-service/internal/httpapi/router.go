@@ -41,10 +41,21 @@ func (systemClock) Now() time.Time { return time.Now().UTC() }
 
 func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Engine {
 	engine := gin.New()
-	router := platformauth.NewRouter(engine, cfg.Verifier)
+	router := platformauth.NewWorkspaceRouter(engine)
 	router.UseAuthenticated(func(c *gin.Context) {
 		p := platformauth.PrincipalFromContext(c)
-		c.Request = c.Request.WithContext(access.WithPrincipal(c.Request.Context(), access.FromPlatform(*p)))
+		ctx := access.WithPrincipal(c.Request.Context(), access.FromPlatform(*p))
+		if raw := c.GetHeader("X-Case-Profile"); raw != "" && (c.Request.Method != "GET" || c.FullPath() == "/v1/tenants/:tenantId/case-session") {
+			profile, err := access.DecodeProfile(raw)
+			if err == nil {
+				ctx, err = access.WithProfile(ctx, profile)
+			}
+			if err != nil {
+				c.AbortWithStatusJSON(400, gin.H{"error": gin.H{"message": access.ErrProfile.Error()}})
+				return
+			}
+		}
+		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})
 	router.Use(requestContextMiddleware(logger))
@@ -105,9 +116,9 @@ func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Eng
 	v1.GET("/tenants/:tenantId/cases/:caseId/reports/:reportId/export", platformauth.Policy{Capability: "reports:export", PrincipalType: platformauth.PrincipalUser}, caseHandler.GetReport)
 	v1.GET("/tenants/:tenantId/cases/:caseId/links/:kind", platformauth.Policy{Capability: "cases:read", PrincipalType: platformauth.PrincipalUser}, caseHandler.Links)
 	v1.POST("/tenants/:tenantId/cases/:caseId/close", platformauth.Policy{Capability: "cases:write", PrincipalType: platformauth.PrincipalUser}, caseHandler.Close)
-	v1.GET("/tenants/:tenantId/cases", platformauth.Policy{Capability: "cases:read"}, clientCaseRead(db, caseHandler.List))
+	v1.GET("/tenants/:tenantId/cases", platformauth.Policy{Capability: "cases:read"}, caseHandler.List)
 	v1.POST("/tenants/:tenantId/cases", platformauth.Policy{Capability: "cases:write", PrincipalType: platformauth.PrincipalUser}, caseHandler.Create)
-	v1.GET("/tenants/:tenantId/cases/:caseId", platformauth.Policy{Capability: "cases:read"}, clientCaseRead(db, caseHandler.Get))
+	v1.GET("/tenants/:tenantId/cases/:caseId", platformauth.Policy{Capability: "cases:read"}, caseHandler.Get)
 	v1.PATCH("/tenants/:tenantId/cases/:caseId", platformauth.Policy{Capability: "cases:write", PrincipalType: platformauth.PrincipalUser}, caseHandler.Update)
 	v1.POST("/tenants/:tenantId/cases/:caseId/decisions", platformauth.Policy{Capability: "cases:write", PrincipalType: platformauth.PrincipalUser}, caseHandler.AddDecision)
 	v1.POST("/tenants/:tenantId/cases/:caseId/decision-transfers", platformauth.Policy{Capability: "cases:write", PrincipalType: platformauth.PrincipalUser}, caseHandler.TransferDecision)
@@ -142,7 +153,6 @@ func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Eng
 	internal.POST("/v1/ai-case-reviews/:reviewId/run", platformauth.Policy{Capability: "workflows:execute", PrincipalType: platformauth.PrincipalService, BodyTenant: true}, integrationHandler.NotImplemented)
 	internal.POST("/v1/auto-assignment/run", platformauth.Policy{Capability: "workflows:execute", PrincipalType: platformauth.PrincipalService, BodyTenant: true}, integrationHandler.NotImplemented)
 
-	registerClientInboxAccess(router, db)
 	if err := router.ValidateCoverage(); err != nil {
 		panic(err)
 	}

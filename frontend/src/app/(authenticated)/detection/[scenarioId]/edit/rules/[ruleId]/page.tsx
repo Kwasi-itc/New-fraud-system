@@ -1,6 +1,6 @@
 import { RuleDetailPage } from "@/components/detection/rule-detail-page";
 import { canViewRulePerformance } from "@/lib/rule-performance-api";
-import { platformSession } from "@/lib/server/auth";
+import { currentWorkspace } from "@/lib/server/workspace";
 
 export default async function DetectionRuleDetailPage({
   params,
@@ -11,7 +11,7 @@ export default async function DetectionRuleDetailPage({
 }) {
   const { scenarioId, ruleId } = await params;
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
-  const identity = await platformSession();
+  const identity = await currentWorkspace();
 
   return (
     <RuleDetailPage

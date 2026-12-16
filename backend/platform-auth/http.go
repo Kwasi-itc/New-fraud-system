@@ -14,15 +14,19 @@ func Serve(w http.ResponseWriter, r *http.Request, v *Verifier, run func(Princip
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 	}
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok {
-		fail(401, "Investigator sign-in is required.")
-		return
-	}
-	p, err := v.VerifyPlatformSession(raw)
-	if err != nil {
-		fail(401, "Invalid investigator session.")
-		return
+	p, ok := FromContext(r.Context())
+	if !ok || !p.Workspace {
+		raw, present := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !present || v == nil {
+			fail(401, "Missing request context.")
+			return
+		}
+		verified, err := v.VerifyPlatformSession(raw)
+		if err != nil {
+			fail(401, "Invalid investigator session.")
+			return
+		}
+		p = verified
 	}
 	resource := r.URL.Query().Get("resource_id")
 	var command *Command

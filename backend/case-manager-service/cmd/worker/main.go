@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -22,10 +21,6 @@ func main() {
 		logger.Error("failed to load config", "error", err)
 		os.Exit(1)
 	}
-	if err := platformauth.ValidateEnvironment(); err != nil {
-		logger.Error("platform auth configuration invalid", "error", err)
-		os.Exit(1)
-	}
 
 	logger = observability.New(os.Stdout, "worker", cfg.LogLevel)
 	slog.SetDefault(logger)
@@ -43,14 +38,7 @@ func main() {
 
 	w := &worker.Worker{Store: storepostgres.Maintenance{DB: db}, Limit: cfg.WorkerBatchLimit, PublisherURL: cfg.OutboxPublisherURL, PublisherToken: os.Getenv("OUTBOX_PUBLISHER_AUTH_TOKEN"), Logger: logger}
 	training := &worker.TrainingStateDeliverer{Store: storepostgres.TrainingStateStore{DB: db}, BaseURL: cfg.TrainingStateURL, Timeout: cfg.HTTPClientTimeout, Batch: cfg.TrainingStateBatch, Limit: cfg.WorkerBatchLimit, Logger: logger}
-	if training.Enabled() {
-		// ValidateEnvironment above already proved the key matches this
-		// process's trusted service identity.
-		if training.Signer, err = platformauth.SignerFromEnvironment(); err != nil {
-			logger.Error("training-state delivery requires the service signing identity", "error", err)
-			os.Exit(1)
-		}
-	} else {
+	if !training.Enabled() {
 		logger.Warn("training-state delivery disabled; events remain pending", "event", "training_state.disabled", "reason", "TRAINING_STATE_DECISION_ENGINE_URL is empty", "action", "Set CASE_TRAINING_STATE_DECISION_ENGINE_URL in Compose once the decision-engine receiver is deployed")
 	}
 	w.TrainingState = training

@@ -159,8 +159,6 @@ paths:
       operationId: createTenant
       summary: Create tenant
       description: Registers a tenant in metadata. This does not provision the tenant's physical PostgreSQL schema yet.
-      security:
-        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -186,8 +184,6 @@ paths:
       operationId: listTenants
       summary: List tenants
       description: Lists all registered tenants and their current provisioning status.
-      security:
-        - bearerAuth: []
       responses:
         '200':
           description: Tenant list
@@ -208,8 +204,6 @@ paths:
       operationId: getTenant
       summary: Get tenant
       description: Returns one tenant by id.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -234,8 +228,6 @@ paths:
       operationId: provisionTenant
       summary: Provision tenant schema
       description: Creates the tenant's physical PostgreSQL schema and marks the tenant as provisioned.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -260,8 +252,6 @@ paths:
       operationId: getAssembledDataModel
       summary: Get assembled data model
       description: Returns the tenant's published assembled read model for downstream ingestion, including a versioned revision id, tenant writability metadata, tables, fields, links, pivots, navigation options, and table options.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -284,8 +274,6 @@ paths:
       operationId: exportPortableDataModel
       summary: Export portable data model JSON
       description: Returns a portable JSON document for the tenant data model using stable table, field, and link names instead of internal UUIDs. Managed system fields are omitted from the exported field list because they are recreated automatically during import.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -308,8 +296,6 @@ paths:
       operationId: importPortableDataModel
       summary: Import portable data model JSON
       description: Imports a portable JSON document into an existing tenant by replaying table, field, link, pivot, table-option, and navigation-option creation through the standard service flows. Import is best-effort across multiple operations and is not wrapped in one global transaction for the whole document.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -335,8 +321,6 @@ paths:
       operationId: listTables
       summary: List tenant tables
       description: Lists the logical tables currently defined for one tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -360,8 +344,6 @@ paths:
       operationId: createTable
       summary: Create table
       description: Creates a logical table and its physical tenant table in the provisioned tenant schema.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -390,8 +372,6 @@ paths:
       operationId: updateTable
       summary: Update table
       description: Updates mutable table metadata. The table name is immutable after creation.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -425,8 +405,6 @@ paths:
 
         Use dry_run=true to check whether the table can be deleted without performing the delete.
         If internal dependencies block deletion, the API returns 409 with a conflict report.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
         - $ref: '#/components/parameters/DryRun'
@@ -455,8 +433,6 @@ paths:
       operationId: listFields
       summary: List table fields
       description: Lists the fields currently defined for one table.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       responses:
@@ -482,8 +458,6 @@ paths:
       operationId: createField
       summary: Create field
       description: Creates a field in metadata and adds the backing column to the tenant's physical table.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -512,8 +486,6 @@ paths:
       operationId: listFieldEnumValues
       summary: List field enum values
       description: Returns the managed enum values for one enum field.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
       responses:
@@ -539,8 +511,6 @@ paths:
       operationId: createFieldEnumValue
       summary: Create field enum value
       description: Creates one managed enum value for a field marked with is_enum=true.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
       requestBody:
@@ -571,8 +541,6 @@ paths:
       operationId: updateField
       summary: Update field
       description: Updates mutable field metadata and applies compatible physical schema changes where needed.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
       requestBody:
@@ -605,8 +573,6 @@ paths:
         Deletes a field from metadata and drops the backing physical column.
 
         Use dry_run=true to inspect conflicts before deleting.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/FieldId'
         - $ref: '#/components/parameters/DryRun'
@@ -635,8 +601,6 @@ paths:
       operationId: updateFieldEnumValue
       summary: Update field enum value
       description: Updates one managed enum value.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/EnumValueId'
       requestBody:
@@ -666,8 +630,6 @@ paths:
       operationId: deleteFieldEnumValue
       summary: Delete field enum value
       description: Deletes one managed enum value from a field.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/EnumValueId'
       responses:
@@ -685,8 +647,6 @@ paths:
       operationId: listLinks
       summary: List tenant links
       description: Lists the logical links currently defined for one tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -710,8 +670,6 @@ paths:
       operationId: createLink
       summary: Create link
       description: Creates a logical relationship between a parent field and a child field within the tenant model.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -743,8 +701,6 @@ paths:
         Deletes a logical link.
 
         Use dry_run=true to inspect whether pivots or other internal references block the delete.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/LinkId'
         - $ref: '#/components/parameters/DryRun'
@@ -773,8 +729,6 @@ paths:
       operationId: listPivots
       summary: List pivots
       description: Lists pivot definitions for a tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -798,8 +752,6 @@ paths:
       operationId: createPivot
       summary: Create pivot
       description: Creates a pivot rooted at a base table, optionally using a field and a path of link ids.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -828,8 +780,6 @@ paths:
       operationId: deletePivot
       summary: Delete pivot
       description: "Deletes a pivot definition. dry_run=true returns a delete report without performing the delete."
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/PivotId'
         - $ref: '#/components/parameters/DryRun'
@@ -852,8 +802,6 @@ paths:
       operationId: getTableOptions
       summary: Get table options
       description: Returns UI-oriented table options with both raw field ids and resolved field details for displayed fields and field order.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       responses:
@@ -874,8 +822,6 @@ paths:
       operationId: upsertTableOptions
       summary: Upsert table options
       description: Creates or replaces table options for one table.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -903,8 +849,6 @@ paths:
       operationId: listNavigationOptions
       summary: List navigation options
       description: Returns stored navigation options for a source table, including resolved table and field names.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       responses:
@@ -930,8 +874,6 @@ paths:
       operationId: createNavigationOption
       summary: Create navigation option
       description: Creates navigation-option metadata and enqueues an async managed-index job for the target table.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TableId'
       requestBody:
@@ -962,8 +904,6 @@ paths:
       operationId: deleteNavigationOption
       summary: Delete navigation option
       description: Deletes a stored navigation option.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/NavigationOptionId'
       responses:
@@ -981,8 +921,6 @@ paths:
       operationId: listSchemaChanges
       summary: List schema changes
       description: Returns the recorded logical and physical schema changes associated with the tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -1007,8 +945,6 @@ paths:
       operationId: listIndexJobs
       summary: List index jobs
       description: Returns async managed-index jobs for one tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -1032,8 +968,6 @@ paths:
       operationId: createIndexJob
       summary: Create index job
       description: Enqueues an async managed-index job for a tenant table.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       requestBody:
@@ -1064,8 +998,6 @@ paths:
       operationId: getIndexJob
       summary: Get index job
       description: Returns one async managed-index job.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
@@ -1090,8 +1022,6 @@ paths:
       operationId: retryIndexJob
       summary: Retry index job
       description: Resets a failed index job back to pending so the worker can claim it again.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/JobId'
       responses:
@@ -1116,8 +1046,6 @@ paths:
       operationId: listTenantSchemaMigrations
       summary: List tenant schema migrations
       description: Returns the applied tenant schema migration history for one tenant.
-      security:
-        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/TenantId'
       responses:
@@ -1142,8 +1070,6 @@ paths:
       operationId: reconcileSchemas
       summary: Run schema reconciliation
       description: Compares metadata state against physical tenant schemas, reports drift, and schedules repair index jobs when managed secondary indexes are missing.
-      security:
-        - bearerAuth: []
       responses:
         '200':
           description: Reconciliation report
@@ -1163,14 +1089,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
 components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: opaque
-      description: >
-        Required for /v1 routes when auth mode is set to token.
-        In local development, auth may be disabled entirely.
   parameters:
     TenantId:
       name: tenantId
@@ -1251,7 +1169,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
     Unauthorized:
-      description: Missing or invalid bearer token.
+      description: Legacy error response. The open workspace does not require credentials.
       content:
         application/json:
           schema:

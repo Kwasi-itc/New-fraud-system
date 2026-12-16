@@ -10,7 +10,7 @@ import {
   Database,
   LayoutDashboard,
   List,
-  LogOut,
+  ArrowLeftRight,
   Route,
   Scale,
   Bot,
@@ -19,7 +19,6 @@ import {
   FilterX,
   Sigma,
   ScanSearch,
-  UserCircle2,
 } from "lucide-react";
 
 import { FdsLogo } from "@/components/fds-logo";
@@ -32,8 +31,7 @@ import { canOpenCases, canOpenScreening, canViewDashboard } from "@/lib/workspac
 type AuthenticatedShellProps = {
   children: ReactNode;
   capabilities?: string[];
-  /** Display name of the signed-in account, so a shared browser shows whose session it is. */
-  accountName?: string;
+  tenantName?: string;
 };
 
 const primaryLinks = [
@@ -67,11 +65,7 @@ const secondaryLinks: { href: string; label: string; icon: ComponentType<{ class
     icon: Database,
     capability: "models:read",
   },
-  {
-    href: "/my-account",
-    label: "My Account",
-    icon: UserCircle2,
-  },
+
 ];
 
 function NavLink({
@@ -198,7 +192,7 @@ function DetectionNavigation({ collapsed, capabilities }: { collapsed: boolean; 
   );
 }
 
-export function AuthenticatedShell({ children, capabilities = [], accountName }: AuthenticatedShellProps) {
+export function AuthenticatedShell({ children, capabilities = [], tenantName }: AuthenticatedShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const canReadModels = capabilities.includes("anomaly-models:read");
   const canReadMonitors = capabilities.includes("monitors:read");
@@ -220,7 +214,7 @@ export function AuthenticatedShell({ children, capabilities = [], accountName }:
     expandOnMobile();
     return () => mobile.removeEventListener("change", expandOnMobile);
   }, []);
-  const excludedArea = ["/my-account", "/administration", "/screening-search", "/cases", "/investigator", "/settings"]
+  const excludedArea = ["/screening-search", "/cases", "/investigator", "/settings"]
     .some((path) => pathname === path || pathname.startsWith(`${path}/`)) ||
     /^\/detection\/[^/]+\/screening(?:\/|$)/.test(pathname);
 
@@ -266,7 +260,7 @@ export function AuthenticatedShell({ children, capabilities = [], accountName }:
               </Button>
             </div>
 
-            {/* On a short desktop viewport the links scroll here so the account footer stays in view. */}
+            {/* On a short desktop viewport the links scroll here so the tenant switcher stays in view. */}
             <nav aria-label="Product navigation" className={cn("mt-8 min-h-0 overflow-y-auto", collapsed && "mt-6")}>
               <div className="space-y-1">
                 <div className={cn("px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.09em] text-slate-400", collapsed && "sr-only")}>Workspace</div>
@@ -292,26 +286,14 @@ export function AuthenticatedShell({ children, capabilities = [], accountName }:
                 {secondaryLinks.filter((link) => !link.capability || capabilities.includes(link.capability)).map((link) => (
                   <NavLink key={link.href} collapsed={collapsed} href={link.href} label={link.label} icon={link.icon} />
                 ))}
-                {accountName ? (
-                  <p data-testid="signed-in-account" className={cn("truncate px-3 pt-2 text-xs text-slate-500", collapsed && "sr-only")}>
-                    Signed in as <span className="font-semibold text-slate-700">{accountName}</span>
-                  </p>
-                ) : null}
-                {/* A plain form POST: sign-out works before hydration and ends the identity-provider session too. */}
-                <form action="/api/auth/logout" method="post">
-                  <button
-                    type="submit"
-                    title={collapsed ? (accountName ? `Sign out ${accountName}` : "Sign out") : undefined}
-                    aria-label={collapsed ? "Sign out" : undefined}
-                    className={cn(
-                      "flex w-full items-center gap-3 rounded-[9px] px-3 py-2.5 text-sm font-semibold text-[#526174] transition-colors hover:bg-slate-100/90",
-                      collapsed && "justify-center px-0",
-                    )}
-                  >
-                    <LogOut className="size-[18px] shrink-0 text-[#71849e]" />
-                    <span className={cn("truncate", collapsed && "hidden")}>Sign out</span>
-                  </button>
-                </form>
+                <a href="/tenants" title="Switch tenant" aria-label="Switch tenant"
+                  className={cn("flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-600 hover:bg-slate-100", collapsed && "justify-center px-0")}>
+                  <ArrowLeftRight className="size-[18px] shrink-0" />
+                  <span className={cn("min-w-0", collapsed && "hidden")}>
+                    <span className="block truncate font-semibold text-slate-800">{tenantName}</span>
+                    <span className="text-xs">Switch tenant or edit case profile</span>
+                  </span>
+                </a>
               </div>
               <Button
                 variant="ghost"

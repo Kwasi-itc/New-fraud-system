@@ -1,5 +1,5 @@
 import "server-only";
-import { platformSession, privateHeaders } from "./auth";
+import { currentWorkspace, privateHeaders } from "./workspace";
 
 type Service = "ingestion" | "decisions";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,20 +14,17 @@ export async function platformProxy(request: Request, path: string[], service: S
       if (!origin) return failure(503, "Application origin is not configured.");
       if (request.headers.get("origin") !== new URL(origin).origin) return failure(403, "Invalid request origin.");
     }
-    const identity = await platformSession();
-    if (!identity) return failure(401, "Sign in required.");
+    const identity = await currentWorkspace();
+    if (!identity) return failure(400, "Select a tenant.");
     const { session } = identity;
     const tenantPath = path[0] === "tenants" && uuid.test(path[1] ?? "");
     const catalog = service === "decisions" && request.method === "GET" && path.length === 1 && path[0] === "rule-functions";
     const uploadLog = service === "ingestion" && request.method === "GET" && path.length === 2 && path[0] === "upload-logs" && uuid.test(path[1]);
     if (!tenantPath && !catalog && !uploadLog) return failure(400, "A tenant-scoped endpoint is required.");
     if (tenantPath && path[1] !== session.tenant_id) return failure(403, "This workspace belongs to another tenant.");
-    // Private execution recovery and raw screening administration have separate
-    // identity-aware gateways. They are never exposed by this general proxy.
-    if (path.some(part => ["screening-executions", "workflow-rules", "workflows", "screening-configs", "outbox-events"].includes(part))) return failure(403, "Use the authorized workspace action.");
     const base = process.env[service === "ingestion" ? "INGESTION_SERVICE_URL" : "DECISION_ENGINE_SERVICE_URL"];
     if (!base) return failure(503, "The backend service is not configured.");
-    const headers = new Headers({ Accept: "application/json", Authorization: `Bearer ${identity.access_token}` });
+    const headers = new Headers({ Accept: "application/json", "X-Tenant-ID": identity.session.tenant_id });
     const contentType = request.headers.get("content-type");
     if (contentType) headers.set("Content-Type", contentType);
     const key = request.headers.get("idempotency-key");

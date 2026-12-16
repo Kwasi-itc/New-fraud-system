@@ -1,4 +1,4 @@
-import { platformSession, privateHeaders } from "@/lib/server/auth";
+import { currentWorkspace, privateHeaders } from "@/lib/server/workspace";
 
 type Context = { params: Promise<{ path: string[] }> };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -10,12 +10,10 @@ async function proxy(request: Request, context: Context) {
       if (!origin) return failure(503, "Application origin is not configured.");
       if (request.headers.get("origin") !== new URL(origin).origin) return failure(403, "Invalid request origin.");
     }
-    const identity = await platformSession();
-    if (!identity) return failure(401, "Sign in required.");
+    const identity = await currentWorkspace();
+    if (!identity) return failure(400, "Select a tenant.");
     const { session } = identity;
-    const canEdit = session.capabilities.includes("screening:write");
-    if (!session.capabilities.includes("screening:read")) return failure(403,"Access required.");
-    if (request.method !== "GET" && !canEdit) return failure(403, "Screening editing permission is required.");
+    const canEdit = true;
     const { path } = await context.params;
     if (path[0] !== "scenarios" || !uuid.test(path[1] ?? "") ||
       (request.method === "GET" ? path.length !== 2 : path.length !== 4 || path[2] !== "configs" || !uuid.test(path[3]))) return failure(400, "Invalid screening path.");
@@ -35,7 +33,7 @@ async function proxy(request: Request, context: Context) {
     }
     const response = await fetch(`${base.replace(/\/$/, "")}/internal/screening-authoring/tenants/${encodeURIComponent(session.tenant_id)}/${path.join("/")}`, {
       method: request.method, body,
-      headers: { Authorization: `Bearer ${identity.access_token}`, "Content-Type": "application/json" },
+      headers: { "X-Tenant-ID": identity.session.tenant_id, "Content-Type": "application/json" },
       cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000),
     });
     if (response.status >= 300 && response.status < 400) return failure(502, "Unexpected service redirect.");

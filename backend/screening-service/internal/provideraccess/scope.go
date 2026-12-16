@@ -25,7 +25,7 @@ type Scope struct {
 
 // FromPrincipal is called only after session and current membership verification.
 func FromPrincipal(p identity.Principal) (Scope, error) {
-	if p.TenantID == uuid.Nil || p.SessionID == uuid.Nil || p.Subject == "" || p.AuthzVersion < 1 {
+	if p.TenantID == uuid.Nil || p.Subject == "" || (!p.Workspace && (p.SessionID == uuid.Nil || p.AuthzVersion < 1)) {
 		return Scope{}, ErrScope
 	}
 	return Scope{principal: p}, nil
@@ -38,7 +38,7 @@ func (s Scope) Valid() bool {
 	if s.client != uuid.Nil {
 		return s.credential != uuid.Nil && s.clientRevision != uuid.Nil && s.tenant != uuid.Nil
 	}
-	return s.operator || ((s.scenario != uuid.Nil || s.monitor != uuid.Nil || s.inline != uuid.Nil || s.continuous != uuid.Nil) && s.tenant != uuid.Nil && len(s.datasets) > 0) || (s.principal.TenantID != uuid.Nil && s.principal.SessionID != uuid.Nil && s.principal.Subject != "")
+	return s.operator || ((s.scenario != uuid.Nil || s.monitor != uuid.Nil || s.inline != uuid.Nil || s.continuous != uuid.Nil) && s.tenant != uuid.Nil && len(s.datasets) > 0) || (s.principal.TenantID != uuid.Nil && (s.principal.Workspace || s.principal.SessionID != uuid.Nil) && s.principal.Subject != "")
 }
 func (s Scope) Operator() bool { return s.operator }
 func (s Scope) Tenant() uuid.UUID {
