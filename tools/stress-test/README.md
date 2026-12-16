@@ -87,6 +87,7 @@ node tools/stress-test/find-breaking-point.mjs --analyze stress-tests/breaking-p
 | `--connect-host` | *(none)* | With `--prod` on HTTP, connect to this private IPv4 address at the origin's port, preserving the public Host and OAuth audience |
 | `--steps` | `4,8,16,24,32,48,64,96,128` | Comma-separated concurrent worker counts |
 | `--step-seconds` | `25` | Duration of each step in seconds (with a 3s cooldown between steps) |
+| `--large-payout-every N` | off | Generate a GHS 5,000 payout on every Nth attempt across all clients in each step. N must be a positive integer. |
 | `--max-error-pct` | `5` | Stop if a step's error rate reaches or exceeds this percentage |
 | `--max-p95-ms` | `5000` | Stop if client E2E `p95` reaches or exceeds this value (ms) |
 | `--analyze` | *(none)* | Path to an existing `summary.json` to compute `capacity_recommendation` offline |
@@ -122,15 +123,34 @@ When running on the EC2 host itself, add `--connect-host PRIVATE_IPV4` and keep
 
 ### EC2 Database Timing Campaign
 
-On the seeded synthetic Wallet deployment, rebuild the decision API with `DECISION_DB_TIMING=true` passed through the existing EC2 RDS launcher. Keep the four-connection decision API pool, `direct_db`, and rollup/concurrency settings unchanged for comparison. From the EC2 checkout run:
+Use only the seeded synthetic Wallet deployment. Enable `pg_stat_statements` on the
+shared PostgreSQL writer and confirm the monitoring role can read statement statistics
+and all five application River queues. Pass `DECISION_DB_TIMING=true` and
+`EC2_ROLLUP_MODE=raw` through the EC2 RDS launcher for a baseline. Keep pool and
+worker settings identical between comparisons. Run from the EC2 checkout.
 
 ```sh
 bash tools/stress-test/run-ec2-db-campaign.sh http://PUBLIC_IP:PORT PRIVATE_IPV4 --confirm-demo
 ```
 
-The runner uses 8 workers for 120 seconds per run, stops after a drop of at least 15% relative to run 1 (or on errors or high latency), and caps the campaign at four runs. It verifies that in-window raw aggregate and decision persistence lease timings were captured; older images do not emit them. No AWS account access is needed.
+The runner inspects each Decision Engine API, including its configured pool. It
+defaults to four 120-second runs with eight clients. Set `DB_CAMPAIGN_CLIENTS`,
+`DB_CAMPAIGN_SECONDS` and `DB_CAMPAIGN_RUNS` to change the workload. After checking
+shadow results, use `EC2_ROLLUP_MODE=serve` and add `--phase1` to provision and
+check the Wallet merchant rollup. That test generates a qualifying payout every
+five attempts by default. For matched raw and serving comparisons set
+`DB_LARGE_PAYOUT_EVERY=5` on both runs.
 
-Use the exact step UTC bounds to select trace windows and PostgreSQL samples. In `decision-db.jsonl`, `operations` counts SQL calls by fixed label and all acquisition attempts, while `connection_paths` counts successful leases by release window. The latter separates acquisition, hold time to the pgx release hook, summed client-observed SQL time, and the transaction-control subset of that SQL time. `sql_calls` counts driver calls, including batches as one call. Persistence is labeled explicitly; other leases are classified by their first business statement. These timings do not capture pool housekeeping after the release hook, exact PostgreSQL execution time, or a per-request critical path. Compare counts and totals per decision without adding overlapping durations to request latency.
+Each `database-summary.json` includes decision p95, per-replica pool wait, SQL
+execution deltas, active wait observations, peak queue age and due counts. Queue
+age starts when a waiting job becomes due. Running jobs are excluded. Statement
+deltas cover the entire measurement interval, including recovery and background
+traffic. The collector saves aggregate statement identifiers and counters without
+query text or parameters. Counter resets or evictions invalidate the comparison.
+Requests with errors, p95 of five seconds or more, throughput drops of at least
+15% from run one and missing evidence stop the campaign with a nonzero exit code.
+
+Use the exact step UTC bounds to select trace windows and PostgreSQL samples. In each `decision-db-<container>.jsonl`, `operations` counts SQL calls by fixed label and all acquisition attempts, while `connection_paths` counts successful leases by release window. The latter separates acquisition, hold time to the pgx release hook, summed client-observed SQL time, and the transaction-control subset of that SQL time. `sql_calls` counts driver calls, including batches as one call. Persistence is labeled explicitly; other leases are classified by their first business statement. These timings do not capture pool housekeeping after the release hook, exact PostgreSQL execution time, or a per-request critical path. Compare counts and totals per decision without adding overlapping durations to request latency.
 
 ### Wallet Query Plans and Latency Curves
 
@@ -140,7 +160,11 @@ The measured mode runs sequential `EXPLAIN ANALYZE` probes with a per-statement 
 
 ### Phase 1: indexed existence and aggregate rollups
 
-Use the four-connection baseline from the pre-optimization build. For the comparison build enable `DECISION_DB_TIMING=true` and `DECISION_ENABLE_ROLLUP_AGGREGATES=true` in `.local/ec2/compose.env`, keep `TENANT_DATA_READ_MODE=direct_db` and the API cap at four, and keep ingestion rollup capture/backfill enabled. Rerun `deploy/ec2/run.sh configure` with the existing origin and access flags to refresh the platform trust ring, then rebuild and redeploy using the RDS launcher with the same replica counts and add-ons. Ensure Auth, Decision Engine and Ingestion are running with the updated release, and reload any process still holding the old trust ring before measuring.
+The standard Wallet generator caps payouts at GHS 915. It cannot exercise the seeded dormant-merchant rule, which checks its 14-day merchant count only for payouts of at least GHS 5,000. For a separate coverage run, add `--large-payout-every 10` to `find-breaking-point.mjs`. Use the same interval for both sides of any comparison. Each step records `large_payout_attempts` and `large_payout_successes`. Check the Decision Engine's `rollup_aggregate` and `wallet_count_merchant` timings to confirm which query served those requests. HTTP success alone cannot establish that a rollup was used.
+
+Use the four-connection baseline from the pre-optimization build. For the comparison build enable `DECISION_DB_TIMING=true` and `DECISION_ENABLE_ROLLUP_AGGREGATES=true` in `.local/ec2/compose.env`, keep `TENANT_DATA_READ_MODE=direct_db` and the API cap at four, and keep ingestion rollup capture/backfill enabled.
+
+Build all six backend services and their workers with the same platform capability catalog. An older binary can reject `rollups:register` at startup when it reads the updated trust ring, even if that service never registers a rollup. This happened with older Data Model and Screening images during local validation. Rerun `deploy/ec2/run.sh configure` with the existing origin and access flags to refresh the trust ring, redeploy using the RDS launcher with the same replica counts and add-ons, then verify that all APIs and workers are healthy before measuring. Keep the matching images and trust ring together for rollback.
 
 From the EC2 checkout, using an account with Docker and read-only diagnostic access to RDS:
 

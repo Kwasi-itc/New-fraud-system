@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { replicaBudget } from './replicas.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, copyFileSync, rmSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -89,12 +90,14 @@ test('first setup creates matching production credentials without changing root 
   assert.equal(auth.OIDC_CLIENT_SECRET, provider.FRAUD_OIDC_CLIENT_SECRET);
   assert.equal(auth.OIDC_ISSUER_URL, 'https://fraud.example.test/identity/realms/fraud');
   assert.equal(new URL(result.EC2_DATABASE_URL).searchParams.get('pool_max_conns'), '4');
-  // The decision-engine worker pool covers its queue concurrency: 9 execution
-  // + 5 monitor + 6 housekeeping workers, the LISTEN connection and maintenance.
+  // The dashboard and rule performance each add a periodic queue. River's
+  // per-queue maxima can exceed the shared handler limit.
   const workerKeys = Object.keys(decisionWorkerSizing).filter(key => key.endsWith('_QUEUE_WORKERS'));
-  const queueWorkers = workerKeys.reduce((sum, key) => sum + Number(result[key]), 0);
-  assert.equal(queueWorkers, 12);
-  assert.equal(Number(result.DECISION_WORKER_DATABASE_MAX_CONNS), queueWorkers + 2 /* monitor maintenance + delivery */ + 6 + 2);
+  const fixed = 2 /* monitor */ + 6 /* housekeeping */ + 2 /* dashboard and rule performance */;
+  const queueSlots = workerKeys.reduce((sum, key) => sum + Number(result[key]), fixed);
+  assert.equal(queueSlots, 22);
+  assert.equal(Number(result.DECISION_WORKER_ACTIVE_JOB_LIMIT), 20);
+  assert.equal(Number(result.DECISION_WORKER_DATABASE_MAX_CONNS), Number(result.DECISION_WORKER_ACTIVE_JOB_LIMIT) + 2);
   assert.equal(result.CASE_SESSION_COOKIE, '__Host-fraud_session');
   assert.equal(readFileSync(path.join(root, '.local/ec2/postgres-password.txt'), 'utf8').trim(), result.EC2_POSTGRES_PASSWORD);
   if (process.platform !== 'win32') {
@@ -177,10 +180,26 @@ test('merged EC2 Compose hides database/APIs, keeps PostgreSQL ownership and has
   const result = spawnSync('docker', composeArgs, { ...composeOptions, env: { ...process.env, ...defaults } });
   assert.equal(result.status, 0, 'EC2 Compose rendering failed');
   const model = JSON.parse(result.stdout);
+  const db = { schema: 9, legacy: false, maxConnections: 100, reservedConnections: 3 };
+  const budget = replicaBudget(model.services, db);
+  assert.equal(budget.required, 71);
+  assert.equal(budget.decisionJobs, 20);
+  const shadow = spawnSync('docker', composeArgs, { ...composeOptions, env: {
+    ...process.env, ...defaults, TENANT_DATA_READ_MODE: 'direct_db', ENABLE_ROLLUP_AGGREGATES: 'true',
+    DECISION_ENABLE_ROLLUP_AGGREGATES: 'true', DECISION_ROLLUP_SHADOW_MODE: 'true',
+  } });
+  assert.equal(shadow.status, 0);
+  const shadowServices = JSON.parse(shadow.stdout).services;
+  for (const name of ['decision-engine-service', 'decision-engine-worker']) {
+    assert.equal(shadowServices[name].environment.ROLLUP_SHADOW_MODE, 'true');
+    assert.equal(shadowServices[name].environment.ENABLE_ROLLUP_AGGREGATES, 'true');
+  }
+  assert.equal(replicaBudget(shadowServices, db).required, 71);
   const overrides = Object.fromEntries(Object.values(replicaSettings).map(setting => [setting, '3']));
   const scaled = spawnSync('docker', composeArgs, { ...composeOptions, env: { ...process.env, ...overrides } });
   assert.equal(scaled.status, 0, 'EC2 Compose rendering with replica overrides failed');
   const scaledServices = JSON.parse(scaled.stdout).services;
+  assert.throws(() => replicaBudget(scaledServices, db), /connections.*allows 80/);
   for (const name of Object.keys(replicaSettings)) {
     assert.equal(model.services[name].scale, 1, `${name} defaults to one replica`);
     assert.equal(scaledServices[name].scale, 3, `${name} accepts a three-replica configuration`);

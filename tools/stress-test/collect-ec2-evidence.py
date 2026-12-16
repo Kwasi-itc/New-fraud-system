@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import math
 import os
@@ -136,7 +137,7 @@ def summarize(log):
         print(' ', key, 'n=', len(vals), 'p50=', vals[math.ceil(.5 * len(vals)) - 1], 'p95=', vals[math.ceil(.95 * len(vals)) - 1])
 
 
-def database(containers, env_path, sample_seconds=0, *, probe=None, emit=print):
+def database(containers, env_path, sample_seconds=0, *, probe=None, emit=print, statements=None):
     if not shutil.which('psql'):
         emit('Database checks skipped: host psql not installed')
         return False
@@ -189,11 +190,26 @@ def database(containers, env_path, sample_seconds=0, *, probe=None, emit=print):
                 emit('Read-only, verify-full connection using ' + source)
                 if probe is not None:
                     return probe(env)
+                if statements or sample_seconds:
+                    from db_campaign import RIVER_SCHEMAS, STATS_SCHEMA, statements_query, wait_query
+
+                    def rows(query):
+                        rc, result = command(['psql', '-XqAtw', '-v', 'ON_ERROR_STOP=1', '-c', query], env=env)
+                        if rc:
+                            raise SystemExit('Read-only monitoring query failed. Check the monitoring role and database.')
+                        return result.strip()
+                    if statements:
+                        schema = rows(STATS_SCHEMA)
+                        snapshot = json.loads(rows(statements_query(schema))) if schema else {'unavailable': True}
+                        endpoint = f"{fields[0]}:{fields[1]}"
+                        snapshot['endpoint_sha256'] = hashlib.sha256(endpoint.encode()).hexdigest()
+                        statements.write_text(json.dumps(snapshot) + '\n')
                 if sample_seconds:
+                    sample = wait_query(rows(RIVER_SCHEMAS).splitlines())
                     sys.stdout.flush()
                     try:
                         p = subprocess.run(['psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-P', 'pager=off'],
-                                           input=WAIT_SAMPLE + '\n\\watch 2\n', text=True,
+                                           input=sample + '\n\\watch 2\n', text=True,
                                            stderr=subprocess.DEVNULL, env=env, timeout=sample_seconds)
                     except subprocess.TimeoutExpired:
                         print('Finished timed wait sampling')
@@ -235,14 +251,6 @@ QUERIES = {
     'Current Wallet activity table estimates (not row counts at test time)': f"""SELECT n_live_tup, n_dead_tup, seq_scan, idx_scan, last_autoanalyze
         FROM pg_stat_user_tables WHERE schemaname='tenant_{WALLET_TENANT.replace('-', '')}' AND relname='wallet_transactions'""",
 }
-WAIT_SAMPLE = """SELECT json_build_object('sample_at', clock_timestamp(), 'sessions', COALESCE(json_agg(w), '[]'::json))
-FROM (SELECT CASE WHEN application_name = 'fraud-decision-api-timing' THEN 'decision_api' ELSE 'other_or_hidden' END AS client,
-             state, wait_event_type, wait_event, count(*) AS sessions,
-             count(*) FILTER (WHERE wait_event_type = 'Lock' AND cardinality(pg_blocking_pids(pid)) > 0) AS blocked
-      FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()
-      GROUP BY 1,2,3,4 ORDER BY 1,2,3,4) w
-"""
-
 STATEMENTS = (
     'SELECT stats_reset, dealloc FROM @schema@.pg_stat_statements_info',
     """SELECT CASE WHEN query ILIKE '%rollup_buckets%' THEN 'rollup buckets (shared)'
@@ -265,13 +273,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--snapshot-only', action='store_true')
     mode.add_argument('--sample-seconds', type=int, default=0)
+    parser.add_argument('--statements', type=Path, help='save aggregate statement counters with --snapshot-only')
     args = parser.parse_args()
+    if args.statements and not args.snapshot_only:
+        parser.error('--statements requires --snapshot-only')
     if not 0 <= args.sample_seconds <= 900:
         parser.error('--sample-seconds must be between 0 and 900')
     print('LIVE FLAGS FIRST (decision-engine unset rollups defaults to false)')
     containers = runtime()
     if args.sample_seconds or args.snapshot_only:
-        if not database(containers, args.compose_env, args.sample_seconds):
+        if not database(containers, args.compose_env, args.sample_seconds, statements=args.statements):
             raise SystemExit(1)
         return
     print('\nHISTORICAL LOGS (original step-file mtime minus recorded elapsed time; +/-1s padding)')

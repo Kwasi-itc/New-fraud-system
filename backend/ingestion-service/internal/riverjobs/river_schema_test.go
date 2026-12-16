@@ -117,3 +117,51 @@ func TestEnqueueTxIsAtomicWithTheBusinessTransaction(t *testing.T) {
 		t.Fatal("insert-only client created or used legacy River tables")
 	}
 }
+
+func TestTrainingExclusionTicksShareOneOutstandingJob(t *testing.T) {
+	db := riverTestDatabase(t)
+	ctx := t.Context()
+	if _, err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	insert := func() int64 {
+		t.Helper()
+		client, err := NewClient(db, &river.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := TrainingExclusionConsumeArgs{}
+		opts := periodicUnique(args, time.Second)
+		if opts.ByPeriod != 0 {
+			t.Fatal("a time window would allow another job while one is running")
+		}
+		result, err := client.Insert(ctx, args, &river.InsertOpts{Queue: RollupQueueName, UniqueOpts: opts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Job.ID
+	}
+	id := insert()
+	if insert() != id {
+		t.Fatal("another client stacked a second available consumer")
+	}
+	setState := func(state string) {
+		t.Helper()
+		_, err := db.Exec(ctx, "UPDATE "+riverTable(Schema, "river_job")+
+			" SET state=$2::text::"+riverTable(Schema, "river_job_state")+
+			" , finalized_at=CASE WHEN $2::text='completed' THEN now() END WHERE id=$1", id, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, state := range []string{"running", "retryable", "scheduled"} {
+		setState(state)
+		if insert() != id {
+			t.Fatalf("stacked another worker during %s", state)
+		}
+	}
+	setState("completed")
+	if insert() == id {
+		t.Fatal("completion suppressed the next cursor pass")
+	}
+}

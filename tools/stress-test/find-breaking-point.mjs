@@ -30,6 +30,7 @@ function parseArgs(argv) {
     merchantPayouts: false,
     steps: [4, 8, 16, 24, 32, 48, 64, 96, 128],
     stepSeconds: 25,
+    largePayoutEvery: null,
     maxErrorPct: 5,
     maxP95Ms: 5000,
     analyzePath: null,
@@ -67,6 +68,12 @@ function parseArgs(argv) {
         .map((x) => Math.max(1, Number(x.trim())))
         .filter((x) => Number.isFinite(x));
       i += 1;
+    } else if (k === '--large-payout-every') {
+      if (!/^[1-9]\d*$/.test(v ?? '') || !Number.isSafeInteger(Number(v))) {
+        throw new Error('--large-payout-every requires a positive whole number');
+      }
+      opts.largePayoutEvery = Number(v);
+      i += 1;
     } else if (k === '--step-seconds' && v) {
       opts.stepSeconds = Math.max(5, Number(v) || 25);
       i += 1;
@@ -77,6 +84,9 @@ function parseArgs(argv) {
       opts.maxP95Ms = Math.max(100, Number(v) || 5000);
       i += 1;
     }
+  }
+  if (opts.merchantPayouts && opts.largePayoutEvery !== null) {
+    throw new Error('Choose either --merchant-payouts or --large-payout-every');
   }
   if (opts.connectHost && !opts.prod) throw new Error('--connect-host requires --prod');
   return opts;
@@ -113,6 +123,8 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
   let total = 0;
   let ok = 0;
   let err = 0;
+  let largePayoutAttempts = 0;
+  let largePayoutSuccesses = 0;
 
   const rec = (k, v) => {
     if (typeof v === 'number' && Number.isFinite(v)) stages[k].push(v);
@@ -123,8 +135,11 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
     api.cachedToken = sharedSession.cachedToken;
     api.expiresAt = sharedSession.expiresAt;
     while (Date.now() < deadlineMs) {
-      const record = walletRecord(opts);
       total += 1;
+      // One sequence per step across all clients, assigned before the first await.
+      const largePayout = opts.largePayoutEvery !== null && total % opts.largePayoutEvery === 0;
+      if (opts.merchantPayouts || largePayout) largePayoutAttempts += 1;
+      const record = walletRecord({ largePayout, merchantPayouts: opts.merchantPayouts });
       const t0 = performance.now();
       try {
         const ingT0 = performance.now();
@@ -161,6 +176,7 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
           rec('server_e2e', ingSt.total + decSt.total);
         }
         ok += 1;
+        if (opts.merchantPayouts || largePayout) largePayoutSuccesses += 1;
       } catch (e) {
         err += 1;
         const msg = String(e?.message || 'unknown').slice(0, 100);
@@ -185,6 +201,8 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
     total_requests: total,
     ok_requests: ok,
     error_requests: err,
+    large_payout_attempts: largePayoutAttempts,
+    large_payout_successes: largePayoutSuccesses,
     error_rate_pct: total ? Math.round((err / total) * 10000) / 100 : 0,
     achieved_rps: Math.round((ok / dur) * 100) / 100,
     latencies_ms: {
@@ -312,7 +330,8 @@ async function main() {
   let breakingReason = null;
 
   const via = opts.connectHost ? ` via ${opts.connectHost}` : '';
-  const workload = opts.merchantPayouts ? 'merchant-payouts' : 'standard';
+  const workload = opts.merchantPayouts ? 'merchant-payouts' :
+    opts.largePayoutEvery ? `large-payout-every-${opts.largePayoutEvery}` : 'standard';
   console.log(`[breaking-point] Target=${opts.target}${via} | Steps=${opts.steps.join(',')} | ${opts.stepSeconds}s/step | Workload=${workload}`);
 
   for (const workers of opts.steps) {

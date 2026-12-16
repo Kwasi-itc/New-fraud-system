@@ -222,18 +222,21 @@ Each additional replica adds its row's value, e.g. a second ingestion-worker
 extra replica smaller queue concurrency and pool, e.g. execution queues only
 with `MONITOR_QUEUE_WORKERS` lowered).
 
+The Ingestion worker needs at least three connections plus its rollup queue
+limits (`INGESTION_ROLLUP_QUEUE_WORKERS` and `INGESTION_ROLLUP_APPLY_QUEUE_WORKERS`,
+one each by default) when capture is enabled. Its training exclusion consumer
+uses a durable cursor. Only one pending or active consumer job can exist across
+replicas after the worker upgrade. Drain jobs from the previous version before
+evaluating the steady state.
+
 ### 4.3 Decision-engine worker sizing (applied)
 
-The worker's pool must cover the concurrency it runs; otherwise jobs wait for a
-connection (and River's own LISTEN and maintenance queries compete with them).
-The code defaults (scheduled 4, async 4, callbacks 2, workflow 4, screening 4,
-scoring 4, outbox 4 = 26 execution workers; monitor evaluation 4 + maintenance 1
-+ delivery 1 + replay 2 = 8; six single-worker housekeeping queues: risk-state
-prune (which also runs test-run retention), exclusion sequencer, exclusion
-backfill, feature-log partitions, anomaly promotion, anomaly backfill) would
-need 26 + 8 + 6 + 2 = 42 connections, more than half the budget. The compose
-files and `configure` therefore set the queue concurrency and the pool
-together:
+Each Decision Engine worker runs several River queues against its own database pool.
+Their individual limits can add up to more than the process can run at once. A shared
+worker middleware limits active handlers to `WORKER_ACTIVE_JOB_LIMIT`. It snoozes work
+that has not started when all slots are busy. Handlers release their slot on return
+or panic. Two connections of headroom allow for River notifications and maintenance.
+These are sizing allowances. A handler may use more than one connection.
 
 | Queue | Workers |
 | :--- | ---: |
@@ -248,24 +251,25 @@ together:
 | monitor maintenance, monitor delivery (fixed) | 1 + 1 |
 | monitor replay (`DECISION_MONITOR_REPLAY_QUEUE_WORKERS`) | 1 |
 | housekeeping (fixed, one each) | 6 |
+| dashboard and rule performance (fixed) | 1 + 1 |
 
 ```
-execution 2+2+1+1+1+1+1 = 9
-monitor   2+1+1+1       = 5
-housekeeping            = 6
-queue workers           = 20
-+ River LISTEN 1 + leader maintenance/fetch 1 = 22 = DECISION_WORKER_DATABASE_MAX_CONNS
+execution 9 + monitors 5 + housekeeping 6 + dashboard and rule performance 2 = 22 queue slots
+active handlers per worker process = 20
+20 + River LISTEN 1 + leader maintenance/fetch 1 = 22 database connections
 ```
 
-`deploy/ec2/configure.mjs` (`decisionWorkerSizing`) rewrites these keys on every
-`configure`, and `configure.test.mjs` asserts that the pool equals the queue
-concurrency plus the fixed queues, LISTEN and maintenance. Change a queue's
-workers and the pool together, there and in `docker-compose.yml`, and recheck
-the total in section 4.2. The figure follows from the configured concurrency;
-the latency effect of the lower execution concurrency (9 instead of 26) has not
-been measured: confirm it with the benchmark matrix (`run_bench.py matrix
---run-profile server`) or the worker's runtime metrics under representative
-load. `docker-compose.ec2.yml` (the RDS variant) is not managed by `configure`
+`deploy/ec2/configure.mjs` sets the defaults on each configure. Set
+`DECISION_WORKER_DATABASE_MAX_CONNS` and `DECISION_WORKER_ACTIVE_JOB_LIMIT`
+together when reducing pool size. The EC2 deploy gate multiplies both by worker
+replicas, includes all other service pools, and protects at least 30 connections
+for live traffic by default. Use `EC2_LIVE_CONNECTION_RESERVE` to change that floor
+and `EC2_DECISION_JOB_BUDGET` to set a separate maximum across Decision Engine workers.
+Set these in the launcher environment for every deployment. This applies to one
+Compose project. An additional host or a manual Compose scale outside the runner
+requires its own allocation within the same database budget.
+
+`docker-compose.ec2.yml` (the RDS variant) is not managed by `configure`
 and still leaves the decision-engine pools at the pgx default; size it against
 the RDS instance's `max_connections` with the same arithmetic.
 

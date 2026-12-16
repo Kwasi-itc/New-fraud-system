@@ -41,8 +41,34 @@ type RulePerformanceReader interface {
 
 // RulePerformanceService serves the rule performance API.
 type RulePerformanceService struct {
-	Reader RulePerformanceReader
-	Clock  ports.Clock
+	Replica ReportSnapshot
+	Reader  RulePerformanceReader
+	Clock   ports.Clock
+}
+
+// ReportSnapshot runs a complete report on a caught-up, read-only snapshot.
+// No partial result escapes when a standby fails midway through the report.
+type ReportSnapshot func(context.Context, func(context.Context, RulePerformanceReader) error) error
+
+func readReport[T any](ctx context.Context, s RulePerformanceService, run func(context.Context, RulePerformanceService) (T, error)) (T, error) {
+	if s.Replica != nil {
+		var result T
+		err := s.Replica(ctx, func(snapshot context.Context, reader RulePerformanceReader) error {
+			copy := s
+			copy.Reader = reader
+			var err error
+			result, err = run(snapshot, copy)
+			return err
+		})
+		if err == nil || errors.Is(err, ErrRulePerformanceNotFound) {
+			return result, err
+		}
+		if ctx.Err() != nil {
+			var zero T
+			return zero, ctx.Err()
+		}
+	}
+	return run(ctx, s)
 }
 
 // RulePerformanceRule is one rule's performance over the window.
@@ -117,6 +143,12 @@ func (s RulePerformanceService) Scenario(ctx context.Context, tenantID, scenario
 	if err := s.authorize(ctx, tenantID); err != nil {
 		return ScenarioRulePerformance{}, err
 	}
+	return readReport(ctx, s, func(ctx context.Context, s RulePerformanceService) (ScenarioRulePerformance, error) {
+		return s.scenario(ctx, tenantID, scenarioID, days)
+	})
+}
+
+func (s RulePerformanceService) scenario(ctx context.Context, tenantID, scenarioID string, days int) (ScenarioRulePerformance, error) {
 	exists, live, err := s.Reader.ScenarioExists(ctx, tenantID, scenarioID)
 	if err != nil {
 		return ScenarioRulePerformance{}, err
@@ -248,6 +280,12 @@ func (s RulePerformanceService) Rule(ctx context.Context, tenantID, scenarioID, 
 	if err := s.authorize(ctx, tenantID); err != nil {
 		return SingleRulePerformance{}, err
 	}
+	return readReport(ctx, s, func(ctx context.Context, s RulePerformanceService) (SingleRulePerformance, error) {
+		return s.rule(ctx, tenantID, scenarioID, ruleID, days)
+	})
+}
+
+func (s RulePerformanceService) rule(ctx context.Context, tenantID, scenarioID, ruleID string, days int) (SingleRulePerformance, error) {
 	exists, live, err := s.Reader.ScenarioExists(ctx, tenantID, scenarioID)
 	if err != nil {
 		return SingleRulePerformance{}, err

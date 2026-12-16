@@ -17,15 +17,17 @@ type Config struct {
 	NameRecognitionURL      string
 	NameRecognitionToken    string
 
-	Port                string
-	DatabaseURL         string
-	DatabaseMaxConns    int
-	DatabaseMinConns    int
-	DatabaseTiming      bool
-	DataModelServiceURL string
-	IngestionServiceURL string
-	GeoIPMMDBPath       string
-	GeoIPLocale         string
+	Port                 string
+	DatabaseURL          string
+	ReportingDatabaseURL string
+	ReportingMaxConns    int
+	DatabaseMaxConns     int
+	DatabaseMinConns     int
+	DatabaseTiming       bool
+	DataModelServiceURL  string
+	IngestionServiceURL  string
+	GeoIPMMDBPath        string
+	GeoIPLocale          string
 	// GeoIPASNMMDBPath is an optional second MMDB file (GeoLite2-ASN record
 	// layout) used by IPASN and IPASOrg.
 	GeoIPASNMMDBPath   string
@@ -405,6 +407,10 @@ func LoadConfig() (Config, error) {
 		return Config{}, err
 	}
 
+	reportingMaxConns, err := getEnvInt("REPORTING_DATABASE_MAX_CONNS", 2)
+	if err != nil || reportingMaxConns < 1 || reportingMaxConns > 2147483647 {
+		return Config{}, fmt.Errorf("REPORTING_DATABASE_MAX_CONNS must be a positive 32-bit integer")
+	}
 	databaseMaxConns, err := getEnvInt("DATABASE_MAX_CONNS", 0)
 	if err != nil {
 		return Config{}, err
@@ -429,6 +435,8 @@ func LoadConfig() (Config, error) {
 		NameRecognitionToken:                os.Getenv("SCREENING_NAME_RECOGNITION_TOKEN"),
 		Port:                                getEnv("PORT", "8082"),
 		DatabaseURL:                         os.Getenv("DATABASE_URL"),
+		ReportingDatabaseURL:                os.Getenv("REPORTING_DATABASE_URL"),
+		ReportingMaxConns:                   reportingMaxConns,
 		DatabaseMaxConns:                    databaseMaxConns,
 		DatabaseTiming:                      databaseTiming,
 		DatabaseMinConns:                    databaseMinConns,

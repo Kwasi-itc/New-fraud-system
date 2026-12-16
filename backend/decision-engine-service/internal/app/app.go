@@ -24,6 +24,7 @@ type App struct {
 	cfg        Config
 	logger     *slog.Logger
 	db         *pgxpool.Pool
+	reports    *pgxpool.Pool
 	httpServer *http.Server
 	geoIP      *geoip.MMDBLookup
 	asn        *geoip.ASNLookup
@@ -75,6 +76,25 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 		db.Close()
 		return nil, err
 	}
+	var reports *pgxpool.Pool
+	var snapshot service.ReportSnapshot
+	if cfg.ReportingDatabaseURL != "" {
+		reports, err = storepostgres.NewReportingPool(context.Background(), cfg.ReportingDatabaseURL, int32(cfg.ReportingMaxConns))
+		if err != nil {
+			if geoIPLookup != nil {
+				_ = geoIPLookup.Close()
+			}
+			_ = asnLookup.Close()
+			db.Close()
+			return nil, err
+		}
+		replica := storepostgres.ReportReplica{Writer: db, Reader: reports, Logger: logger}
+		snapshot = func(ctx context.Context, read func(context.Context, service.RulePerformanceReader) error) error {
+			return replica.Read(ctx, func(ctx context.Context, store storepostgres.RulePerformanceStore) error {
+				return read(ctx, store)
+			})
+		}
+	}
 	anomalyRegistry := storepostgres.NewAnomalyRegistry(db)
 	anomalyRuntime := service.NewAnomalyRuntime(anomalyRegistry, anomalyRegistry, service.AnomalyRuntimeConfig{PollInterval: cfg.AnomalyRegistryPollInterval,
 		ShadowBuffer: cfg.AnomalyShadowBuffer}, nil)
@@ -84,6 +104,7 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 	// The open-approvals gauge of GET /v1/admin/runtime-metrics.
 	anomalyRuntime.SetApprovalCounter(anomalyRegistry)
 	router := httpapi.NewRouter(logger, db, httpapi.RouterConfig{
+		ReportSnapshot:                 snapshot,
 		AnomalyRuntime:                 anomalyRuntime,
 		AnomalyFeatureLogRetentionDays: cfg.AnomalyFeatureLogRetentionDays,
 		MonitorDecisionCountBackfill:   cfg.Monitor.DecisionCountBackfill,
@@ -150,6 +171,7 @@ func New(cfg Config, logger *slog.Logger) (*App, error) {
 		cfg:        cfg,
 		logger:     logger,
 		db:         db,
+		reports:    reports,
 		httpServer: server,
 		geoIP:      geoIPLookup,
 		asn:        asnLookup,
@@ -203,6 +225,9 @@ func (a *App) Close() {
 		if err := a.asn.Close(); err != nil {
 			a.logger.Warn("failed to close ASN database", "error", err)
 		}
+	}
+	if a.reports != nil {
+		a.reports.Close()
 	}
 	if a.db != nil {
 		a.db.Close()

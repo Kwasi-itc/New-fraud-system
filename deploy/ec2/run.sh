@@ -32,6 +32,22 @@ if [[ ! -f "$state/compose.env" ]]; then
 fi
 case "$action" in up|backup|stop|auth-admin) lock_state ;; esac
 project=fraud-ec2
+# Leave individual flags intact on existing deployments. An explicit mode
+# configures both readers and the Ingestion capture/apply pair together.
+case "${EC2_ROLLUP_MODE:-}" in
+  '') ;;
+  shadow|serve)
+    export ENABLE_ROLLUP_AGGREGATES=true TENANT_DATA_READ_MODE=direct_db
+    export DECISION_ENABLE_ROLLUP_AGGREGATES=true DECISION_ROLLUP_SHADOW_MODE=false
+    if [[ $EC2_ROLLUP_MODE == shadow ]]; then export DECISION_ROLLUP_SHADOW_MODE=true; fi
+    ;;
+  raw)
+    # Keep capturing deltas while bypassing the accelerated reads.
+    export ENABLE_ROLLUP_AGGREGATES=true TENANT_DATA_READ_MODE=direct_db
+    export DECISION_ENABLE_ROLLUP_AGGREGATES=false DECISION_ROLLUP_SHADOW_MODE=false
+    ;;
+  *) echo 'EC2_ROLLUP_MODE must be raw, shadow or serve.' >&2; exit 1 ;;
+esac
 compose=(docker compose --project-directory "$root" --env-file "$state/compose.env" -p "$project" -f "$root/docker-compose.yml" -f "$root/docker-compose.gateway.yml" -f "$root/deploy/ec2/compose.yml")
 edge=(tls-edge)
 if grep -Fxq "EC2_ACCESS_MODE='private-http'" "$state/compose.env"; then
@@ -133,6 +149,7 @@ prepare_auth_upgrade() {
   done
   "${compose[@]}" config --format json | docker run --rm --network none -i \
     --user "$(id -u):$(id -g)" --mount "type=bind,source=$root,target=/workspace,readonly" \
+    --env EC2_LIVE_CONNECTION_RESERVE --env EC2_DECISION_JOB_BUDGET --env EC2_REPORTING_CONNECTION_BUDGET \
     --workdir /workspace "$node_image" node deploy/ec2/replicas.mjs \
     "$schema_version" "$legacy" "$max_connections" "$reserved_connections" "$root"
   if [[ $legacy == 0 && ( $schema_version == 0 || $schema_version == 9 ) ]]; then

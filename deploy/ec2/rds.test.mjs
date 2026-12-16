@@ -83,7 +83,8 @@ test('one RDS up can opt in to trainer, AI Assist and Mailpit together', t => {
 
 test('merged configuration has no active local database and preserves ordered migrations', {skip: process.env.EC2_COMPOSE_TESTS !== 'true'}, t => {
   const { ca } = fixture(t);
-  const env = { ...process.env, COMPOSE_PROFILES: 'local-idp,screening-worker', EC2_DOMAIN: 'fraud.example.test', EC2_ACME_EMAIL: 'ops@example.test',
+  const env = { ...process.env, FRAUD_REPORTING_URL: 'postgres://reports:fixture@reader.example.test/fraud?sslmode=verify-full',
+    COMPOSE_PROFILES: 'local-idp,screening-worker', EC2_DOMAIN: 'fraud.example.test', EC2_ACME_EMAIL: 'ops@example.test',
     EC2_FRONTEND_REPLICAS: '3', EC2_INGESTION_WORKER_REPLICAS: '2', EC2_DATA_MODEL_WORKER_REPLICAS: '2',
     EC2_PUBLIC_ORIGIN: 'https://fraud.example.test', EC2_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full&pool_max_conns=4&pool_min_conns=0',
     EC2_MIGRATION_DATABASE_URL: 'postgres://fraud_owner:fixture@db.example.test/fraud?sslmode=verify-full',
@@ -94,6 +95,10 @@ test('merged configuration has no active local database and preserves ordered mi
   const r = spawnSync('docker', ['compose', '-p', 'fraud-ec2', ...files.flatMap(f => ['-f', f]), 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const { services } = JSON.parse(r.stdout);
+  assert.equal(services['decision-engine-service'].environment.REPORTING_DATABASE_URL, env.FRAUD_REPORTING_URL);
+  for (const [name, service] of Object.entries(services)) {
+    if (name !== 'decision-engine-service') assert.equal(service.environment?.REPORTING_DATABASE_URL, undefined);
+  }
   assert.equal(services.postgres, undefined);
   assert.equal(services.frontend.scale, 3);
   assert.equal(services['ingestion-worker'].scale, 2);
@@ -201,7 +206,12 @@ test('EC2 RDS up preflights, starts identity first and does not start or back up
   writeFileSync(path.join(deploy, 'keycloak.sh'), '');
   writeFileSync(path.join(deploy, 'runtime-key-permissions.sh'), '');
   copyFileSync(path.join(root, 'deploy/ec2/run.sh'), path.join(deploy, 'run.sh'));
-  for (const [name, body] of Object.entries({ docker: 'printf "%s\\n" "$*" >>"$TEST_DOCKER_LOG"', flock: 'exit 0' })) {
+  const fakeDocker = `printf "%s\\n" "$*" >>"$TEST_DOCKER_LOG"
+case "$*" in
+  "image inspect "*) echo postgres-v1 ;;
+  *"auth-migrate -action deployment-info") echo "9 100 3" ;;
+esac`;
+  for (const [name, body] of Object.entries({ docker: fakeDocker, flock: 'exit 0' })) {
     const command = path.join(workspace, 'bin', name);
     writeFileSync(command, `#!/bin/sh\n${body}\n`);
     chmodSync(command, 0o700);
@@ -213,6 +223,7 @@ test('EC2 RDS up preflights, starts identity first and does not start or back up
   assert.equal(r.status, 0, r.stderr);
   const calls = readFileSync(log, 'utf8');
   assert.match(calls, /run --rm -T --no-deps keycloak-db-init[\s\S]*up -d --wait --wait-timeout 300 keycloak api-gateway tls-edge[\s\S]*--identity-only --wait[\s\S]*up -d --wait --wait-timeout 300\n/);
+  assert.match(calls, /--env EC2_REPORTING_CONNECTION_BUDGET .*replicas\.mjs 9 0 100 3/);
   assert.doesNotMatch(calls, /up[^\n]* postgres\n|pg_dump/);
   assert.equal(readFileSync(path.join(state, 'rds-target'), 'utf8').trim(), `${host}:5432/fraud`);
   const local = spawnSync('/bin/bash', [script, 'up', '--skip-build'], { env: { ...env, FRAUD_RDS_MODE: '0' }, encoding: 'utf8' });

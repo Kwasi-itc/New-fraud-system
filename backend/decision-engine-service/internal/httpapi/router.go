@@ -27,6 +27,7 @@ import (
 )
 
 type RouterConfig struct {
+	ReportSnapshot          service.ReportSnapshot
 	PolicyObserver          func([]platformauth.RoutePolicy)
 	Verifier                platformauth.TokenVerifier
 	ProviderTransport       *lookup.Transport
@@ -598,7 +599,7 @@ func newRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig, declarat
 	// Rule performance from case outcomes (README "Rule performance").
 	if db != nil {
 		registerRulePerformanceRoutes(v1, handlers.RulePerformanceHandler{Service: service.RulePerformanceService{
-			Reader: storepostgres.RulePerformanceStore{DB: db}, Clock: systemClock{}}})
+			Replica: cfg.ReportSnapshot, Reader: storepostgres.RulePerformanceStore{DB: db}, Clock: systemClock{}}})
 	} else if declareStubs {
 		registerRulePerformanceRoutes(v1.Group("", routeUnavailable), handlers.RulePerformanceHandler{})
 	}

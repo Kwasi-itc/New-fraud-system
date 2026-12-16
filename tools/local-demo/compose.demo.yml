@@ -2,17 +2,33 @@
 # docker-compose.anomaly-trainer.yml (see tools/local-demo/demo.sh). Paths resolve from the
 # repository root (the directory of the first compose file).
 #
-# Only demo cadences change here: the services, migrations and authorization are the product's.
-# Short intervals make profiles, training requests and the promotion gate visible within minutes
-# instead of hours; they cost a few extra small periodic queries.
+# The demo uses the same direct, tenant-scoped reader for API and worker decisions.
+# Ingestion capture is enabled in bootstrap.mjs. Noneligible or unready aggregates
+# still use the raw path. Keep tracing opt-in for normal demonstrations.
+x-decision-reads: &decision-reads
+  TENANT_DATA_READ_MODE: ${TENANT_DATA_READ_MODE:-direct_db}
+  ENABLE_ROLLUP_AGGREGATES: ${DECISION_ENABLE_ROLLUP_AGGREGATES:-true}
+
 services:
+  decision-engine-service:
+    environment:
+      <<: *decision-reads
+      DECISION_DB_TIMING: ${DECISION_DB_TIMING:-false}
+
   ingestion-worker:
     environment:
       # Profiles are recomputed for dirty entities every 30 s (default 1 h).
       PROFILE_REFRESH_INTERVAL: 30s
+      # Two maintenance slots, one apply slot and three other connections.
+      ROLLUP_QUEUE_WORKERS: ${INGESTION_ROLLUP_QUEUE_WORKERS:-2}
+      WORKER_DATABASE_MAX_CONNS: ${INGESTION_WORKER_DATABASE_MAX_CONNS:-6}
 
   decision-engine-worker:
     environment:
+      <<: *decision-reads
+      # Both queues share the worker's existing global active-job limit.
+      OUTBOX_QUEUE_WORKERS: ${DECISION_OUTBOX_QUEUE_WORKERS:-5}
+      WORKFLOW_DISPATCH_QUEUE_WORKERS: ${DECISION_WORKFLOW_DISPATCH_QUEUE_WORKERS:-5}
       # Training requests are scheduled and shadow candidates gated every minute (default 15 min).
       ANOMALY_TRAINING_SCHEDULE_INTERVAL: 1m
       ANOMALY_GATE_INTERVAL: 1m

@@ -48,6 +48,28 @@ Live traffic and attacks can run at the same time in two terminals.
 Local `seed` looks up existing demo resources by name on rerun. If a step fails, the command stops
 with `FAILED: ...` and exits non-zero.
 
+### Check the Wallet decision path after an update
+
+Use `tools/local-demo/demo.sh up` for a full upgrade. It builds the migration images, runs the shared schema migrations and starts the updated services without removing the demo volume. `rebuild` only replaces the named services and skips dependencies. Do not use `down` to upgrade a demo whose data you need.
+
+The demo enables direct, tenant-scoped PostgreSQL reads for the Decision Engine API and worker. Ingestion captures rollups and eligible decision queries use them when ready. Unsupported queries and unavailable summaries retain the raw read path. Existing published scenarios can still need rollup registration. Confirm the query path before attributing a change to rollups. The optional reporting replica stays off in this one-database demo.
+
+On an isolated synthetic demo with the default port free, run the following from the repository root. Each load step appends transactions. Allow the history load to finish and stop any separate live generator before comparing runs.
+
+```sh
+DECISION_DB_TIMING=true tools/local-demo/demo.sh up
+tools/local-demo/demo.sh seed
+tools/local-demo/demo.sh history --days 14 --scale 0.15 --replay 40
+for run in 1 2 3 4; do
+  node tools/stress-test/find-breaking-point.mjs --target http://localhost:8098 \
+    --step-seconds 25 --out ".local/demo/measurements/run-$run" || break
+done
+node tools/stress-test/find-breaking-point.mjs --target http://localhost:8098 \
+  --steps 8 --step-seconds 25 --large-payout-every 5 --out .local/demo/measurements/coverage
+```
+
+The first four runs use standard payouts. The additional coverage step crosses the merchant rule's GHS 5,000 threshold every fifth attempt. Look for `decision_db_timing` log windows within that step, with successful `rollup_aggregate` operations and no `wallet_count_merchant` fallback. An HTTP 200 alone cannot prove which query ran. Re-run `up` without the timing flag for the usual logging level. To compare raw reads, set `DECISION_ENABLE_ROLLUP_AGGREGATES=false` during `up` and keep Ingestion capture enabled.
+
 ### Seed a running EC2 demo stack
 
 After deploying and verifying EC2, run this **on the EC2 host**, from the repository root, with
@@ -436,7 +458,7 @@ the attack's rules lead "Top triggered rules".
 
 - **Memory and disk** (measured): 16 running containers use about 2.0 GB of RAM in total. Postgres and Keycloak use the most, about 0.5-0.7 GB each. After `history`, the Postgres volume holds about 6.3 GB.
 - **CPU**: during `history`, Postgres uses about 3 cores and ingestion about 1.2 cores. At live rates, the stack is mostly idle.
-- **Database**: worker pools are capped by the repository's local defaults. With the trainer, the total database connection budget is about 74 of Postgres' 100.
+- The default demo's configured pools total 71 of the 80 available PostgreSQL connections after reserving 20. This includes one trainer job and excludes the optional screening worker. The Ingestion worker can run two maintenance jobs and one apply job with six connections. The Decision Engine worker has five outbox slots and five workflow slots within its shared limit of 20 active jobs.
 - **Demo-only intervals** in `tools/local-demo/compose.demo.yml` (not production values):
   - profile refresh every 30 s;
   - training scheduler every 1 min;

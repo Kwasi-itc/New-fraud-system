@@ -3,6 +3,10 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	domainast "github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/ast"
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/domain/decision"
@@ -18,53 +22,54 @@ func (r RuleExecutionRepository) CreateMany(ctx context.Context, items []decisio
 	if len(items) == 0 {
 		return []decision.RuleExecution{}, nil
 	}
-	out := make([]decision.RuleExecution, 0, len(items))
+	// One atomic statement, with a fixed number of parameters regardless of
+	// rule count. RETURNING has no ordering guarantee, so retain ordinality.
 	const stmt = `
-		insert into core.rule_executions (
-			id, decision_id, rule_id, rule_name, outcome, skip_reason, score_modifier, evaluation, created_at
-		) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-		returning id, decision_id, rule_id, rule_name, outcome, coalesce(skip_reason, ''), score_modifier, evaluation, created_at
-	`
-	for _, item := range items {
-		evaluationJSON, err := marshalRuleEvaluation(item.Evaluation)
-		if err != nil {
-			return nil, err
-		}
-		var stored decision.RuleExecution
-		var evaluationBytes []byte
-		err = r.q.QueryRow(
-			ctx,
-			stmt,
-			item.ID,
-			item.DecisionID,
-			item.RuleID,
-			item.RuleName,
-			item.Outcome,
-			nullableSkipReason(item.SkipReason),
-			item.ScoreModifier,
-			evaluationJSON,
-			item.CreatedAt,
-		).Scan(
-			&stored.ID,
-			&stored.DecisionID,
-			&stored.RuleID,
-			&stored.RuleName,
-			&stored.Outcome,
-			&stored.SkipReason,
-			&stored.ScoreModifier,
-			&evaluationBytes,
-			&stored.CreatedAt,
+		WITH input AS (
+			SELECT * FROM unnest(
+				$1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
+				$6::text[], $7::integer[], $8::text[], $9::timestamptz[]
+			) WITH ORDINALITY AS i(id, decision_id, rule_id, rule_name, outcome,
+				skip_reason, score_modifier, evaluation, created_at, position)
+		), stored AS (
+			INSERT INTO core.rule_executions (
+				id, decision_id, rule_id, rule_name, outcome, skip_reason, score_modifier, evaluation, created_at
+			)
+			SELECT id::uuid, decision_id::uuid, rule_id::uuid, rule_name, outcome,
+				NULLIF(skip_reason, ''), score_modifier, NULLIF(evaluation, '')::jsonb, created_at
+			FROM input
+			RETURNING id, decision_id, rule_id, rule_name, outcome, skip_reason, score_modifier, evaluation, created_at
 		)
+		SELECT s.id, s.decision_id, s.rule_id, s.rule_name, s.outcome, COALESCE(s.skip_reason, ''),
+			s.score_modifier, s.evaluation, s.created_at
+		FROM stored s JOIN input i ON i.id::uuid = s.id
+		ORDER BY i.position
+	`
+	n := len(items)
+	ids, decisions, rules := make([]string, n), make([]string, n), make([]string, n)
+	names, outcomes, reasons := make([]string, n), make([]string, n), make([]string, n)
+	scores, evaluations, timestamps := make([]int, n), make([]string, n), make([]time.Time, n)
+	for i, item := range items {
+		raw, err := marshalRuleEvaluation(item.Evaluation)
 		if err != nil {
 			return nil, err
 		}
-		stored.Evaluation, err = unmarshalRuleEvaluation(evaluationBytes)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, stored)
+		ids[i], decisions[i], rules[i] = item.ID, item.DecisionID, item.RuleID
+		names[i], outcomes[i], reasons[i] = item.RuleName, item.Outcome, item.SkipReason
+		scores[i], evaluations[i], timestamps[i] = item.ScoreModifier, string(raw), item.CreatedAt
 	}
-	return out, nil
+	rows, err := r.q.Query(ctx, stmt, ids, decisions, rules, names, outcomes, reasons, scores, evaluations, timestamps)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := collectRuleExecutions(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(stored) != n {
+		return nil, fmt.Errorf("stored %d rule results, expected %d", len(stored), n)
+	}
+	return stored, nil
 }
 
 func (r RuleExecutionRepository) ListByDecision(ctx context.Context, tenantID, decisionID string) ([]decision.RuleExecution, error) {
@@ -79,6 +84,10 @@ func (r RuleExecutionRepository) ListByDecision(ctx context.Context, tenantID, d
 	if err != nil {
 		return nil, err
 	}
+	return collectRuleExecutions(rows)
+}
+
+func collectRuleExecutions(rows pgx.Rows) ([]decision.RuleExecution, error) {
 	defer rows.Close()
 	var items []decision.RuleExecution
 	for rows.Next() {
@@ -97,6 +106,7 @@ func (r RuleExecutionRepository) ListByDecision(ctx context.Context, tenantID, d
 		); err != nil {
 			return nil, err
 		}
+		var err error
 		item.Evaluation, err = unmarshalRuleEvaluation(evaluationBytes)
 		if err != nil {
 			return nil, err

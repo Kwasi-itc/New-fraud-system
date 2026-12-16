@@ -62,7 +62,17 @@ func RulePerformanceFoldStatements() []string { return []string{foldRuleHourly, 
 // migration 000059 (README "Rule performance"): hourly rule execution and
 // anomaly band rollups folded by the rule_performance_rollup job, and case
 // decision facts written by the case training-state receiver.
-type RulePerformanceStore struct{ DB *pgxpool.Pool }
+type RulePerformanceStore struct {
+	DB       *pgxpool.Pool
+	snapshot pgx.Tx
+}
+
+func (s RulePerformanceStore) reads() queryable {
+	if s.snapshot != nil {
+		return s.snapshot
+	}
+	return s.DB
+}
 
 // rulePerformanceFoldTimeout bounds one hour's fold transaction.
 const rulePerformanceFoldTimeout = "60s"
@@ -90,7 +100,7 @@ SELECT tenant_id::text FROM t WHERE tenant_id IS NOT NULL`)
 // fold).
 func (s RulePerformanceStore) RollupState(ctx context.Context, tenantID string) (ruleperf.RollupState, bool, error) {
 	var st ruleperf.RollupState
-	err := s.DB.QueryRow(ctx, `SELECT covered_from, rolled_up_to FROM core.rule_performance_rollup_state WHERE tenant_id = $1`,
+	err := s.reads().QueryRow(ctx, `SELECT covered_from, rolled_up_to FROM core.rule_performance_rollup_state WHERE tenant_id = $1`,
 		tenantID).Scan(&st.CoveredFrom, &st.RolledUpTo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, false, nil
@@ -198,7 +208,7 @@ WHERE tenant_id = $1 AND covered_from < $2 AND rolled_up_to >= $2`, tenantID, cu
 // live iteration id ("" when none).
 func (s RulePerformanceStore) ScenarioExists(ctx context.Context, tenantID, scenarioID string) (bool, string, error) {
 	var live *string
-	err := s.DB.QueryRow(ctx, `SELECT live_iteration_id::text FROM core.scenarios WHERE tenant_id = $1 AND id = $2`, tenantID, scenarioID).Scan(&live)
+	err := s.reads().QueryRow(ctx, `SELECT live_iteration_id::text FROM core.scenarios WHERE tenant_id = $1 AND id = $2`, tenantID, scenarioID).Scan(&live)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, "", nil
 	}
@@ -214,7 +224,7 @@ func (s RulePerformanceStore) ScenarioExists(ctx context.Context, tenantID, scen
 // RuleCounts sums the scenario's hourly rule buckets in [from, to); ruleID ""
 // means every rule. Reads the primary key range (tenant, scenario[, rule]).
 func (s RulePerformanceStore) RuleCounts(ctx context.Context, tenantID, scenarioID, ruleID string, from, to time.Time) ([]ruleperf.RuleCounts, error) {
-	rows, err := s.DB.Query(ctx, `SELECT rule_id::text, sum(executions)::bigint, sum(hits)::bigint, sum(skipped)::bigint, sum(snoozed)::bigint,
+	rows, err := s.reads().Query(ctx, `SELECT rule_id::text, sum(executions)::bigint, sum(hits)::bigint, sum(skipped)::bigint, sum(snoozed)::bigint,
   sum(hit_approve)::bigint, sum(hit_review)::bigint, sum(hit_block_and_review)::bigint, sum(hit_decline)::bigint
 FROM core.rule_performance_hourly
 WHERE tenant_id = $1 AND scenario_id = $2 AND ($3::uuid IS NULL OR rule_id = $3::uuid) AND bucket_start >= $4 AND bucket_start < $5
@@ -231,7 +241,7 @@ GROUP BY rule_id ORDER BY rule_id`, tenantID, scenarioID, nullableEmptyString(ru
 
 // RuleDaily returns one rule's executions and hits per UTC day in [from, to).
 func (s RulePerformanceStore) RuleDaily(ctx context.Context, tenantID, scenarioID, ruleID string, from, to time.Time) ([]ruleperf.DailyCounts, error) {
-	rows, err := s.DB.Query(ctx, `SELECT date_trunc('day', bucket_start AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day,
+	rows, err := s.reads().Query(ctx, `SELECT date_trunc('day', bucket_start AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day,
   sum(executions)::bigint, sum(hits)::bigint
 FROM core.rule_performance_hourly
 WHERE tenant_id = $1 AND scenario_id = $2 AND rule_id = $3 AND bucket_start >= $4 AND bucket_start < $5
@@ -248,7 +258,7 @@ GROUP BY 1 ORDER BY 1`, tenantID, scenarioID, ruleID, from, to)
 
 // AnomalyCounts sums the scenario's hourly anomaly band buckets in [from, to).
 func (s RulePerformanceStore) AnomalyCounts(ctx context.Context, tenantID, scenarioID string, from, to time.Time) ([]ruleperf.AnomalyCounts, error) {
-	rows, err := s.DB.Query(ctx, `SELECT alias, band, sum(decisions)::bigint, sum(approve)::bigint, sum(review)::bigint,
+	rows, err := s.reads().Query(ctx, `SELECT alias, band, sum(decisions)::bigint, sum(approve)::bigint, sum(review)::bigint,
   sum(block_and_review)::bigint, sum(decline)::bigint
 FROM core.rule_performance_anomaly_hourly
 WHERE tenant_id = $1 AND scenario_id = $2 AND bucket_start >= $3 AND bucket_start < $4
@@ -274,7 +284,13 @@ func (s RulePerformanceStore) CaseOutcomes(ctx context.Context, tenantID, scenar
 	// A read-only transaction only to scope work_mem: the (rule, case) pairs
 	// of a busy scenario over 90 days are hundreds of thousands of rows, which
 	// spill to disk at the 4MB default (README "Rule performance", plans).
-	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	var tx pgx.Tx
+	var err error
+	if s.snapshot != nil {
+		tx, err = s.snapshot.Begin(ctx)
+	} else {
+		tx, err = s.DB.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +342,7 @@ GROUP BY p.kind, p.key, p.band, cs.case_status, cs.outcome`, tenantID, scenarioI
 // RuleMetadata returns the scenario's rules among ruleIDs plus every rule of
 // its live iteration (liveIterationID "" for none), bounded by limit.
 func (s RulePerformanceStore) RuleMetadata(ctx context.Context, tenantID, scenarioID, liveIterationID string, ruleIDs []string, limit int) ([]ruleperf.RuleMeta, error) {
-	rows, err := s.DB.Query(ctx, `SELECT r.id::text, r.name, r.iteration_id::text, i.version, r.stable_rule_id, r.display_order,
+	rows, err := s.reads().Query(ctx, `SELECT r.id::text, r.name, r.iteration_id::text, i.version, r.stable_rule_id, r.display_order,
   ($3::uuid IS NOT NULL AND r.iteration_id = $3::uuid) AS live
 FROM core.rules r JOIN core.scenario_iterations i ON i.id = r.iteration_id AND i.tenant_id = r.tenant_id
 WHERE r.tenant_id = $1 AND i.scenario_id = $2 AND (r.id = ANY ($4::uuid[]) OR ($3::uuid IS NOT NULL AND r.iteration_id = $3::uuid))

@@ -71,6 +71,8 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--database-url', help='PostgreSQL URI with sslrootcert; may expose its password in argv')
     source.add_argument('--database-url-file', type=Path, help='Owner-only file containing the PostgreSQL URI')
+    parser.add_argument('--reporting-database-url-file', type=Path, help='Read-only URI on the physical reporting replica')
+    parser.add_argument('--reporting-connection-budget', type=int, help='Total usable reader connections allocated to Decision APIs')
     parser.add_argument('--trainer-database-url-file', type=Path, help='Optional read-only trainer URI on the same database')
     parser.add_argument('--with-mailpit', action='store_true', help='Enable loopback-only test email capture')
     parser.add_argument('--ai-assist-config-dir', type=Path, help='Enable AI Assist with this directory’s config.json and service.json')
@@ -93,9 +95,9 @@ def main():
     host, port, database, user, password, ca, settings = connection(parser, dsn, require_ca=True)
     address = f'{host}:{port}/{database}'
 
-    def db_url(role, secret, params):
+    def db_url(role, secret, params, endpoint=address):
         query = urlencode({'connect_timeout': '8', **params, 'sslmode': 'verify-full', 'sslrootcert': CA_IN_CONTAINER})
-        return f'postgres://{quote(role, safe="")}:{quote(secret, safe="")}@{address}?{query}'
+        return f'postgres://{quote(role, safe="")}:{quote(secret, safe="")}@{endpoint}?{query}'
 
     env = dict(os.environ)
     env.update(FRAUD_RDS_MODE='1', FRAUD_RDS_HOST=host, FRAUD_RDS_PORT=str(port), FRAUD_RDS_DATABASE=database,
@@ -105,9 +107,28 @@ def main():
                EC2_MIGRATION_DATABASE_URL=db_url(user, password, {key: value for key, value in settings.items()
                                                                 if not key.startswith('pool_')}))
     env.pop('ANOMALY_TRAINER_DATABASE_URL', None)
+    env.update(FRAUD_REPORTING_URL='', FRAUD_REPORTING_MAX_CONNS='2')
+    env.pop('EC2_REPORTING_CONNECTION_BUDGET', None)
+    if args.reporting_database_url_file:
+        if not args.reporting_connection_budget or args.reporting_connection_budget < 1:
+            parser.error('specify a positive --reporting-connection-budget for the reader')
+        reader = connection(parser, read_private_url(parser, args.reporting_database_url_file), require_ca=False)
+        if (reader[0] == host or reader[2] != database or reader[3] == user or
+                (reader[5] and Path(reader[5]).resolve() != Path(ca).resolve())):
+            parser.error('reporting requires a distinct endpoint and role with the same database and CA')
+        pool_limit = int(reader[6].get('pool_max_conns', '2'))
+        if not pool_limit or set(reader[6]) - {'pool_max_conns'}:
+            parser.error('only a positive pool_max_conns and TLS options are supported on the reader')
+        env.update(FRAUD_REPORTING_URL=db_url(reader[3], reader[4], {}, f'{reader[0]}:{reader[1]}/{database}'),
+                   FRAUD_REPORTING_MAX_CONNS=str(pool_limit),
+                   EC2_REPORTING_CONNECTION_BUDGET=str(args.reporting_connection_budget))
+    elif args.reporting_connection_budget is not None:
+        parser.error('--reporting-connection-budget requires --reporting-database-url-file')
     env['FRAUD_RDS_TRAINER'] = '1' if args.trainer_database_url_file else '0'
     if args.trainer_database_url_file:
         trainer = connection(parser, read_private_url(parser, args.trainer_database_url_file), require_ca=False)
+        if args.reporting_database_url_file and reader[3] == trainer[3]:
+            parser.error('use distinct trainer and reporting roles')
         if trainer[:3] != (host, port, database) or trainer[3] == user or trainer[5] and Path(trainer[5]).resolve() != Path(ca).resolve():
             parser.error('the trainer must use the same database and CA with a distinct read-only role')
         env['ANOMALY_TRAINER_DATABASE_URL'] = db_url(trainer[3], trainer[4], trainer[6])

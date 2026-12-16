@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/Kwasi-itc/New-fraud-system/backend/ingestion-service/internal/domain/ingestion"
 	"github.com/Kwasi-itc/New-fraud-system/backend/ingestion-service/internal/ports"
@@ -509,15 +510,26 @@ type RollupQueues struct {
 	Apply string
 }
 
-// RollupPeriodicJobs returns the periodic jobs that drive the rollup,
-// profile and seen-value pipeline. Each insert is unique per interval so a
-// slow run is not stacked by later ticks.
+// The consumer drains a single durable feed cursor. If it falls behind, one
+// scheduled or running pass is sufficient across all Ingestion replicas.
+// Once it finishes, the next tick resumes from the cursor, including changes
+// that arrived during that pass. A completed job must not suppress new work.
+func periodicUnique(args river.JobArgs, interval time.Duration) river.UniqueOpts {
+	if args.Kind() == TrainingExclusionConsumeJobKind {
+		return river.UniqueOpts{ByState: []rivertype.JobState{
+			rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+			rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+		}}
+	}
+	if interval < time.Second {
+		interval = time.Second
+	}
+	return river.UniqueOpts{ByPeriod: interval}
+}
+
+// RollupPeriodicJobs drives the rollup, profile and seen-value pipelines.
 func RollupPeriodicJobs(queues RollupQueues, s StatisticalJobSchedule) []*river.PeriodicJob {
 	periodic := func(queue string, interval time.Duration, args river.JobArgs, priority int) *river.PeriodicJob {
-		byPeriod := interval
-		if byPeriod < time.Second {
-			byPeriod = time.Second
-		}
 		return river.NewPeriodicJob(
 			river.PeriodicInterval(interval),
 			func() (river.JobArgs, *river.InsertOpts) {
@@ -525,7 +537,7 @@ func RollupPeriodicJobs(queues RollupQueues, s StatisticalJobSchedule) []*river.
 					Queue:       queue,
 					MaxAttempts: 3,
 					Priority:    priority,
-					UniqueOpts:  river.UniqueOpts{ByPeriod: byPeriod},
+					UniqueOpts:  periodicUnique(args, interval),
 				}
 			},
 			&river.PeriodicJobOpts{RunOnStart: true, ID: args.Kind()},

@@ -1,0 +1,6 @@
+run,started_utc,decision_api_and_worker_replicas_each,api_pool_each,worker_pool_each,active_jobs_each,outbox_slots_each,workflow_slots_each,ingestion_worker_pool,rollup_maintenance_slots,clients,seconds,requests,errors,tps,decision_p95_ms,e2e_p95_ms,mean_wait_when_empty_ms,rule_insert_calls,rule_rows,in_window_rollup_sql,in_window_raw_merchant_sql,peak_outbox_age_s,peak_workflow_age_s,peak_rollup_maintenance_age_s,post_load_due_outbox,post_load_due_workflow,post_load_due_rollup_maintenance,wait_samples
+single8,2026-12-16T09:21:00.590Z,1,4,22,20,1,1,5,1,8,45.13,1377,0,30.52,355.368,414.853,16.48,1377,17901,239,0,35.821,29.81,4.186,1977,773,0,22
+pair8,2026-12-16T09:25:24.658Z,2,4,12,10,5,3,5,1,8,45.2,1054,0,23.32,550.489,650.851,17.85,1054,13702,184,0,0.085,9.678,16.808,0,0,6,21
+pair16,2026-12-16T09:26:46.219Z,2,4,12,10,5,3,5,1,16,90.22,2448,0,27.14,932.574,1046.28,52.11,2448,31824,458,0,0.123,29.838,62.306,0,564,19,39
+tuned16,2026-12-16T09:30:10.168Z,2,3,12,10,5,5,6,2,16,120.53,2833,0,23.51,1194.287,1279.777,75.37,2833,36829,566,0,0.246,2.727,75.633,0,0,21,52
+final16,2026-12-16T09:40:03.355Z,2,3,12,10,5,5,6,2,16,120.92,2624,0,21.7,1302.668,1418.925,84.16,2624,34112,508,0,0.098,0.972,1.307,0,0,0,51

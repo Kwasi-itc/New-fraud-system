@@ -178,8 +178,12 @@ FROM generate_series(1, 235000) g`, tenant, at); err != nil {
 			}
 			text := strings.Join(plan, "\n")
 			t.Logf("%s", text)
-			if !strings.Contains(text, "risk_signals_subject_expiry_idx") {
-				t.Fatal("expected subject/expiry index on synthetic skew")
+			if tc.subject == "hot" && tc.signal != "present" {
+				if !strings.Contains(text, "risk_signals_presence_idx") || !strings.Contains(text, "(signal_name = ") || strings.Contains(text, "Rows Removed by Filter:") {
+					t.Fatal("expected a keyed presence lookup for rare, absent and expired hot-key signals")
+				}
+			} else if !strings.Contains(text, "risk_signals_presence_idx") && !strings.Contains(text, "risk_signals_subject_expiry_idx") {
+				t.Fatal("expected an indexed presence lookup")
 			}
 		})
 	}

@@ -173,6 +173,12 @@ change to the browser URL also changes the OIDC issuer.
 
 ### Use RDS in place of the local PostgreSQL container
 
+For the isolated Docker results, optional historical read replica, AWS sizing
+checks and controlled failover observer, see the
+[PostgreSQL qualification runbook](../../docs/postgresql-qualification.md).
+The deployment uses the writer by default. Enabling the reader requires both
+`--reporting-database-url-file` and `--reporting-connection-budget`.
+
 Keep the configured EC2 access mode, gateway, Keycloak container, and identity setup.
 Run the usual `configure` step first. Provision one RDS PostgreSQL database
 reachable from the EC2 Docker host. Use the writer endpoint and a CA bundle
@@ -334,7 +340,7 @@ setting defaults to `1`. To revert a canary, restore its prior count and run
 | `EC2_CASE_MANAGER_REPLICAS` | Case Manager API |
 | `EC2_CASE_MANAGER_WORKER_REPLICAS` | Case Manager worker |
 
-When any of these is above `1`, `up` checks the resolved pool caps against the
+Every `up`, including one replica of each service, checks resolved pools against the
 database's current connection limit with a reserve of at least 20. The runner
 reports the requested count and the highest count verified in local failover
 tests, currently two replicas per service. Larger counts can proceed if the
@@ -354,11 +360,24 @@ replicas. Exercise record reads, writes and CSV jobs for Ingestion, and catalog
 reads and index builds for Data Model.
 
 A Decision Engine API replica adds four connections at the reference caps.
-A worker adds 22, bringing the reference stack from 71 to 93 against an
-80-connection budget. Worker qualification uses a reduced queue profile
-with 15 connections per replica and monitors disabled. Monitor lease and
-rollback tests run separately. Verify the intended queue mix and pool sizes
-in staging before scaling the worker on EC2.
+A second default worker adds 22, bringing the reference stack from 71 to 93 against
+80 available. The deployment reserves at least 20 connections for operations and
+protects the greater of the configured live pools and `EC2_LIVE_CONNECTION_RESERVE`
+(default 30). Worker pools, trainer and AI Assist must fit in the remainder.
+Set `EC2_DECISION_JOB_BUDGET` to limit the sum of active Decision Engine handlers.
+Each process enforces `DECISION_WORKER_ACTIVE_JOB_LIMIT` (default 20) across all
+queues and must leave two connections in `DECISION_WORKER_DATABASE_MAX_CONNS`
+(default 22) for River. These settings apply to a single deployment. Supply the
+same launcher environment on every `up`, including RDS. Direct Compose scaling
+bypasses the aggregate check.
+
+For a staged rollup rollout, use `EC2_ROLLUP_MODE=raw` during capture and
+backfill, then `shadow` to compare results while serving the raw reads. Use
+`serve` only after verifying the definitions are ready and the comparison passes.
+All three modes select direct writer reads for the API and worker, and enable
+Ingestion capture and application. Roll back to `raw` to keep capturing changes.
+Omitting the mode preserves the individual Compose flag settings. Confirm that
+the writer has Ingestion's migrations before enabling these reads.
 
 ### Scaling Auth, Screening, and Case Management
 

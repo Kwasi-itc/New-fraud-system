@@ -625,7 +625,21 @@ func buildDirectDBRollupUnionSQL(
 		return "", nil, fmt.Errorf("unsupported rollup aggregate %q", cand.Aggregate)
 	}
 
-	sql := fmt.Sprintf("WITH combined AS (\n%s\n)\nSELECT %s FROM combined", strings.Join(branches, "\nUNION ALL\n"), finalSelect)
+	// Guard the cached generation in the same MVCC snapshot as the buckets,
+	// unapplied deltas and raw edges. A disabled or rebuilt definition must
+	// return no row (raw fallback), never a plausible zero or stale total.
+	args = append(args, cand.Definition.ModelVersion)
+	sql := fmt.Sprintf(`WITH combined AS (
+%s
+)
+SELECT %s FROM combined
+HAVING EXISTS (
+	SELECT 1 FROM core_ingestion.rollup_definitions
+	WHERE tenant_id = $1::uuid AND id = $2::uuid
+	  AND status = 'ready' AND purpose = 'aggregate' AND partition_field = ''
+	  AND model_version = $%d
+	  AND backfill_snapshot::text IS NOT DISTINCT FROM ($4::pg_snapshot)::text
+)`, strings.Join(branches, "\nUNION ALL\n"), finalSelect, len(args))
 	return sql, args, nil
 }
 

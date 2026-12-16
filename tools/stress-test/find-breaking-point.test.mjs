@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,6 +38,59 @@ function fixture(t) {
   } };
 }
 
+test('large payouts reach the seeded merchant rule only when explicitly requested', () => {
+  for (let i = 0; i < 30; i++) {
+    assert.ok(walletRecord().amount <= 915);
+    const row = walletRecord({ largePayout: true });
+    assert.equal(row.txn_type, 'payout');
+    assert.equal(row.route, '/v1/payouts');
+    assert.equal(row.currency, 'GHS');
+    assert.equal(row.amount, 5000);
+  }
+});
+
+test('invalid large payout intervals fail before authentication', t => {
+  const { run } = fixture(t);
+  for (const value of [[], ['0'], ['-2'], ['1.2'], ['9007199254740992']]) {
+    const result = run('--large-payout-every', ...value);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--large-payout-every requires a positive whole number/);
+    assert.doesNotMatch(result.stderr, /bundled-client/);
+  }
+});
+
+test('the payout interval spans clients and counts a failed large payout only as an attempt', t => {
+  const { root, run } = fixture(t);
+  const out = path.join(root, 'results');
+  // Simulate six records without issuing HTTP requests or waiting for a timed step.
+  writeFileSync(path.join(root, 'tools/stress-test/app.mjs'), `
+    let attempts = 0;
+    Date.now = () => attempts >= 6 ? 5000 : 0;
+    globalThis.setTimeout = callback => callback();
+    export function summarize() { return { p50: 1, p95: 1, p99: 1 }; }
+    export function walletRecord({ largePayout }) {
+      attempts++;
+      if (largePayout !== (attempts % 3 === 0)) throw Error('wrong payout interval');
+      return { object_id: String(attempts) };
+    }
+    export class ClientSession {
+      async token() {}
+      async postWithTiming(service, path, record) {
+        if (service === 'ingestion' && record.object_id === '3') throw Error('fixture rejection');
+        return { serverTiming: {} };
+      }
+    }
+  `);
+  const result = run('--large-payout-every', '3', '--steps', '2', '--step-seconds', '5', '--out', out);
+  assert.equal(result.status, 0, result.stderr);
+  const [id] = readdirSync(out);
+  const step = JSON.parse(readFileSync(path.join(out, id, 'step-2w.json'), 'utf8'));
+  assert.equal(step.total_requests, 6);
+  assert.equal(step.large_payout_attempts, 2);
+  assert.equal(step.large_payout_successes, 1);
+  assert.equal(step.error_requests, 1);
+});
+
 test('--prod selects the EC2 state, wallet key directory, and saved origin', t => {
   const { root, origin, run } = fixture(t);
   const result = run('--prod', '--connect-host', '172.31.42.171');
@@ -48,6 +101,7 @@ test('--prod selects the EC2 state, wallet key directory, and saved origin', t =
 
 test('--merchant-payouts selects the qualifying Wallet workload', t => {
   const { run } = fixture(t);
+  assert.match(run('--merchant-payouts', '--large-payout-every', '5').stderr, /Choose either/);
   assert.match(run('--merchant-payouts').stdout, /Workload=merchant-payouts/);
   assert.match(run().stdout, /Workload=standard/);
 });
@@ -78,7 +132,7 @@ test('--prod never falls back to bundled credentials if EC2 state is missing', t
   rmSync(path.join(root, '.local/demo-seed-fraud-ec2/state.json'));
   const result = run('--prod');
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /demo-seed-fraud-ec2\/state\.json/);
+  assert.ok(result.stderr.includes(path.join('demo-seed-fraud-ec2', 'state.json')));
   assert.doesNotMatch(result.stderr, /bundled-client/);
 });
 

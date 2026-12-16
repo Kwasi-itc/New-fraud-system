@@ -29,10 +29,8 @@ class MerchantCampaignTest(unittest.TestCase):
 
             stub('psql', 'exit 99\n')
             stub('docker', '''case "$1:$3" in
-compose:*) echo api ;;
-inspect:*ROLLUP_SHADOW_MODE*) ;;
-inspect:*ENABLE_ROLLUP_AGGREGATES*) echo "ENABLE_ROLLUP_AGGREGATES=$ENABLED" ;;
-inspect:*) printf '%s\\n' DECISION_DB_TIMING=true TENANT_DATA_READ_MODE=direct_db DATABASE_MAX_CONNS=4 ;;
+ps:*) echo api ;;
+inspect:*) printf '%s\\n' DECISION_DB_TIMING=true TENANT_DATA_READ_MODE=direct_db DATABASE_MAX_CONNS=4 "ENABLE_ROLLUP_AGGREGATES=$ENABLED" ROLLUP_SHADOW_MODE=false ;;
 logs:*) printf '%s\\n' "$TRACE" ;;
 *) exit 99 ;;
 esac
@@ -40,12 +38,12 @@ esac
             stub('python3', '''case "$1:$2" in
 *wallet_rollup.py:*) echo ready ;;
 *collect-wallet-query-plans.py:*) echo '{}' > "$HOME/parity.json"; echo "Report: $HOME/parity.json" ;;
-*collect-ec2-evidence.py:--snapshot-only) echo fixture ;;
-*collect-ec2-evidence.py:--sample-seconds) i=0; while [ "$i" -lt 45 ]; do echo '{"sample_at":"fixture"}'; i=$((i+1)); done ;;
+*collect-ec2-evidence.py:--snapshot-only) echo '{"reset":null,"evictions":0,"statements":[]}' > "$4" ;;
+*collect-ec2-evidence.py:--sample-seconds) i=0; while [ "$i" -lt 45 ]; do echo '{"sample_at":"2026-01-01T00:00:04Z","queues":[],"sessions":[]}'; i=$((i+1)); done ;;
 *) exec "$REAL_PYTHON" "$@" ;;
 esac
 ''')
-            stub('node', '''[ "$#" -eq 13 ] && [ "${13}" = --merchant-payouts ] || exit 99
+            stub('node', '''[ "$#" -eq 13 ] && [ "${11}" = --merchant-payouts ] || exit 99
 while [ "$1" != --out ]; do shift; done
 mkdir "$2/fixture"
 printf '%s\\n' "$STEP" > "$2/fixture/step-8w.json"
@@ -55,11 +53,12 @@ printf '%s\\n' "$STEP" > "$2/fixture/step-8w.json"
                 'window_start': '2026-01-01T00:00:01.123456789Z',
                 'window_end': '2026-01-01T00:00:06.123456789Z',
                 'connection_paths': {'raw_aggregate': {}, 'decision_persistence': {}},
+                'pool_counter_deltas': {'empty_acquires': 0, 'empty_wait_us': 0},
                 'operations': {label: {'count': 10, 'errors': 0, 'total_us': 500} for label in operations},
             }
             step = {
                 'started_at': '2026-01-01T00:00:00.000Z', 'ended_at': '2026-01-01T00:02:00.000Z',
-                'ok_requests': 10, 'error_requests': 0, 'achieved_rps': 10, 'latencies_ms': {'e2e': {'p95': 30}},
+                'ok_requests': 10, 'error_requests': 0, 'achieved_rps': 10, 'latencies_ms': {'e2e': {'p95': 30}, 'decide': {'p95': 20}},
             }
             env = dict(os.environ, HOME=tmp, PATH=f'{bin_dir}:{os.environ["PATH"]}', REAL_PYTHON=sys.executable,
                        ENABLED=enabled, TRACE=json.dumps(trace, separators=(',', ':')), STEP=json.dumps(step))

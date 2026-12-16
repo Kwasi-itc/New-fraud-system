@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/app"
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/clients/datamodel"
@@ -303,7 +304,14 @@ func main() {
 		// a per-tenant lock; others are snoozed).
 		queues[mc.ReplayQueueName] = river.QueueConfig{MaxWorkers: mc.ReplayQueueWorkers}
 	}
+	limit, err := activeJobLimit(os.Getenv("WORKER_ACTIVE_JOB_LIMIT"), int(db.Config().MaxConns))
+	if err != nil {
+		logger.Error("invalid worker concurrency", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("decision worker capacity", "active_job_limit", limit, "pool_max", db.Config().MaxConns)
 	riverClient, err := riverjobs.NewClient(db, &river.Config{
+		Middleware: []rivertype.Middleware{newJobGate(limit)},
 		PeriodicJobs: append([]*river.PeriodicJob{
 			riverjobs.NewRiskStatePrunePeriodicJob(cfg.RiskStatePruneInterval, cfg.RiskStatePruneQueueName),
 			// Shares the one-worker prune queue: test-run retention is the
