@@ -74,7 +74,8 @@ export async function listTenants(): Promise<Tenant[]> {
   if (!response.ok) throw new Error("Could not load tenants.");
   const { tenants } = await response.json();
   if (!Array.isArray(tenants)) throw new Error("Invalid tenant list.");
-  return tenants;
+  // Both the directory and the switcher expose only these display fields.
+  return tenants.map(({ id, name, status }: Tenant) => ({ id, name, status }));
 }
 
 // The selection is a display preference. No login or server-side session.

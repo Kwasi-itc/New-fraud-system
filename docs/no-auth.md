@@ -25,7 +25,7 @@ For the full synthetic traffic demo on Linux, use `tools/local-demo/demo.sh up` 
 
 ## Open workspace behavior
 
-- The directory reads `GET /services/data-model/v1/tenants`. Select a tenant to open its dashboard and use **Switch tenant** to return. A new workspace resets the browser query cache. Browser tabs share the selection, so refresh older tabs after switching.
+- The directory reads `GET /services/data-model/v1/tenants`. Search by name or tenant ID and select a tenant to open its dashboard. Use **Switch tenant** under the sidebar logo to search and switch directly. **View all tenants** opens the full directory and optional profile form. Switching from the sidebar clears the previous case profile. A new workspace resets the browser query cache. Browser tabs share the selection, so refresh older tabs after switching.
 - The gateway exposes Data Model, Ingestion, Decision Engine, Screening and Case Manager under `/services/`. Use `/v1/tenants/{tenantId}/…` within a service. Send `X-Tenant-ID` on tenant-specific routes without a tenant in the path, such as manual screening. A conflicting path, header or callback body is rejected.
 - Tenant boundaries still apply to model resources, case links and inboxes. Choosing another tenant is unrestricted. Access to information, exports, uploads and changes is open to everyone who can reach these services. An actor ID is only an attribution key. It cannot prove authorship or independent approval. Screening still requires a separate approval or rejection action for private list imports and reviewed notices. The same visitor can submit and review an import.
 - The optional browser profile lasts for the selected workspace. Reopening a tenant with blank fields clears it. Prior case actions retain their profile. Loading a remote picture contacts its host from the viewer's browser.
@@ -59,7 +59,7 @@ cd frontend
 npx playwright test --config playwright.open.config.ts
 ```
 
-The API check covers the five services, simultaneous submissions, anonymous creation, invalid profiles, mismatched tenant headers and attempts to reuse another tenant's inbox. The browser check submits a profile, visits a case, switches tenants and checks that the previous profile is cleared.
+The API check covers the five services, simultaneous submissions, anonymous creation, invalid profiles, mismatched tenant headers and attempts to reuse another tenant's inbox. The browser tests cover search, case attribution, direct switching, profile clearing, directory recovery, stale selections, the collapsed sidebar and mobile layouts.
 
 ## Deployment and rollback
 

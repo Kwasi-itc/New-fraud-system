@@ -1,4 +1,5 @@
-import { ArrowRight, Building2, ContactRound } from "lucide-react";
+import { TenantChoices } from "@/components/tenant-choices";
+import { ContactRound } from "lucide-react";
 import { currentWorkspace, listTenants, type Tenant } from "@/lib/server/workspace";
 
 export const dynamic = "force-dynamic";
@@ -25,22 +26,11 @@ export default async function TenantDirectory({ searchParams }: {
         {query.error && <p role="alert" className="mt-5 text-sm text-red-800">
           {query.error === "profile" ? "Enter a name and email, with an optional HTTPS picture URL, or clear all three fields." : "Could not open that tenant. Refresh the list and try again."}
         </p>}
-        <div className="mt-8 grid items-start gap-6 md:grid-cols-[1fr_310px]">
-          <section aria-label="All tenants" className="grid gap-3">
+        <div className="mt-8 grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_310px]">
+          <section aria-label="All tenants" className="grid min-w-0 gap-3">
             {unavailable ? <p role="alert">The tenant directory is unavailable. <a href="/tenants" className="underline">Try again</a></p> :
               tenants.length === 0 ? <p>No tenants yet. Create a tenant through the Data Model API to get started.</p> :
-              tenants.map(tenant => (
-                <button name="tenant" value={tenant.id} type="submit" key={tenant.id}
-                  className="group flex w-full items-center gap-4 rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-blue-400 hover:shadow-md focus-visible:outline-blue-600">
-                  <span className="rounded-lg bg-blue-50 p-3 text-blue-800"><Building2 size={21} /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words font-semibold">{tenant.name}</span>
-                    <span className="mt-1 block break-all font-mono text-xs text-slate-500">{tenant.id}</span>
-                    <span className="mt-2 block text-xs capitalize text-slate-600">{tenant.status}{workspace?.session.tenant_id === tenant.id ? " · Selected" : ""}</span>
-                  </span>
-                  <ArrowRight className="text-blue-800 transition-transform group-hover:translate-x-1" size={19} />
-                </button>
-              ))}
+              <TenantChoices tenants={tenants} selectedId={workspace?.session.tenant_id} />}
           </section>
           <aside className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <h2 className="flex items-center gap-2 font-semibold"><ContactRound size={18} />Optional case profile</h2>

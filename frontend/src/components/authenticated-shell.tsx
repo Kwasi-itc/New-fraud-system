@@ -10,7 +10,6 @@ import {
   Database,
   LayoutDashboard,
   List,
-  ArrowLeftRight,
   Route,
   Scale,
   Bot,
@@ -21,6 +20,7 @@ import {
   ScanSearch,
 } from "lucide-react";
 
+import { TenantSwitcher } from "@/components/tenant-switcher";
 import { FdsLogo } from "@/components/fds-logo";
 import { NavCountBadge, useOpenMonitorSignalCount, usePendingApprovalCount, type NavCount } from "@/components/nav-count-badge";
 import { Button } from "@/components/ui/button";
@@ -223,7 +223,7 @@ export function AuthenticatedShell({ children, capabilities = [], tenantName }: 
       <div className="flex min-h-screen flex-col lg:flex-row">
         <aside
           className={cn(
-            "w-full border-b border-r border-slate-200 bg-white text-slate-900 lg:sticky lg:top-0 lg:h-screen lg:border-b-0",
+            "relative z-20 w-full border-b border-r border-slate-200 bg-white text-slate-900 lg:sticky lg:top-0 lg:h-screen lg:border-b-0",
             collapsed ? "lg:w-[64px]" : "lg:w-[224px]"
           )}
         >
@@ -260,8 +260,10 @@ export function AuthenticatedShell({ children, capabilities = [], tenantName }: 
               </Button>
             </div>
 
+            <TenantSwitcher name={tenantName} collapsed={collapsed} />
+
             {/* On a short desktop viewport the links scroll here so the tenant switcher stays in view. */}
-            <nav aria-label="Product navigation" className={cn("mt-8 min-h-0 overflow-y-auto", collapsed && "mt-6")}>
+            <nav aria-label="Product navigation" className="mt-4 min-h-0 overflow-y-auto">
               <div className="space-y-1">
                 <div className={cn("px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.09em] text-slate-400", collapsed && "sr-only")}>Workspace</div>
                 {canViewDashboard(capabilities) ? primaryLinks.map((link) => (
@@ -286,14 +288,6 @@ export function AuthenticatedShell({ children, capabilities = [], tenantName }: 
                 {secondaryLinks.filter((link) => !link.capability || capabilities.includes(link.capability)).map((link) => (
                   <NavLink key={link.href} collapsed={collapsed} href={link.href} label={link.label} icon={link.icon} />
                 ))}
-                <a href="/tenants" title="Switch tenant" aria-label="Switch tenant"
-                  className={cn("flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-600 hover:bg-slate-100", collapsed && "justify-center px-0")}>
-                  <ArrowLeftRight className="size-[18px] shrink-0" />
-                  <span className={cn("min-w-0", collapsed && "hidden")}>
-                    <span className="block truncate font-semibold text-slate-800">{tenantName}</span>
-                    <span className="text-xs">Switch tenant or edit case profile</span>
-                  </span>
-                </a>
               </div>
               <Button
                 variant="ghost"

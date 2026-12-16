@@ -1,6 +1,17 @@
 import { NextResponse } from "next/server";
 import { listTenants, profileCookie, workspaceCookie, privateHeaders } from "@/lib/server/workspace";
 
+// Only fetch the directory when the sidebar picker opens.
+export async function GET() {
+  try {
+    const tenants = await listTenants();
+    return NextResponse.json({ tenants }, { headers: privateHeaders });
+  } catch (error) {
+    console.error("Tenant directory unavailable", error);
+    return NextResponse.json({ error: "Tenant directory unavailable" }, { status: 503, headers: privateHeaders });
+  }
+}
+
 export async function POST(request: Request) {
   const origin = new URL(process.env.APP_ORIGIN ?? request.url).origin;
   if (request.headers.get("origin") !== origin) {
@@ -43,7 +54,14 @@ export async function POST(request: Request) {
     profile = Buffer.from(JSON.stringify({ name, email, profile_picture_url: picture })).toString("base64url");
     if (profile.length > 3900) return redirect("/tenants?error=profile");
   }
-  const tenant = (await listTenants()).find(t => t.id === form.get("tenant"));
+  let tenants;
+  try {
+    tenants = await listTenants();
+  } catch (error) {
+    console.error("Could not validate workspace selection", error);
+    return redirect("/tenants?error=tenant");
+  }
+  const tenant = tenants.find(t => t.id === form.get("tenant"));
   if (!tenant) return redirect("/tenants?error=tenant");
   const response = redirect("/dashboard");
   const options = { path: "/", sameSite: "lax", httpOnly: true, secure: origin.startsWith("https:") } as const;
