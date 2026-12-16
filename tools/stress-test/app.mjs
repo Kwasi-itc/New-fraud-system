@@ -37,10 +37,11 @@ function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-export function walletRecord() {
+export function walletRecord({ merchantPayouts = false } = {}) {
   const letter = 'abcdefghij'[Math.floor(Math.random() * 10)];
-  const payout = Math.random() < 0.2;
-  const amount = Math.round((15 + Math.random() * (payout ? 900 : 250)) * 100) / 100;
+  const payout = merchantPayouts || Math.random() < 0.2;
+  // Cross the dormant-merchant gate without also triggering the GHS 20,000 large-payout rule.
+  const amount = Math.round(((merchantPayouts ? 5001 : 15) + Math.random() * (payout ? 900 : 250)) * 100) / 100;
   const idx = letter.charCodeAt(0) - 97;
   return {
     object_id: `wtx-${randomBytes(10).toString('hex')}`,

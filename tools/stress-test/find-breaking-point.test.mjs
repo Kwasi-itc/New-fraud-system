@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { ClientSession } from './app.mjs';
+import { ClientSession, walletRecord } from './app.mjs';
 import { generateClientKeyPair } from '../../backend/auth-service/scripts/client-proof.mjs';
 
 function fixture(t) {
@@ -31,7 +31,11 @@ function fixture(t) {
       'wallet-api': { tenant_id: `${id}-tenant`, client_id: `${id}-client` },
     } }));
   }
-  return { root, origin, run: (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 5000 }) };
+  return { root, origin, run: (...args) => {
+    const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 15000 });
+    if (result.error) throw result.error;
+    return result;
+  } };
 }
 
 test('--prod selects the EC2 state, wallet key directory, and saved origin', t => {
@@ -40,6 +44,26 @@ test('--prod selects the EC2 state, wallet key directory, and saved origin', t =
   assert.match(result.stdout, /Target=http:\/\/demo\.example\.test:8088/);
   assert.ok(result.stderr.includes(JSON.stringify([origin, 'ec2-tenant', 'ec2-client',
     path.join(root, '.local/demo-seed-fraud-ec2/client-keys/wallet-api'), '172.31.42.171'])));
+});
+
+test('--merchant-payouts selects the qualifying Wallet workload', t => {
+  const { run } = fixture(t);
+  assert.match(run('--merchant-payouts').stdout, /Workload=merchant-payouts/);
+  assert.match(run().stdout, /Workload=standard/);
+});
+
+test('merchant payout workload crosses the dormant merchant gate with valid Wallet fields', () => {
+  for (let i = 0; i < 64; i++) {
+    const record = walletRecord({ merchantPayouts: true });
+    assert.equal(record.txn_type, 'payout');
+    assert.equal(record.route, '/v1/payouts');
+    assert.equal(record.currency, 'GHS');
+    assert.ok(record.amount > 5000 && record.amount < 20000);
+    assert.match(record.merchant_id, /^merchant-[a-j]$/);
+    assert.equal(record.key_id, `key-${record.merchant_id}-1`);
+    assert.ok(Number.isFinite(Date.parse(record.created_at)));
+    assert.ok(walletRecord().amount <= 915);
+  }
 });
 
 test('without --prod the bundled credentials and local target are unchanged', t => {

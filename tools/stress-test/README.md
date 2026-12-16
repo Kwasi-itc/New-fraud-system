@@ -149,3 +149,16 @@ bash tools/stress-test/run-ec2-db-campaign.sh http://PUBLIC_IP:PORT PRIVATE_IP -
 ```
 
 Run the existing campaign with `--confirm-demo --phase1`. The extra mode provisions the existing demo's merchant count via the ingestion API only if it's absent, waits for ingestion's normal worker to mark it ready, and checks raw/bucket parity on a populated controlled window before starting load. It does not run SQL writes or a separate backfill job. A disabled definition is not overwritten. `tools/local-demo/wallet_rollup.py --help` shows how to run just the provisioning step. The campaign archive includes the provisioning and parity results plus per-window counts, errors and summed timings for existence, summary, raw merchant count and rollup SQL. A coverage warning means the load result cannot establish benefit for the unobserved path; readiness and the control probe alone don't prove the live rule used the bucket.
+
+### Matched merchant payout comparison
+
+Use the same post-cutover build, seeded Wallet demo, 4-connection decision API pool, direct DB reads, and DB timing for both arms. Leave ingestion rollups enabled for both so capture and maintenance remain comparable. Keep shadow mode off and avoid other benchmark traffic. Change only `DECISION_ENABLE_ROLLUP_AGGREGATES` in `.local/ec2/compose.env`; after each edit apply the existing RDS `up --skip-build` command with the same database URL file and add-on flags. This workload flag changes only the host-side scripts, not the service images.
+
+```sh
+# With DECISION_ENABLE_ROLLUP_AGGREGATES=false live:
+bash tools/stress-test/run-ec2-db-campaign.sh http://PUBLIC_IP:PORT PRIVATE_IP --confirm-demo --merchant-payouts raw
+# With DECISION_ENABLE_ROLLUP_AGGREGATES=true live:
+bash tools/stress-test/run-ec2-db-campaign.sh http://PUBLIC_IP:PORT PRIVATE_IP --confirm-demo --merchant-payouts rollup
+```
+
+Each invocation runs one 8-worker, 120-second Wallet ingest plus `/decisions/all` step. The opt-in generator sends only GHS 5,001–5,901 payouts to reach the dormant-merchant count, retaining the normal merchant/key population. It does not force the count to be five or less; that is the result being evaluated. The standard workload is unchanged. The runner checks the live flag and populated-bucket parity, then archives evidence and rejects a missing or unexpected SQL path (including observed raw merchant fallback in the rollup arm). For a repeat, reverse the order to check for drift. Both arms append synthetic history, and the arrival count can differ in a closed-loop test, so compare starting row estimates alongside throughput, p95, and per-query timing.

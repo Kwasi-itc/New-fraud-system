@@ -27,6 +27,7 @@ function parseArgs(argv) {
     target: null,
     prod: false,
     connectHost: null,
+    merchantPayouts: false,
     steps: [4, 8, 16, 24, 32, 48, 64, 96, 128],
     stepSeconds: 25,
     maxErrorPct: 5,
@@ -42,6 +43,8 @@ function parseArgs(argv) {
       i += 1;
     } else if (k === '--prod') {
       opts.prod = true;
+    } else if (k === '--merchant-payouts') {
+      opts.merchantPayouts = true;
     } else if (k === '--connect-host') {
       if (!v || !isIPv4(v)) throw new Error('--connect-host requires a private IPv4 address');
       const [first, second] = v.split('.').map(Number);
@@ -120,7 +123,7 @@ async function runStep(workersCount, opts, stateJson, keysDir) {
     api.cachedToken = sharedSession.cachedToken;
     api.expiresAt = sharedSession.expiresAt;
     while (Date.now() < deadlineMs) {
-      const record = walletRecord();
+      const record = walletRecord(opts);
       total += 1;
       const t0 = performance.now();
       try {
@@ -309,7 +312,8 @@ async function main() {
   let breakingReason = null;
 
   const via = opts.connectHost ? ` via ${opts.connectHost}` : '';
-  console.log(`[breaking-point] Target=${opts.target}${via} | Steps=${opts.steps.join(',')} | ${opts.stepSeconds}s/step`);
+  const workload = opts.merchantPayouts ? 'merchant-payouts' : 'standard';
+  console.log(`[breaking-point] Target=${opts.target}${via} | Steps=${opts.steps.join(',')} | ${opts.stepSeconds}s/step | Workload=${workload}`);
 
   for (const workers of opts.steps) {
     const step = await runStep(workers, opts, stateJson, keysDir);
