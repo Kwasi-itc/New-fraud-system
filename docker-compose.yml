@@ -272,6 +272,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-service-private.pem:/run/secrets/ingestion-service-private.pem:ro
 
   decision-engine-service:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-service.env
     build:
@@ -461,6 +462,7 @@ services:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/ingestion-worker-private.pem:/run/secrets/ingestion-worker-private.pem:ro
 
   decision-engine-worker:
+    stop_grace_period: 35s
     env_file:
       - ${PLATFORM_AUTH_DIRECTORY:-./.local/auth-provider}/decision-engine-worker.env
     build:

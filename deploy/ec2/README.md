@@ -300,7 +300,8 @@ the 80 left after a 20-connection reserve.
 The standard EC2 Compose deployment runs on one host and uses one logical
 PostgreSQL database. Qualify additional replicas on the intended staging
 topology. Extra containers can add capacity within the host's CPU and memory
-limits. Host failover requires a separate routing and deployment topology.
+limits. The [EC2 availability review](availability.md) covers the staging
+topology and tests for host failover.
 
 Keep one Auth replica for the first v9 release. Use the cutover command below
 in a maintenance window. For RDS, keep the same database and add-on options
@@ -325,6 +326,8 @@ setting defaults to `1`. To revert a canary, restore its prior count and run
 | `EC2_DATA_MODEL_WORKER_REPLICAS` | Data Model index worker |
 | `EC2_INGESTION_REPLICAS` | Ingestion API |
 | `EC2_INGESTION_WORKER_REPLICAS` | Ingestion worker |
+| `EC2_DECISION_REPLICAS` | Decision Engine API |
+| `EC2_DECISION_WORKER_REPLICAS` | Decision Engine worker |
 | `EC2_SCREENING_REPLICAS` | Screening API |
 | `EC2_SCREENING_WORKER_REPLICAS` | Screening job worker |
 | `EC2_SCREENING_CASE_DELIVERY_REPLICAS` | Screening-to-Case callback worker |
@@ -349,6 +352,13 @@ share the Auth service for browser sessions and use no direct PostgreSQL
 connections. In canary tests, start and finish a login on different frontend
 replicas. Exercise record reads, writes and CSV jobs for Ingestion, and catalog
 reads and index builds for Data Model.
+
+A Decision Engine API replica adds four connections at the reference caps.
+A worker adds 22, bringing the reference stack from 71 to 93 against an
+80-connection budget. Worker qualification uses a reduced queue profile
+with 15 connections per replica and monitors disabled. Monitor lease and
+rollback tests run separately. Verify the intended queue mix and pool sizes
+in staging before scaling the worker on EC2.
 
 ### Scaling Auth, Screening, and Case Management
 
@@ -400,6 +410,17 @@ readiness and run a fixed-arrival-rate, mixed-tenant workload with API and
 background effects counted separately. Agree latency, queue-age and recovery
 objectives before declaring a larger replica count ready. Revert a failed
 canary to the previously qualified replica count and let leased work recover.
+
+## Optional worker qualification
+
+| Process | Local integration coverage | Stage with the target configuration |
+| --- | --- | --- |
+| Screening source worker | An interrupted import recovered through its authorized owner path. Concurrent retries used one lease, and a 40,000-record synthetic publication ran while searches continued. | Test two source workers against the allowed upstream fixtures and measure publication lag and database load. |
+| Anomaly trainer | Two trainers competed through separate Decision Engine APIs. One held the claim, the other recovered it, and the training request produced one model. Tests also covered lease fencing and recovery after submission. | Measure memory, read queries and lease recovery with two trainer processes and representative training windows. |
+| AI Assist | Two dispatchers reserved one manual request. The Linux integration suite covered exported review artifacts, checkpoints, tenant isolation and stale leases with synthetic reviews. | Verify a two-process canary with the intended provider, review rate, database connections and shared artifact retention. |
+
+The optional workers have local integration evidence. Their production
+profiles and replica counts still require the staging checks above.
 
 ## Verification and current status
 

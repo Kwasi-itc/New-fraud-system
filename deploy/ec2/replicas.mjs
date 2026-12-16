@@ -4,7 +4,8 @@ import { pathToFileURL } from 'node:url';
 
 const scalable = new Set([
   'frontend', 'auth-service', 'data-model-service', 'data-model-worker',
-  'ingestion-service', 'ingestion-worker', 'case-manager-service', 'case-manager-worker',
+  'ingestion-service', 'ingestion-worker', 'decision-engine-service', 'decision-engine-worker',
+  'case-manager-service', 'case-manager-worker',
   'screening-service', 'screening-worker', 'screening-case-delivery-worker',
 ]);
 const locallyVerifiedReplicas = 2;
@@ -29,6 +30,7 @@ function servicePool(name, service, trainerJobs, reviewerJobs) {
     case 'auth-service': return 5;
     case 'keycloak': return positiveInteger(env.KC_DB_POOL_MAX_SIZE);
     case 'anomaly-trainer': return 2 + trainerJobs;
+    case 'screening-source-worker': return 4;
     // Scheduler scan, manual listener and reservation, plus one per active review.
     case 'adaptation-review-service': return 3 + reviewerJobs;
     case 'case-manager-service':
@@ -55,7 +57,7 @@ function servicePool(name, service, trainerJobs, reviewerJobs) {
     }
     default:
       if (name.endsWith('-migrate') || name === 'keycloak-db-init') return 0;
-      return Object.keys(env).some(key => key.endsWith('DATABASE_URL') && env[key]) ? undefined : 0;
+      return Object.entries(env).some(([key, value]) => value && /DATABASE_URL(?:_FILE)?$/.test(key)) ? undefined : 0;
   }
 }
 

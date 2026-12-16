@@ -528,39 +528,43 @@ func main() {
 		"training_exclusion_sequence_queue", cfg.TrainingExclusionSequenceQueueName,
 		"training_exclusion_sequence_interval", cfg.TrainingExclusionSequenceInterval.String(),
 	)
-	if err := riverClient.Start(ctx); err != nil {
+	// River jobs inherit the start context. Stop fetching before cancelling active work.
+	if err := riverClient.Start(context.WithoutCancel(ctx)); err != nil {
 		logger.Error("failed to start river client", "error", err)
 		os.Exit(1)
 	}
-	defer func() {
-		stopCtx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		_ = riverClient.Stop(stopCtx)
-	}()
-
+	var runErr error
 	if len(runner.taskOrder) == 0 {
 		<-ctx.Done()
-		if err := ctx.Err(); err != nil && !errors.Is(err, context.Canceled) {
-			logger.Error("worker exited with error", "error", err)
-			os.Exit(1)
+	} else if cfg.WorkerMode == "poll" {
+		logger.Info("legacy worker poll loop starting", "poll_interval", cfg.WorkerPollInterval.String(), "batch_limit", cfg.WorkerBatchLimit, "tasks", runner.taskOrder)
+		runErr = runner.runPollLoop(ctx, cfg.WorkerPollInterval)
+	} else {
+		logger.Info("legacy worker batch run starting", "batch_limit", cfg.WorkerBatchLimit, "tasks", runner.taskOrder)
+		runErr = runner.runOnce(ctx)
+		if runErr == nil {
+			logger.Info("legacy worker batch run completed")
 		}
-		return
 	}
 
-	switch cfg.WorkerMode {
-	case "poll":
-		logger.Info("legacy worker poll loop starting", "poll_interval", cfg.WorkerPollInterval.String(), "batch_limit", cfg.WorkerBatchLimit, "tasks", runner.taskOrder)
-		if err := runner.runPollLoop(ctx, cfg.WorkerPollInterval); err != nil {
-			logger.Error("legacy worker poll loop failed", "error", err)
-			os.Exit(1)
+	stopCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	stopErr := riverClient.Stop(stopCtx)
+	cancel()
+	if stopErr != nil {
+		logger.Warn("worker drain expired, cancelling active jobs", "error", stopErr)
+		forceCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		stopErr = riverClient.StopAndCancel(forceCtx)
+		cancel()
+		if stopErr != nil {
+			logger.Error("worker failed to stop", "error", stopErr)
 		}
-	default:
-		logger.Info("legacy worker batch run starting", "batch_limit", cfg.WorkerBatchLimit, "tasks", runner.taskOrder)
-		if err := runner.runOnce(ctx); err != nil {
-			logger.Error("legacy worker batch run failed", "error", err)
-			os.Exit(1)
-		}
-		logger.Info("legacy worker batch run completed")
+	}
+	if runErr != nil && !errors.Is(runErr, context.Canceled) {
+		logger.Error("legacy worker run failed", "error", runErr)
+		os.Exit(1)
+	}
+	if stopErr != nil {
+		os.Exit(1)
 	}
 }
 

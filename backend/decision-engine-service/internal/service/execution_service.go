@@ -266,6 +266,9 @@ func (s ExecutionService) CreateScheduledExecution(ctx context.Context, tenantID
 		if err != nil {
 			return err
 		}
+		if created.ID != item.ID {
+			return nil
+		}
 		if err := s.scheduledEnqueuer.EnqueueTx(ctx, store.RawTx(), created.ID, scheduledExecutionRunAt(now, created.ScheduledFor)); err != nil {
 			return err
 		}
@@ -369,10 +372,11 @@ func (s ExecutionService) CreateAsyncDecisionExecution(ctx context.Context, tena
 		if created.ClientOwnerID != item.ClientOwnerID {
 			return errors.New("async execution idempotency key belongs to another principal")
 		}
-		if created.ID == item.ID {
-			if err := s.asyncEnqueuer.EnqueueTx(ctx, store.RawTx(), created.ID, nil); err != nil {
-				return err
-			}
+		if created.ID != item.ID {
+			return nil
+		}
+		if err := s.asyncEnqueuer.EnqueueTx(ctx, store.RawTx(), created.ID, nil); err != nil {
+			return err
 		}
 		return s.writeExecutionLifecycleEvents(ctx, store.RawTx(), created.TenantID, "async_decision_execution", created.ID, "async_decision_execution.queued", map[string]any{
 			"status":          created.Status,

@@ -71,12 +71,35 @@ test('Frontend adds no direct pools and Ingestion and Data Model share the same 
   assert.throws(() => replicaBudget({ ...ingestion, ...dataModelReplicas }, databaseLimits), /require 88 connections.*allows 80/);
 });
 
+test('Decision Engine API and worker replicas use their configured pools', () => {
+  const model = { ...services, 'decision-engine-service': { ...services['decision-engine-service'], scale: 2 } };
+  assert.deepEqual(replicaBudget(model, databaseLimits), { required: 75, available: 80, highestRequested: 2 });
+  assert.throws(() => replicaBudget(model, { ...databaseLimits, maxConnections: 94 }), /require 75 connections.*allows 74/);
+  const workers = { ...services, 'decision-engine-worker': { ...services['decision-engine-worker'], scale: 2 } };
+  assert.throws(() => replicaBudget(workers, databaseLimits), /require 93 connections.*allows 80/);
+  assert.deepEqual(replicaBudget(workers, { ...databaseLimits, maxConnections: 115 }),
+    { required: 93, available: 95, highestRequested: 2 });
+});
+
+test('a source publication worker uses four connections from the shared budget', () => {
+  const model = {
+    ...services,
+    'case-manager-worker': { ...services['case-manager-worker'], scale: 2 },
+    'screening-source-worker': { environment: { SOURCE_DATABASE_URL_FILE: '/run/secrets/screening-source-dsn' } },
+  };
+  assert.deepEqual(replicaBudget(model, databaseLimits), { required: 79, available: 80, highestRequested: 2 });
+  assert.throws(() => replicaBudget({ ...model, 'screening-source-worker': { ...model['screening-source-worker'], scale: 2 } }, databaseLimits),
+    /require 83 connections.*allows 80/);
+});
+
 test('the runner rejects invalid counts, bound ports and unknown database consumers', () => {
   for (const scale of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => replicaBudget({ 'case-manager-worker': { scale } }, databaseLimits), /positive whole-number replica count/);
   }
   assert.throws(() => replicaBudget({ 'auth-service': { scale: 3, ports: [{}] } }, databaseLimits), /internal-only ports/);
   const model = { ...services, 'case-manager-worker': { ...services['case-manager-worker'], scale: 2 }, experimental: pool() };
+  assert.throws(() => replicaBudget(model, databaseLimits), /pool limit for experimental/);
+  model.experimental = { environment: { DATABASE_URL_FILE: '/run/secrets/database' } };
   assert.throws(() => replicaBudget(model, databaseLimits), /pool limit for experimental/);
 });
 

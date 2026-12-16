@@ -170,6 +170,8 @@ test('merged EC2 Compose hides database/APIs, keeps PostgreSQL ownership and has
     'data-model-worker': 'EC2_DATA_MODEL_WORKER_REPLICAS',
     'ingestion-service': 'EC2_INGESTION_REPLICAS',
     'ingestion-worker': 'EC2_INGESTION_WORKER_REPLICAS',
+    'decision-engine-service': 'EC2_DECISION_REPLICAS',
+    'decision-engine-worker': 'EC2_DECISION_WORKER_REPLICAS',
   };
   const defaults = Object.fromEntries(Object.values(replicaSettings).map(setting => [setting, '']));
   const result = spawnSync('docker', composeArgs, { ...composeOptions, env: { ...process.env, ...defaults } });
