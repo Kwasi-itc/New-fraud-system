@@ -159,7 +159,8 @@ def point(sql, label, query, details, args):
 def rollup_probe(sql, table, tenant, end, values, definitions, args):
     # Use 30 minutes, exercising 15-minute buckets and production-style raw edges.
     # Both result queries and the branch counts share one repeatable-read snapshot.
-    for column in ('merchant_id',) if getattr(args, 'merchant_parity_only', False) else ('key_id', 'merchant_id'):
+    parity_only = getattr(args, 'merchant_parity_only', False)
+    for column in ('merchant_id',) if parity_only else ('key_id', 'merchant_id'):
         defs = [d for d in definitions if (d['group_field'], d['time_field'], d['value_field'], d['purpose'],
                 d['partition_field'], d['status']) == (column, 'created_at', 'object_id', 'aggregate', '', 'ready')]
         if not defs or not values.get(column):
@@ -167,13 +168,37 @@ def rollup_probe(sql, table, tenant, end, values, definitions, args):
             continue
         d = defs[0]
         name, value, _ = values[column][0]
-        finish = end.replace(minute=(end.minute//15)*15, second=0, microsecond=0) + timedelta(minutes=7)
-        if finish > end:
-            finish -= timedelta(minutes=15)
+        definition_scope = f'tenant_id={literal(tenant)}::uuid AND definition_id={literal(str(UUID(d["id"])))}::uuid'
+        if parity_only:
+            # Anchor on an existing bucket, not the newest transaction: the newest
+            # records may all lie in the raw edges of a calendar-aligned window.
+            # Each candidate uses the equality prefix of the bucket primary key.
+            try:
+                for name, value, _ in values[column]:
+                    anchor = sql.json(f"""SELECT coalesce(to_json((
+                        SELECT bucket_start FROM core_ingestion.rollup_buckets
+                        WHERE {definition_scope} AND resolution=900 AND group_value={literal(value)}
+                          AND bucket_start >= {stamp(end-timedelta(days=14))}
+                          AND bucket_start <= {stamp(end-timedelta(minutes=22))}
+                          AND value_count > 0
+                        ORDER BY bucket_start DESC LIMIT 1)), 'null'::json)""", args.timeout_ms)
+                    if anchor is not None:
+                        finish = datetime.fromisoformat(anchor) + timedelta(minutes=22)
+                        break
+                else:
+                    yield {'group': column, 'status': 'no populated 15-minute bucket found for sampled merchants'}
+                    continue
+            except ProbeError as err:
+                yield {'group': column, 'status': f'bucket lookup: {err}'}
+                continue
+        else:
+            finish = end.replace(minute=(end.minute//15)*15, second=0, microsecond=0) + timedelta(minutes=7)
+            if finish > end:
+                finish -= timedelta(minutes=15)
         start = finish - timedelta(minutes=30)
         left, right = start + timedelta(minutes=8), finish - timedelta(minutes=7)
         group = literal(value)
-        scope = f'tenant_id={literal(tenant)}::uuid AND definition_id={literal(str(UUID(d["id"])))}::uuid AND group_value={group}'
+        scope = f'{definition_scope} AND group_value={group}'
         snap = 'NULL' if d['snapshot'] is None else literal(d['snapshot'])
         raw = f'SELECT count(object_id) FROM {table} WHERE {column}={group} AND created_at >= {stamp(start)} AND created_at <= {stamp(finish)}'
         branches = [
@@ -183,6 +208,7 @@ def rollup_probe(sql, table, tenant, end, values, definitions, args):
         ]
         rolled = 'WITH combined AS (' + ' UNION ALL '.join(branches) + ') SELECT coalesce(sum(n),0)::bigint FROM combined'
         record = {'group': column, 'sample': name, 'window_minutes': 30, 'model_version': d['model_version'],
+                  'window_start': start.isoformat(), 'window_end': finish.isoformat(),
                   'note': '15-minute bucket parity probe; current model revision eligibility not asserted'}
         yield {**record, 'raw': point(sql, 'raw_count', raw, {}, args), 'rollup': point(sql, 'bucket_count', rolled, {}, args)}
         if args.measure:
