@@ -1,5 +1,7 @@
 # Open workspace
 
+On a configured host with local PostgreSQL, run `bash deploy/ec2/run.sh up --monitor` to include Grafana, Prometheus and the controller. See [one-command startup](../../docs/scaling/start.md) for the SSH tunnel, automatic changes and maintenance.
+
 Use the [open workspace guide](../../docs/no-auth.md) for this branch. It uses separate configuration, database volumes and a tenant directory. Anyone with network access can modify every tenant.
 
 <details>

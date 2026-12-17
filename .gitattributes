@@ -1,4 +1,5 @@
 /deploy/ec2/*.sh text eol=lf
+/deploy/scaling/*.sh text eol=lf
 /backend/screening-service/scripts/test-controlled-provider.sh text eol=lf
 /tools/local-demo/demo.sh text eol=lf
 /tools/stress-test/run-ec2-db-campaign.sh text eol=lf

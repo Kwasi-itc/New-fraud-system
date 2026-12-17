@@ -1,5 +1,7 @@
 # How to read the autoscaling dashboard
 
+If you used [one-command startup](start.md) for the full demo, open [Grafana on port 13001](http://127.0.0.1:13001/d/fraud-scaling). The default links below use port 13000 for the separate practice lab or regular deployment.
+
 To choose thresholds for your hardware, [run a calibration alongside Grafana](calibration.md).
 
 [Overview](../../deploy/scaling/README.md) · [Setup](getting-started.md) · [Practice](practice.md) · [Troubleshooting](troubleshooting.md)

@@ -1,6 +1,6 @@
 # Backend autoscaling
 
-**Start here if the system is already running.** Open [Grafana](http://127.0.0.1:13000/d/fraud-scaling) on the Docker host. Check **Collector age** first. A healthy controller takes a fresh reading about every 15 seconds. Then check **Controller** for **Healthy = 1** and **Automatic = 0** in observation mode.
+**[Start everything with one command](../../docs/scaling/start.md)** using `bash tools/local-demo/demo.sh up --monitor` for the full demo. Open [demo Grafana](http://127.0.0.1:13001/d/fraud-scaling) or [regular Grafana](http://127.0.0.1:13000/d/fraud-scaling). Check **Collector age** first. A healthy controller takes a fresh reading about every 15 seconds. Then check **Controller** for **Healthy = 1** and **Automatic = 0** in observation mode.
 
 | I want to… | Where to go |
 | --- | --- |

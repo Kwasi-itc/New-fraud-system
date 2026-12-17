@@ -1,5 +1,7 @@
 # Set up your first autoscaling lab
 
+For the full demo, regular Compose project or EC2, use [one-command startup](start.md). The instructions below create a separate practice project.
+
 [Overview](../../deploy/scaling/README.md) · [Read Grafana](grafana.md) · [Practice](practice.md) · [Troubleshooting](troubleshooting.md)
 
 If [Grafana](http://127.0.0.1:13000/d/fraud-scaling) already opens and shows recent measurements, go straight to [reading the dashboard](grafana.md). You can follow that guide without changing any containers.

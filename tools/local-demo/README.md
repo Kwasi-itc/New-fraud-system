@@ -1,6 +1,6 @@
 # Open workspace
 
-For container scaling, start with the [autoscaling overview](../../deploy/scaling/README.md). The [dashboard guide](../../docs/scaling/grafana.md) explains how to check traffic, replicas and database capacity.
+Run `bash tools/local-demo/demo.sh up --monitor` to start the full demo and [Grafana](http://127.0.0.1:13001/d/fraud-scaling) together. The controller starts in observation mode. See [one-command startup](../../docs/scaling/start.md) for Windows, automatic changes, pausing and stopping. The [dashboard guide](../../docs/scaling/grafana.md) explains traffic, replicas and database capacity.
 
 Use the [open workspace guide](../../docs/no-auth.md) for this branch. It uses separate configuration, database volumes and a tenant directory. Anyone with network access can modify every tenant.
 

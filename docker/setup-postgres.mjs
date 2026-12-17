@@ -3,13 +3,22 @@ import { spawn, spawnSync } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const args = process.argv.slice(2);
-const portIndex = args.indexOf('--port');
-const requestedPort = portIndex >= 0 ? args[portIndex + 1] : undefined;
-if ((portIndex >= 0 && requestedPort === undefined) || args.some((arg, i) => !['--port', '--prepare-only', '--skip-build'].includes(arg) && !(portIndex >= 0 && i === portIndex + 1))) {
-  throw new Error('Usage: node docker/setup-postgres.mjs [--port 8088] [--prepare-only] [--skip-build]');
+const { values: options } = parseArgs({ options: {
+  port: { type: 'string' }, 'prepare-only': { type: 'boolean' }, 'skip-build': { type: 'boolean' },
+  monitor: { type: 'boolean' }, 'monitor-only': { type: 'boolean' },
+  policy: { type: 'string' }, apply: { type: 'boolean' },
+} });
+const requestedPort = options.port;
+const resume = options['monitor-only'];
+const monitored = options.monitor || resume;
+if ((options.apply || options.policy) && !monitored) throw Error('Use --monitor or --monitor-only with --policy and --apply');
+if (resume && (options.monitor || requestedPort || options['prepare-only'] || options['skip-build']))
+  throw Error('Use --monitor-only with the existing deployment settings');
+if (existsSync(path.join(root, '.local/scaling/fraud-open/controller.lock'))) {
+  throw Error('Stop the fraud-open controller before changing this deployment.');
 }
 function parse(file) {
   if (!existsSync(file)) return {};
@@ -23,6 +32,7 @@ function parse(file) {
 }
 const directory = path.join(root, '.local/postgres-open');
 const envFile = path.join(directory, 'compose.env');
+if (resume && !existsSync(envFile)) throw Error('Run setup-postgres.mjs --monitor first');
 const config = parse(envFile);
 const port = Number(requestedPort ?? config.POSTGRES_GATEWAY_PORT ?? 8088);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port must be between 1024 and 65535.');
@@ -35,9 +45,18 @@ Object.assign(config, {
 });
 mkdirSync(directory, { recursive: true });
 const quote = value => `'${value.replaceAll("'", "\\'")}'`;
-writeFileSync(envFile, Object.entries(config).map(([key, value]) => `${key}=${quote(value)}`).join('\n') + '\n', { mode: 0o600 });
+if (!resume) writeFileSync(envFile, Object.entries(config).map(([key, value]) => `${key}=${quote(value)}`).join('\n') + '\n', { mode: 0o600 });
 console.log('Open workspace configured in .local/postgres-open. Anyone who can reach it can modify all tenants.');
 const compose = ['compose', '--env-file', envFile, '-p', 'fraud-open', '-f', 'docker-compose.yml', '-f', 'docker-compose.gateway.yml'];
+if (monitored) compose.push('-f', 'deploy/scaling/services.yml', '--profile', 'screening-worker');
+const policy = options.policy ? ['--policy', path.resolve(options.policy)] : [];
+async function controller(preflight = false) {
+  const { runController } = await import('../deploy/scaling/run.mjs');
+  process.chdir(root);
+  Object.assign(process.env, config);
+  await runController(['--monitor', ...(preflight ? ['--preflight'] : []), ...policy,
+    ...(options.apply ? ['--apply'] : []), '--', ...compose.slice(1)]);
+}
 function docker(extra, options = {}) {
   const result = spawnSync('docker', [...compose, ...extra], { cwd: root, stdio: 'inherit', ...options, env: { ...process.env, ...options.env, ...config } });
   if (result.error) throw result.error;
@@ -45,7 +64,12 @@ function docker(extra, options = {}) {
   return result;
 }
 docker(['config', '--quiet']);
-if (args.includes('--prepare-only')) process.exit(0);
+if (resume) {
+  await controller();
+  process.exit(0);
+}
+if (monitored) await controller(true);
+if (options['prepare-only']) process.exit(0);
 docker(['up', '-d', '--wait', 'postgres']);
 // Back up the PostgreSQL application database before additive service migrations.
 const backup = path.join(directory, `before-start-${new Date().toISOString().replaceAll(/[:.]/g, '-')}.dump`);
@@ -56,6 +80,7 @@ const completion = new Promise((resolve, reject) => {
 });
 await Promise.all([pipeline(dump.stdout, createWriteStream(backup, { mode: 0o600, flags: 'wx' })), completion]);
 console.log('Private PostgreSQL backup saved before service migrations.');
-if (!args.includes('--skip-build')) docker(['build', '--parallel'], { env: { ...process.env, COMPOSE_PARALLEL_LIMIT: '2' } });
+if (!options['skip-build']) docker(['build', '--parallel'], { env: { ...process.env, COMPOSE_PARALLEL_LIMIT: '2' } });
 docker(['up', '-d', '--wait', '--wait-timeout', '300']);
 console.log(`Open http://localhost:${port}/tenants to select a tenant.`);
+if (monitored) await controller();

@@ -6,7 +6,7 @@ state="$root/.local/ec2-open"
 action=${1:-help}
 shift || true
 node_image=node:22-alpine
-usage='Usage: run.sh configure|check|up [--skip-build]|backup|verify|status|stop|scaling [--once|--policy FILE --apply]'
+usage='Usage: run.sh configure|check|up [--skip-build] [--monitor [--policy FILE] [--apply]]|monitor [--policy FILE] [--apply]|pause|backup|verify|status|stop|scaling [--once|--policy FILE --apply]'
 if [[ $action == help || $action == --help ]]; then
   echo "$usage"
   exit 0
@@ -30,8 +30,11 @@ if [[ ! -f "$state/compose.env" ]]; then
   echo 'Run configure with --private-ip, or --domain and --email, first.' >&2
   exit 1
 fi
-case "$action" in up|backup|stop|scaling) lock_state ;; esac
+source "$root/deploy/scaling/launch.sh"
+scaling_options "$action" "$@"
+case "$action" in up|backup|stop|scaling|monitor) lock_state ;; esac
 project=fraud-open-ec2
+if [[ $action == pause ]]; then exec node "$root/deploy/scaling/run.mjs" --pause "$project"; fi
 # Leave individual flags intact on existing deployments. An explicit mode
 # configures both readers and the Ingestion capture/apply pair together.
 case "${EC2_ROLLUP_MODE:-}" in
@@ -135,6 +138,9 @@ check_pool_budget() {
     "$max_connections" "$reserved_connections" "$root"
 }
 case "$action" in
+  monitor)
+    scaling_start "$root" "${compose[@]:2}"
+    ;;
   scaling)
     command -v node >/dev/null || { echo 'Install Node.js 22+ on the Docker host.' >&2; exit 1; }
     # Keep the same deployment lock until the controller exits.
@@ -145,13 +151,7 @@ case "$action" in
     ;;
   up)
     echo 'Open workspace. Everyone who can reach this deployment can change every tenant.' >&2
-    skip_build=0
-    for option in "$@"; do
-      case "$option" in
-        --skip-build) skip_build=1 ;;
-        *) echo "$usage" >&2; exit 1 ;;
-      esac
-    done
+    if [[ $monitored == 1 ]]; then scaling_check "$root" "${compose[@]:2}"; fi
     if [[ $reviewer == 1 ]]; then
       chgrp 65532 "$ADAPTATION_DEPLOYMENT_DIRECTORY"/{config,service}.json
       chmod 0640 "$ADAPTATION_DEPLOYMENT_DIRECTORY"/{config,service}.json
@@ -175,6 +175,7 @@ case "$action" in
     "${compose[@]}" up -d --wait --wait-timeout 300
     probe --wait
     echo 'EC2 deployment is ready. Use the configured application URL.'
+    if [[ $monitored == 1 ]]; then scaling_start "$root" "${compose[@]:2}"; fi
     ;;
   backup)
     backup
@@ -186,6 +187,7 @@ case "$action" in
     "${compose[@]}" ps
     ;;
   stop)
+    scaling_stop_monitor "$root" "$project"
     "${compose[@]}" stop
     ;;
   *)

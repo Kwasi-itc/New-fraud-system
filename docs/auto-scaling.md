@@ -25,6 +25,8 @@ credentials and no monitoring container has access to Docker.
 
 ## Start locally
 
+**Recommended** — [start the application, controller and dashboard with one command](scaling/start.md). The full demo uses `bash tools/local-demo/demo.sh up --monitor`. Use the manual instructions below for an existing manual deployment. Keep one controller per application.
+
 Use Node.js 22 or newer, Linux containers and Docker Compose with `config --hash`
 and `scale --no-deps`. Run from the repository root. This branch is an open
 workspace. Keep it on a trusted network and bind local ports to loopback.
@@ -171,6 +173,8 @@ A stale `controller.lock` contains the owner PID. Confirm it is gone before
 removing the lock. Keep deployments and manual scaling separate from the loop.
 
 ## EC2
+
+To include monitoring on a configured host, use `bash deploy/ec2/run.sh up --monitor`. See [one-command startup](scaling/start.md) for policy flags, port forwarding and pausing before maintenance. The manual procedure follows.
 
 This path supports Compose with PostgreSQL on the same host. Use the existing
 configuration workflow to regenerate the gateway configuration from this branch.

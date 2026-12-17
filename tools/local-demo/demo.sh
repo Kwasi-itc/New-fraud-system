@@ -8,6 +8,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEMO_DIR="$ROOT/.local/demo-open"
 TOOLS="$ROOT/tools/local-demo"
 PROJECT=fraud-open-demo
+cmd="${1:-}"; shift || true
+source "$ROOT/deploy/scaling/launch.sh"
+scaling_options "$cmd" "$@"
+if [[ $monitored == 1 ]]; then
+  # The dedicated demo includes the trainer. Make room for the default
+  # 150-connection application budget plus the deployment reserve of 20.
+  export SCALING_POSTGRES_MAX_CONNECTIONS="${SCALING_POSTGRES_MAX_CONNECTIONS:-170}"
+  [[ $SCALING_POSTGRES_MAX_CONNECTIONS =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid PostgreSQL connection limit.' >&2; exit 2; }
+fi
 COMPOSE=(docker compose --env-file "$DEMO_DIR/compose.env" -p "$PROJECT"
   -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.gateway.yml"
   -f "$ROOT/docker-compose.anomaly-trainer.yml" -f "$TOOLS/compose.demo.yml")
@@ -27,7 +36,12 @@ usage() {
   cat <<'EOF'
 Usage: tools/local-demo/demo.sh COMMAND [options]
 
-  up                 build and start the demo stack (first run: 10-20 min to build images)
+  up [--skip-build] [--monitor [--policy FILE] [--apply]]
+                     start the demo, optionally with Grafana and a foreground controller
+  monitor [--policy FILE] [--apply]
+                     resume monitoring a demo started with up --monitor
+  pause              stop the controller and leave the dashboard and demo running
+  stop               stop the demo and its monitor, preserving data
   scaling [--once]   observe the running demo after FRAUD_SCALING=1 up (see docs/auto-scaling.md)
   seed               create tenants, case profiles, data models, statistics, scenarios, feature sets, inboxes, monitors
                      run seed --help for options to target a running EC2 demo deployment
@@ -78,6 +92,7 @@ py() { PYTHONDONTWRITEBYTECODE=1 python3 "$TOOLS/demo.py" "$@"; }
 up() {
   node "$TOOLS/bootstrap.mjs"
   compose config --quiet
+  if [[ $monitored == 1 ]]; then scaling_check "$ROOT" "${COMPOSE[@]:2}"; fi
   compose up -d --wait postgres
   # Documented bootstrap (docs/statistical-intelligence-deployment.md 6.2 step 2): the trainer's read-only role.
   # shellcheck disable=SC1091
@@ -89,7 +104,7 @@ SELECT format('ALTER ROLE anomaly_trainer_ro PASSWORD %L', :'pw') \gexec
 ALTER ROLE anomaly_trainer_ro SET default_transaction_read_only = on;
 GRANT CONNECT ON DATABASE fraud TO anomaly_trainer_ro;
 SQL
-  COMPOSE_BAKE=false COMPOSE_PARALLEL_LIMIT=2 compose build
+  if [[ $skip_build == 0 ]]; then COMPOSE_BAKE=false COMPOSE_PARALLEL_LIMIT=2 compose build; fi
   # The trainer's view grants need the decision-engine migrations, so start the rest first.
   compose up -d --wait --wait-timeout 600 --scale anomaly-trainer=0
   compose exec -T postgres psql -v ON_ERROR_STOP=1 -U fraud -d fraud >/dev/null <<'SQL'
@@ -110,20 +125,27 @@ down() {
   if [[ "${1:-}" == "--purge-config" ]]; then rm -rf "$DEMO_DIR"; echo "Removed .local/demo-open"; fi
 }
 
-cmd="${1:-}"; shift || true
 case "$cmd" in
-  up|rebuild|down)
+  up|rebuild|down|stop)
     if [[ -f "$ROOT/.local/scaling/$PROJECT/controller.lock" ]]; then
       echo 'Stop the demo scaling controller first.' >&2; exit 1
     fi
     ;;
 esac
 case "$cmd" in
-  up) up ;;
+  up)
+    up
+    if [[ $monitored == 1 ]]; then scaling_start "$ROOT" "${COMPOSE[@]:2}"; fi
+    ;;
+  monitor) scaling_start "$ROOT" "${COMPOSE[@]:2}" ;;
+  pause) exec node "$ROOT/deploy/scaling/run.mjs" --pause "$PROJECT" ;;
+  stop)
+    scaling_stop_monitor "$ROOT" "$PROJECT"
+    compose stop ;;
   scaling)
     [[ ${FRAUD_SCALING:-0} == 1 ]] || { echo 'Set FRAUD_SCALING=1 for up and scaling.' >&2; exit 2; }
     exec node "$ROOT/deploy/scaling/run.mjs" "$@" -- "${COMPOSE[@]:2}" ;;
-  down) down "$@" ;;
+  down) scaling_stop_monitor "$ROOT" "$PROJECT"; down "$@" ;;
   ps) compose ps ;;
   rebuild)
     [[ $# -gt 0 ]] || { echo "Usage: demo.sh rebuild SERVICE..." >&2; exit 2; }

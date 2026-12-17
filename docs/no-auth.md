@@ -12,7 +12,7 @@ This branch is for an isolated network. Anyone who reaches the gateway or an API
 
 ## Start locally
 
-To monitor the containers or try automatic scaling, follow the [autoscaling lab setup](scaling/getting-started.md). It starts a separate project with the required metrics enabled. If monitoring is already running, start with the [Grafana tour](scaling/grafana.md).
+For [one-command monitoring](scaling/start.md), add `--monitor` to the application startup command. To try changes in a separate project, follow the [autoscaling lab setup](scaling/getting-started.md). If monitoring is already running, start with the [Grafana tour](scaling/grafana.md).
 
 Run these commands from the repository root with Docker Compose and Node.js installed.
 
