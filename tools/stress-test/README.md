@@ -1,5 +1,7 @@
 # Transaction & Stress Test Runner
 
+For a synthetic open Wallet tenant, use `node tools/stress-test/find-breaking-point.mjs --target http://127.0.0.1:18280 --open-tenant TENANT_UUID --steps 1,4 --step-seconds 30`. Replace `TENANT_UUID` with the lab tenant ID. This mode accepts only loopback HTTP and requires no token. For a full comparison with Docker metrics, replica changes and rollback, follow [the calibration guide](../../docs/scaling/calibration.md).
+
 Runs directly on any device with **Node.js 20+** (zero `npm install` needed), using native `fetch` and in-process `exchangeClientProofDetails` (just like `docker/test-fraud-scenarios-ec2.mjs`).
 
 ---

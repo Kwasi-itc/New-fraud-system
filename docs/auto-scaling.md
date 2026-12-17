@@ -1,5 +1,10 @@
 # Monitor and scale the fraud backends
 
+New to the system? Start with the [autoscaling overview](../deploy/scaling/README.md), then
+[open the dashboard](scaling/grafana.md) or [set up a local lab](scaling/getting-started.md).
+Use the [practice exercise](scaling/practice.md) to try a change and the
+[troubleshooting guide](scaling/troubleshooting.md) if a check fails.
+
 This work starts at `no-auth` commit `91897026` on `auto-scaling-branch`.
 One controller runs on the Docker host. It watches one Compose project and
 recommends changing one service by one replica. The supplied policy only observes.
@@ -15,6 +20,7 @@ credentials and no monitoring container has access to Docker.
 - [x] Implement explicit apply mode, readiness checks, a single-controller lock and rollback.
 - [x] Test policy, recovery, lease handling and the deployment launcher.
 - [x] Exercise scale-out and scale-in on a dedicated local Compose project.
+- [x] [Compare replica counts and generate an observation policy](scaling/calibration.md) using local Wallet traffic, mixed reads and queue measurements. Calibrated APIs can override the default CPU threshold with a per-service `apiCpuPercent`.
 - [ ] Qualify each workload at its expected peak and validate the chosen limits on the intended EC2 host.
 
 ## Start locally
@@ -75,7 +81,7 @@ no external notification channel. A stopped controller leaves a stale snapshot.
 | Pool checkout | Average successful checkout duration from the API's main pgx pool. Empty checkouts count times no idle connection was immediately available. |
 | Configured pools and database sessions | Worst-case pool allocation and observed sessions are different measurements. Compare both with the safe ceiling. |
 | Queue age and depth | Oldest due job and up to 1,000 ready jobs per worker group. A displayed 1,000 means at least 1,000. Running work is a yes/no signal. |
-| Proposed change | +1 adds one replica. −1 removes one. The controller's JSON output includes the service name and the reason for any hold. |
+| Proposed change | +1 recommends another replica. −1 recommends removing one. Confirm actual changes in Replicas and look for `changed` in the controller output. |
 
 The controller reads Docker usage, checks each API's readiness and counters
 on the internal network and queries PostgreSQL in a read-only transaction

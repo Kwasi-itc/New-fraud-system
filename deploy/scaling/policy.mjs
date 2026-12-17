@@ -62,6 +62,9 @@ export function validate(policy, model) {
       !integer(rule.min) ||
       !integer(rule.max) ||
       rule.max < Math.max(rule.min, configured(svc)) ||
+      (rule.apiCpuPercent !== undefined &&
+        (!ports[name] || !positive(rule.apiCpuPercent) || rule.apiCpuPercent <= policy.idleCpuPercent ||
+          rule.apiCpuPercent > 100)) ||
       !positive(ports[name] ? rule.targetP95Ms : rule.oldestSeconds)
     )
       throw Error('Invalid policy for ' + name);
@@ -135,7 +138,7 @@ export function evaluate(model, sample, policy, limits, state = {}) {
     const busy = api
       ? m.requests >= policy.minimumRequests &&
         m.p95 >= rule.targetP95Ms &&
-        m.cpuPercent >= policy.apiCpuPercent
+        m.cpuPercent >= (rule.apiCpuPercent ?? policy.apiCpuPercent)
       : m.due > 0 && m.oldest >= rule.oldestSeconds && m.due >= old.due;
     // Automatic scale-in requires a quiet window, not merely low average CPU.
     const idle =

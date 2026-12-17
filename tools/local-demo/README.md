@@ -1,5 +1,7 @@
 # Open workspace
 
+For container scaling, start with the [autoscaling overview](../../deploy/scaling/README.md). The [dashboard guide](../../docs/scaling/grafana.md) explains how to check traffic, replicas and database capacity.
+
 Use the [open workspace guide](../../docs/no-auth.md) for this branch. It uses separate configuration, database volumes and a tenant directory. Anyone with network access can modify every tenant.
 
 <details>

@@ -1,0 +1,12 @@
+# Keep inherited Screening credentials and endpoints out of synthetic workloads.
+x-calibration-env: &calibration-env
+  OPENSANCTIONS_API_HOST: ""
+  OPENSANCTIONS_API_KEY: ""
+  OPENSANCTIONS_AUTH_METHOD: ""
+  SCREENING_PROVIDER_URL: ""
+  SCREENING_PROVIDER_URLS: ""
+services:
+  screening-service:
+    environment: *calibration-env
+  screening-worker:
+    environment: *calibration-env

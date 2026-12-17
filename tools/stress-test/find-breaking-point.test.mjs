@@ -8,6 +8,8 @@ import test from 'node:test';
 import { ClientSession, walletRecord } from './app.mjs';
 import { generateClientKeyPair } from '../../backend/auth-service/scripts/client-proof.mjs';
 
+const appUrl = new URL('./app.mjs', import.meta.url).href;
+
 function fixture(t) {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'breaking-point-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -17,8 +19,7 @@ function fixture(t) {
   copyFileSync(new URL('./find-breaking-point.mjs', import.meta.url), script);
   // Stop at authentication to verify CLI selection without sending load.
   writeFileSync(path.join(tool, 'app.mjs'), `
-    export function summarize() {}
-    export function walletRecord() {}
+    export * from '${appUrl}';
     export class ClientSession {
       constructor(...args) { this.args = args; }
       async token() { throw new Error(JSON.stringify(this.args)); }
@@ -67,7 +68,7 @@ test('the payout interval spans clients and counts a failed large payout only as
     let attempts = 0;
     Date.now = () => attempts >= 6 ? 5000 : 0;
     globalThis.setTimeout = callback => callback();
-    export function summarize() { return { p50: 1, p95: 1, p99: 1 }; }
+    export * from '${appUrl}';
     export function walletRecord({ largePayout }) {
       attempts++;
       if (largePayout !== (attempts % 3 === 0)) throw Error('wrong payout interval');
@@ -89,6 +90,75 @@ test('the payout interval spans clients and counts a failed large payout only as
   assert.equal(step.large_payout_attempts, 2);
   assert.equal(step.large_payout_successes, 1);
   assert.equal(step.error_requests, 1);
+  assert.deepEqual(step.server_latencies_ms, {});
+  assert.match(result.stdout, /server samples=0\/5 p50=n\/a p95=n\/a/);
+  const analysis = JSON.parse(run('--analyze', path.join(out, id, 'summary.json')).stdout);
+  assert.equal(analysis.primary_bottleneck, 'insufficient_server_timing');
+  assert.equal(analysis.safe_server_p95_ms, null);
+  assert.equal(analysis.autoscaling_thresholds.scale_out.server_e2e_p95_ms_gt, null);
+  assert.equal(analysis.autoscaling_thresholds.scale_in.server_e2e_p95_ms_lt, null);
+});
+
+test('breaking point records every reported stage and pairs only matching totals', t => {
+  const { root, run } = fixture(t);
+  const out = path.join(root, 'results');
+  const ingest = { bind: 0.1, queue: 0, model: 0.3, validate: 0.4, upsert: 0.5, audit: 0.6,
+    commit: 0.7, tx: 1.8, service: 2.6, total: 3 };
+  const decide = { bind: 0.2, queue: 0.3, prepare: 0.4, scenarios: 0.5, metadata: 0.6, trigger: 0.7,
+    rules: 0.8, anomaly: 0, screening: 0, eval: 2.5, persist: 1, service: 5.5, total: 6 };
+  const header = timings => Object.entries(timings).map(([k, v]) => `${k};dur=${v}`).join(', ');
+  const responses = [
+    header(ingest), header(decide),
+    'enqueue;dur=1.25, total;dur=2', 'new_stage;desc="extra, other;dur=90";dur=0.75, invalid;dur=-1',
+    null, 'rules;dur=1.2, total;dur=7',
+  ];
+  // Use the real response parser and summaries. Advance the clock after three pairs.
+  writeFileSync(path.join(root, 'tools/stress-test/app.mjs'), `
+    export * from '${appUrl}';
+    import { ClientSession as Base } from '${appUrl}';
+    const responses = ${JSON.stringify(responses)};
+    Date.now = () => responses.length ? 0 : 5000;
+    globalThis.setTimeout = callback => callback();
+    export class ClientSession extends Base {
+      async token() { return 'fixture-token'; }
+      constructor(...args) {
+        super(...args);
+        this.fetch = async () => {
+          const timing = responses.shift();
+          return new Response('{}', { headers: timing ? { 'Server-Timing': timing } : {} });
+        };
+      }
+    }
+  `);
+  const result = run('--steps', '1', '--step-seconds', '5', '--out', out);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /server samples=1\/3/);
+  const dir = path.join(out, readdirSync(out)[0]);
+  const step = JSON.parse(readFileSync(path.join(dir, 'step-1w.json'), 'utf8'));
+  const summary = JSON.parse(readFileSync(path.join(dir, 'summary.json'), 'utf8'));
+  assert.deepEqual(summary.steps, [step]);
+  const stages = step.server_latencies_ms;
+  for (const [leg, timings] of Object.entries({ ingest, decide })) {
+    for (const [key, ms] of Object.entries(timings)) {
+      const name = `${leg}_${key}`;
+      const count = key === 'total' || name === 'decide_rules' ? 2 : 1;
+      assert.equal(stages[name].count, count, name);
+      assert.equal(stages[name].min, name === 'ingest_total' ? 2 : ms, name);
+    }
+  }
+  assert.equal(stages.decide_rules.mean, 1);
+  assert.equal(stages.decide_new_stage.p95, 0.75);
+  assert.equal(stages.ingest_enqueue.p95, 1.25);
+  assert.equal(stages.decide_other, undefined);
+  assert.equal(stages.decide_invalid, undefined);
+  assert.equal(stages.ingest_overhead.count, 2);
+  assert.equal(stages.decide_overhead.count, 2);
+  assert.equal(stages.server_e2e.count, 1);
+  assert.equal(stages.server_e2e.p95, 9);
+  const [columns, ...rows] = readFileSync(path.join(dir, 'server-timing.csv'), 'utf8').trim().split('\n');
+  assert.equal(columns, 'workers,ok_requests,stage,count,min_ms,mean_ms,p50_ms,p90_ms,p95_ms,p99_ms,p999_ms,max_ms');
+  assert.deepEqual(rows.map(row => row.split(',')[2]), Object.keys(stages));
+  assert.ok(rows.includes('1,3,decide_new_stage,1,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75'));
 });
 
 test('--prod selects the EC2 state, wallet key directory, and saved origin', t => {

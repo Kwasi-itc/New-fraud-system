@@ -24,7 +24,11 @@ const proofModulePath = existsSync(path.join(HERE, 'client-proof.mjs'))
   ? path.join(HERE, 'client-proof.mjs')
   : path.join(REPO_ROOT, 'backend/auth-service/scripts/client-proof.mjs');
 
-const { exchangeClientProofDetails } = await import(pathToFileURL(proofModulePath).href);
+// The open-workspace load generator does not require the former Auth backend.
+async function exchangeClientProofDetails(...args) {
+  const proof = await import(pathToFileURL(proofModulePath).href);
+  return proof.exchangeClientProofDetails(...args);
+}
 
 const SCOPES = ['ingest:write', 'decisions:evaluate', 'decisions:read'];
 const CATEGORIES = ['retail', 'food', 'transport', 'utilities', 'gaming', 'services'];
@@ -33,16 +37,16 @@ const AGENTS = ['MerchantPOS/3.2', 'okhttp/4.12.0', 'Java/17 merchant-sdk/2.1', 
 const COLLECTION_NARRATIONS = ['Order payment', 'Bill payment', 'Ticket', 'Subscription', 'Top-up'];
 const PAYOUT_NARRATIONS = ['Refund', 'Winnings payout', 'Cashback', 'Agent commission', 'Supplier settlement'];
 
-function pick(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
+function pick(arr, random = Math.random) {
+  return arr[Math.floor(random() * arr.length)];
 }
 
-export function walletRecord({ merchantPayouts = false, largePayout = false } = {}) {
-  const letter = 'abcdefghij'[Math.floor(Math.random() * 10)];
-  const payout = merchantPayouts || largePayout || Math.random() < 0.2;
+export function walletRecord({ merchantPayouts = false, largePayout = false, random = Math.random } = {}) {
+  const letter = 'abcdefghij'[Math.floor(random() * 10)];
+  const payout = merchantPayouts || largePayout || random() < 0.2;
   // Mixed workloads hit the threshold exactly. The merchant comparison samples above it.
   const base = merchantPayouts ? 5001 : 15;
-  const amount = largePayout ? 5000 : Math.round((base + Math.random() * (payout ? 900 : 250)) * 100) / 100;
+  const amount = largePayout ? 5000 : Math.round((base + random() * (payout ? 900 : 250)) * 100) / 100;
   const idx = letter.charCodeAt(0) - 97;
   return {
     object_id: `wtx-${randomBytes(10).toString('hex')}`,
@@ -52,12 +56,12 @@ export function walletRecord({ merchantPayouts = false, largePayout = false } = 
     txn_type: payout ? 'payout' : 'collection',
     amount,
     currency: 'GHS',
-    customer_wallet: `2330000${String(1 + Math.floor(Math.random() * 4000)).padStart(5, '0')}`,
-    network: pick(NETWORKS),
+    customer_wallet: `2330000${String(1 + Math.floor(random() * 4000)).padStart(5, '0')}`,
+    network: pick(NETWORKS, random),
     source_ip: idx % 2 === 0 ? `198.51.100.${10 + idx * 4}` : `203.0.113.${10 + idx * 4}`,
     user_agent: AGENTS[idx % AGENTS.length],
     route: payout ? '/v1/payouts' : '/v1/collections',
-    narration: pick(payout ? PAYOUT_NARRATIONS : COLLECTION_NARRATIONS),
+    narration: pick(payout ? PAYOUT_NARRATIONS : COLLECTION_NARRATIONS, random),
     status: 'success',
     created_at: new Date().toISOString(),
   };
@@ -114,21 +118,44 @@ export function summarize(values) {
 }
 
 export function parseServerTiming(headerValue) {
-  const out = {};
+  const out = Object.create(null);
   if (!headerValue) return out;
-  for (const part of String(headerValue).split(',')) {
-    const segments = part.trim().split(';');
-    const name = segments[0]?.trim();
-    if (!name) continue;
-    for (let i = 1; i < segments.length; i += 1) {
-      const m = segments[i].trim().match(/^dur=([0-9]+(?:\.[0-9]+)?)$/);
-      if (m) {
-        const val = Number(m[1]);
-        if (Number.isFinite(val)) out[name] = val;
+  // A quoted description can contain commas, semicolons and escaped quotes.
+  const header = headerValue.includes('"')
+    ? headerValue.replace(/"(?:\\.|[^"\\])*"/g, (s) => /^\d+(?:\.\d+)?$/.test(s.slice(1, -1)) ? s.slice(1, -1) : '""')
+    : headerValue;
+  for (const part of header.split(',')) {
+    const [key, ...params] = part.split(';');
+    const name = key.trim();
+    if (!/^[!#$%&'*+.^_`|~a-zA-Z0-9-]+$/.test(name)) continue;
+    for (const param of params) {
+      const match = param.trim().match(/^dur\s*=\s*(\d+(?:\.\d+)?)$/i);
+      if (match && Number.isFinite(Number(match[1]))) {
+        out[name] = Number(match[1]);
+        break;
       }
     }
   }
   return out;
+}
+
+export function recordServerLeg(samples, leg, timings, elapsedMs) {
+  for (const [name, ms] of Object.entries(timings)) {
+    if (!Number.isFinite(ms) || ms < 0) continue;
+    // Keep the historical client-derived overhead series separate from a header of that name.
+    const key = name === 'overhead' ? `${leg}_header_overhead` : `${leg}_${name}`;
+    (samples[key] ??= []).push(ms);
+  }
+  if (Number.isFinite(timings.total) && timings.total >= 0) {
+    (samples[`${leg}_overhead`] ??= []).push(Math.max(0, elapsedMs - timings.total));
+  }
+}
+
+export function recordServerE2e(samples, ingest, decide) {
+  if (!Number.isFinite(ingest.total) || !Number.isFinite(decide.total)) return null;
+  const ms = ingest.total + decide.total;
+  (samples.server_e2e ??= []).push(ms);
+  return ms;
 }
 
 export function extractDecisionInfo(payload) {
@@ -185,6 +212,7 @@ export function renderHtmlReport(title, summary) {
     ingest_audit: 'Ingest · DB audit & outbox',
     ingest_commit: 'Ingest · DB commit',
     ingest_tx: 'Ingest · DB transaction total',
+    ingest_service: 'Ingest · Service time',
     ingest_total: 'Ingest · Server total',
     ingest_overhead: 'Ingest · Gateway / Network',
     decide_bind: 'Decide · JSON bind',
@@ -198,17 +226,18 @@ export function renderHtmlReport(title, summary) {
     decide_screening: 'Decide · Inline screening',
     decide_eval: 'Decide · Parallel eval total',
     decide_persist: 'Decide · DB commit',
+    decide_service: 'Decide · Service time',
     decide_total: 'Decide · Server total',
     decide_overhead: 'Decide · Gateway / Network',
     server_e2e: 'E2E · Server total (Ingest + Decide)',
   };
-  const serverRows = Object.keys(serverStageNames)
+  const serverRows = Object.keys(summary.server_latencies_ms ?? {})
     .filter((k) => summary.server_latencies_ms?.[k]?.count > 0)
     .map((k) => {
       const l = summary.server_latencies_ms[k];
       return `
           <tr>
-            <td><strong>${esc(serverStageNames[k])}</strong></td>
+            <td><strong>${esc(serverStageNames[k] ?? k)}</strong></td>
             <td>${l.count.toLocaleString()}</td>
             <td>${l.min.toFixed(2)} ms</td>
             <td>${l.mean.toFixed(2)} ms</td>
@@ -422,10 +451,15 @@ export class ClientSession {
   async token() {
     const now = Date.now();
     if (this.cachedToken && now < this.expiresAt - 15_000) return this.cachedToken;
-    const res = await exchangeClientProofDetails(this.keyDir, this.clientId, `${this.origin}/oauth/token`, SCOPES, this.fetch);
-    this.cachedToken = res.access_token;
-    this.expiresAt = Date.now() + res.expires_in * 1000;
-    return this.cachedToken;
+    // Concurrent workers can share a session. Refresh once for everyone.
+    this.refresh ??= exchangeClientProofDetails(this.keyDir, this.clientId, `${this.origin}/oauth/token`, SCOPES, this.fetch)
+      .then((res) => {
+        this.cachedToken = res.access_token;
+        this.expiresAt = Date.now() + res.expires_in * 1000;
+        return this.cachedToken;
+      })
+      .finally(() => { this.refresh = null; });
+    return this.refresh;
   }
 
   async postWithTiming(service, apiPath, body) {
@@ -441,8 +475,11 @@ export class ClientSession {
         body: JSON.stringify(body),
       });
       if (res.status === 401 && attempt === 1) {
-        this.cachedToken = '';
-        this.expiresAt = 0;
+        if (this.cachedToken === tok) {
+          this.cachedToken = '';
+          this.expiresAt = 0;
+        }
+        await res.body?.cancel();
         continue;
       }
       const text = await res.text();
@@ -534,42 +571,11 @@ export class LocalApp {
     (async () => {
       const startedMs = Date.now();
       const legs = { token: [], ingest: [], decide: [], e2e: [] };
-      const serverLegs = {
-        ingest_bind: [],
-        ingest_queue: [],
-        ingest_model: [],
-        ingest_validate: [],
-        ingest_upsert: [],
-        ingest_audit: [],
-        ingest_commit: [],
-        ingest_tx: [],
-        ingest_total: [],
-        ingest_overhead: [],
-        decide_bind: [],
-        decide_queue: [],
-        decide_prepare: [],
-        decide_scenarios: [],
-        decide_metadata: [],
-        decide_trigger: [],
-        decide_rules: [],
-        decide_anomaly: [],
-        decide_screening: [],
-        decide_eval: [],
-        decide_persist: [],
-        decide_total: [],
-        decide_overhead: [],
-        server_e2e: [],
-      };
+      const serverLegs = {};
       const recent = [];
       let total = 0;
       let ok = 0;
       let err = 0;
-
-      const recordTiming = (key, val) => {
-        if (typeof val === 'number' && Number.isFinite(val)) {
-          serverLegs[key].push(val);
-        }
-      };
 
       const updateLive = () => {
         this.live = {
@@ -598,18 +604,7 @@ export class LocalApp {
             const ingMs = performance.now() - ingT0;
             legs.ingest.push(ingMs);
             const ingSt = ingRes.serverTiming;
-            recordTiming('ingest_bind', ingSt.bind);
-            recordTiming('ingest_queue', ingSt.queue);
-            recordTiming('ingest_model', ingSt.model);
-            recordTiming('ingest_validate', ingSt.validate);
-            recordTiming('ingest_upsert', ingSt.upsert);
-            recordTiming('ingest_audit', ingSt.audit);
-            recordTiming('ingest_commit', ingSt.commit);
-            recordTiming('ingest_tx', ingSt.tx);
-            recordTiming('ingest_total', ingSt.total);
-            if (typeof ingSt.total === 'number') {
-              recordTiming('ingest_overhead', Math.max(0, ingMs - ingSt.total));
-            }
+            recordServerLeg(serverLegs, 'ingest', ingSt, ingMs);
 
             const fields = Object.fromEntries(Object.entries(record).filter(([k]) => k !== 'object_id'));
             const decT0 = performance.now();
@@ -624,28 +619,8 @@ export class LocalApp {
             legs.decide.push(decMs);
             legs.e2e.push(e2eMs);
             const decSt = decRes.serverTiming;
-            recordTiming('decide_bind', decSt.bind);
-            recordTiming('decide_queue', decSt.queue);
-            recordTiming('decide_prepare', decSt.prepare);
-            recordTiming('decide_scenarios', decSt.scenarios);
-            recordTiming('decide_metadata', decSt.metadata);
-            recordTiming('decide_trigger', decSt.trigger);
-            recordTiming('decide_rules', decSt.rules);
-            recordTiming('decide_anomaly', decSt.anomaly);
-            recordTiming('decide_screening', decSt.screening);
-            recordTiming('decide_eval', decSt.eval);
-            recordTiming('decide_persist', decSt.persist);
-            recordTiming('decide_total', decSt.total);
-            if (typeof decSt.total === 'number') {
-              recordTiming('decide_overhead', Math.max(0, decMs - decSt.total));
-            }
-            const serverE2eMs =
-              typeof ingSt.total === 'number' && typeof decSt.total === 'number'
-                ? ingSt.total + decSt.total
-                : null;
-            if (serverE2eMs !== null) {
-              recordTiming('server_e2e', serverE2eMs);
-            }
+            recordServerLeg(serverLegs, 'decide', decSt, decMs);
+            const serverE2eMs = recordServerE2e(serverLegs, ingSt, decSt);
             ok += 1;
 
             const info = extractDecisionInfo(resp);

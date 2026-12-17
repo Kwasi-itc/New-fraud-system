@@ -1,0 +1,36 @@
+{
+  "steps": [
+    1,
+    4,
+    8,
+    16
+  ],
+  "stepSeconds": 60,
+  "warmupSeconds": 10,
+  "repeats": 3,
+  "validationSeconds": 300,
+  "sampleSeconds": 10,
+  "targetTps": 0,
+  "maxP95Ms": 500,
+  "maxErrorPct": 0,
+  "minGainPct": 10,
+  "minCompleted": 25,
+  "minimumSamples": 3,
+  "workerDelayMs": 0,
+  "maxRequests": 100000,
+  "readClients": 2,
+  "drainSeconds": 90,
+  "services": [
+    "decision-engine-service",
+    "ingestion-service",
+    "case-manager-service",
+    "data-model-service",
+    "screening-service",
+    "decision-engine-worker",
+    "ingestion-worker",
+    "case-manager-worker",
+    "data-model-worker",
+    "screening-worker",
+    "screening-case-delivery-worker"
+  ]
+}
