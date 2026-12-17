@@ -4,6 +4,8 @@ import { createUuid } from "@/lib/create-uuid";
 // and scroll position; framework-owned state is preserved. There is no second
 // URL stack, storage dependency, or use of Next.js private history fields.
 const marker = "__fraudNavigation";
+// Leave room for router writes under WebKit's 100 history writes / 10s limit.
+const scrollSaveIntervalMs = 250;
 type Entry = {
   version: 1;
   key: string;
@@ -50,9 +52,14 @@ function stopRestore() {
 function savePosition() {
   if (!activeScope || pendingRestore) return;
   const entry = readEntry(activeScope);
-  if (entry) writeState?.(withEntry(window.history.state, {
-    ...entry, scroll: { x: window.scrollX, y: window.scrollY },
-  }));
+  const scroll = { x: window.scrollX, y: window.scrollY };
+  if (!entry || (entry.scroll.x === scroll.x && entry.scroll.y === scroll.y)) return;
+  try {
+    writeState?.(withEntry(window.history.state, { ...entry, scroll }));
+  } catch (error) {
+    // Scroll restoration is best-effort; a browser quota must not block navigation.
+    if (!(error instanceof DOMException) || error.name !== "SecurityError") throw error;
+  }
 }
 
 export function navigationCommitted(scope: string) {
@@ -136,10 +143,18 @@ function install() {
       return original.call(this, withEntry(data, entry), unused, url);
     };
   }
-  let scrollFrame: number | null = null;
+  let scrollTimer: number | null = null;
   window.addEventListener("scroll", () => {
-    if (scrollFrame !== null) return;
-    scrollFrame = requestAnimationFrame(() => { scrollFrame = null; savePosition(); });
+    if (scrollTimer !== null || !activeScope || pendingRestore) return;
+    const entry = readEntry(activeScope);
+    if (!entry) return;
+    scrollTimer = window.setTimeout(() => {
+      scrollTimer = null;
+      // Never write a delayed scroll position into a different history entry.
+      if (activeScope !== entry.scope) return;
+      const current = readEntry(entry.scope);
+      if (current?.key === entry.key && current.url === entry.url) savePosition();
+    }, scrollSaveIntervalMs);
   }, { passive: true });
   window.addEventListener("pagehide", savePosition);
   window.addEventListener("popstate", beginRestore);

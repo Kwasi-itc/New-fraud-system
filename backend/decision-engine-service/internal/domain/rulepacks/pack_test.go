@@ -124,6 +124,32 @@ func TestSuggestionsAndUnavailableRoles(t *testing.T) {
 	}
 }
 
+func TestPlannedRuleSerializesReferencesAsArrays(t *testing.T) {
+	p := mustPack(t, "payments-api-key-misuse")
+	model := testModel()
+	plan, err := p.Instantiate(model, Selection{ObjectType: "payments", Roles: p.SuggestRoles(model, "payments")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(plan.Rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules []struct {
+		ID          string   `json:"id"`
+		Definitions []string `json:"definitions"`
+		Lists       []string `json:"lists"`
+	}
+	if err := json.Unmarshal(data, &rules); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rules {
+		if r.Definitions == nil || r.Lists == nil {
+			t.Errorf("%s: definitions and lists must be JSON arrays even when empty", r.ID)
+		}
+	}
+}
+
 func TestInstantiateExpandsPlaceholders(t *testing.T) {
 	p := mustPack(t, "payments-api-key-misuse")
 	model := testModel()

@@ -180,11 +180,13 @@ type Rule struct {
 // Roles lists the roles the variant binds, sorted.
 func (v Variant) Roles() []string { return append([]string(nil), v.roles...) }
 
-// Definitions lists the definition IDs the variant reads, sorted.
-func (v Variant) Definitions() []string { return append([]string(nil), v.defs...) }
+// Definitions lists the definition IDs the variant reads, sorted. An empty
+// result is non-nil so it serializes as a JSON array in rule-pack previews.
+func (v Variant) Definitions() []string { return append([]string{}, v.defs...) }
 
-// Lists lists the list IDs the variant reads, sorted.
-func (v Variant) Lists() []string { return append([]string(nil), v.lists...) }
+// Lists lists the list IDs the variant reads, sorted, with the same empty
+// result semantics as Definitions.
+func (v Variant) Lists() []string { return append([]string{}, v.lists...) }
 
 // Role returns the role with the given ID.
 func (p *Pack) Role(id string) (Role, bool) {

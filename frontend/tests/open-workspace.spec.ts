@@ -90,3 +90,36 @@ test("an unavailable tenant leaves the selected workspace unchanged", async ({ r
   expect(stale.headers().location).toBe("/tenants?error=tenant");
   expect((await request.get(`${origin}/api/cases/tenants/${north.id}/cases`)).ok()).toBe(true);
 });
+
+test("workspace scrolling does not exhaust the browser history write budget", async ({ page }) => {
+  const origin = `http://localhost:${process.env.POSTGRES_GATEWAY_PORT || "8088"}`;
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    const replace = history.replaceState;
+    let writes = 0;
+    history.replaceState = function (...args) {
+      if (++writes > 100) throw new DOMException("History write limit reached", "SecurityError");
+      return replace.apply(this, args);
+    };
+  });
+  await page.goto(`${origin}/tenants`);
+  await page.getByRole("button", { name: /North Demo/ }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.waitForFunction(() => !!history.state?.__fraudNavigation);
+  const y = await page.evaluate(async () => {
+    const spacer = document.createElement("div");
+    spacer.style.height = "3000px";
+    document.body.append(spacer);
+    for (let i = 1; i <= 130; i++) {
+      window.scrollTo(0, i * 4);
+      // Dispatch directly to make cadence independent of native scroll coalescing.
+      window.dispatchEvent(new Event("scroll"));
+      await new Promise(requestAnimationFrame);
+    }
+    return window.scrollY;
+  });
+  expect(y).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+  await expect.poll(() => page.evaluate(() => history.state.__fraudNavigation.scroll.y)).toBe(y);
+});
