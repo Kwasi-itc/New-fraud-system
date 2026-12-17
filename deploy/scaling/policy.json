@@ -1,0 +1,77 @@
+{
+  "mode": "observe",
+  "intervalSeconds": 15,
+  "upSamples": 3,
+  "downSamples": 12,
+  "upCooldownSeconds": 90,
+  "downCooldownSeconds": 300,
+  "minimumRequests": 25,
+  "apiCpuPercent": 70,
+  "idleCpuPercent": 20,
+  "maxErrorPercent": 2,
+  "maxCheckoutMs": 15,
+  "hostReserveCpus": 3,
+  "hostReserveMiB": 2048,
+  "maxHostMemoryPercent": 85,
+  "maxHostCpuPercent": 85,
+  "maxDatabaseCpus": 3,
+  "connectionBudget": 150,
+  "decisionJobBudget": 40,
+  "services": {
+    "decision-engine-service": {
+      "min": 1,
+      "max": 6,
+      "targetP95Ms": 250
+    },
+    "ingestion-service": {
+      "min": 1,
+      "max": 4,
+      "targetP95Ms": 100
+    },
+    "case-manager-service": {
+      "min": 1,
+      "max": 3,
+      "targetP95Ms": 300
+    },
+    "screening-service": {
+      "min": 1,
+      "max": 3,
+      "targetP95Ms": 400
+    },
+    "data-model-service": {
+      "min": 1,
+      "max": 3,
+      "targetP95Ms": 250
+    },
+    "decision-engine-worker": {
+      "min": 1,
+      "max": 3,
+      "oldestSeconds": 10
+    },
+    "ingestion-worker": {
+      "min": 1,
+      "max": 3,
+      "oldestSeconds": 15
+    },
+    "case-manager-worker": {
+      "min": 1,
+      "max": 3,
+      "oldestSeconds": 30
+    },
+    "screening-worker": {
+      "min": 1,
+      "max": 3,
+      "oldestSeconds": 30
+    },
+    "screening-case-delivery-worker": {
+      "min": 1,
+      "max": 3,
+      "oldestSeconds": 20
+    },
+    "data-model-worker": {
+      "min": 1,
+      "max": 2,
+      "oldestSeconds": 30
+    }
+  }
+}

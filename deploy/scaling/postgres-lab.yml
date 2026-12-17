@@ -1,0 +1,4 @@
+# Optional only for an isolated Docker experiment. Leave this out of EC2.
+services:
+  postgres:
+    command: ["postgres", "-c", "max_connections=${SCALING_POSTGRES_MAX_CONNECTIONS:?Set the lab limit}"]

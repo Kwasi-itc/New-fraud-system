@@ -1,0 +1,36 @@
+# This stack has no Docker socket, database URL or access to the application network.
+services:
+  exporter:
+    image: prom/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
+    command: ["--collector.disable-defaults", "--collector.textfile", "--collector.textfile.directory=/metrics"]
+    volumes:
+      - ../../.local/scaling/${SCALING_PROJECT:?Set SCALING_PROJECT}/metrics:/metrics:ro
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v3.5.1@sha256:38c3b05c3bc744ff1b0b7b4eb82196026442845e62a1e2073795565da506d7a2
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d", "--storage.tsdb.retention.size=1GB"]
+    ports: ["127.0.0.1:${SCALING_PROMETHEUS_PORT:-19090}:9090"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - history:/prometheus
+  grafana:
+    image: grafana/grafana:12.3.1@sha256:2175aaa91c96733d86d31cf270d5310b278654b03f5718c59de12a865380a31f
+    restart: unless-stopped
+    ports: ["127.0.0.1:${SCALING_GRAFANA_PORT:-13000}:3000"]
+    environment:
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/fraud.json
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboard.json:/dashboards/fraud.json:ro
+      - grafana:/var/lib/grafana
+volumes:
+  grafana:
+  history:

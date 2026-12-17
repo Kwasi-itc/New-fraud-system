@@ -6,7 +6,7 @@ state="$root/.local/ec2-open"
 action=${1:-help}
 shift || true
 node_image=node:22-alpine
-usage='Usage: run.sh configure|check|up [--skip-build]|backup|verify|status|stop'
+usage='Usage: run.sh configure|check|up [--skip-build]|backup|verify|status|stop|scaling [--once|--policy FILE --apply]'
 if [[ $action == help || $action == --help ]]; then
   echo "$usage"
   exit 0
@@ -30,7 +30,7 @@ if [[ ! -f "$state/compose.env" ]]; then
   echo 'Run configure with --private-ip, or --domain and --email, first.' >&2
   exit 1
 fi
-case "$action" in up|backup|stop) lock_state ;; esac
+case "$action" in up|backup|stop|scaling) lock_state ;; esac
 project=fraud-open-ec2
 # Leave individual flags intact on existing deployments. An explicit mode
 # configures both readers and the Ingestion capture/apply pair together.
@@ -54,6 +54,23 @@ if grep -Fxq "EC2_ACCESS_MODE='private-http'" "$state/compose.env"; then
   compose+=(-f "$root/deploy/ec2/compose.private-http.yml")
 fi
 rds=${FRAUD_RDS_MODE:-0}
+case "${FRAUD_SCALING:-0}" in
+  0)
+    if [[ $action == scaling ]]; then
+      echo 'Deploy with FRAUD_SCALING=1 first and use it again for scaling.' >&2
+      exit 1
+    fi
+    ;;
+  1)
+    if [[ $rds == 1 ]]; then
+      echo 'Automatic scaling requires local PostgreSQL telemetry. RDS is unsupported.' >&2
+      exit 1
+    fi
+    export COMPOSE_PROFILES=screening-worker
+    compose+=(-f "$root/deploy/scaling/services.yml")
+    ;;
+  *) echo 'FRAUD_SCALING must be 0 or 1.' >&2; exit 1 ;;
+esac
 trainer=0
 reviewer=0
 rds_binding="$state/rds-target"
@@ -118,6 +135,11 @@ check_pool_budget() {
     "$max_connections" "$reserved_connections" "$root"
 }
 case "$action" in
+  scaling)
+    command -v node >/dev/null || { echo 'Install Node.js 22+ on the Docker host.' >&2; exit 1; }
+    # Keep the same deployment lock until the controller exits.
+    exec node "$root/deploy/scaling/run.mjs" "$@" -- "${compose[@]:2}"
+    ;;
   check)
     echo 'EC2 configuration and Compose model are valid.'
     ;;

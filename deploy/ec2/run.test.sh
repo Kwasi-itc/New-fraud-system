@@ -1,66 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-# Exercise the real runner with a fake Docker CLI and no database or network.
+# Exercise the real runner without credentials, a database or a Docker socket.
 fixture=$(mktemp -d)
-cleanup() {
-  local code=$?
-  if [[ $code != 0 && -f "$fixture/output" ]]; then cat "$fixture/output" >&2; fi
-  rm -rf -- "$fixture"
-}
-trap cleanup EXIT
-mkdir -p "$fixture/deploy/ec2" "$fixture/.local/ec2" "$fixture/bin"
+trap 'rm -rf -- "$fixture"' EXIT
+mkdir -p "$fixture/deploy/ec2" "$fixture/.local/ec2-open" "$fixture/bin"
 cp "$(dirname -- "${BASH_SOURCE[0]}")/run.sh" "$fixture/deploy/ec2/"
-touch "$fixture/.local/ec2/compose.env" "$fixture/deploy/ec2/keycloak.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' >"$fixture/deploy/ec2/runtime-key-permissions.sh"
+touch "$fixture/.local/ec2-open/compose.env"
+export PATH="$fixture/bin:$PATH" FIXTURE_EVENTS="$fixture/events"
 cat >"$fixture/bin/docker" <<'EOF'
 #!/usr/bin/env bash
-set -euo pipefail
+set -eu
 case " $* " in
-  *' image inspect '*) echo "$FIXTURE_IMAGE_LABEL" ;;
-  *' inspect '*) echo "$FIXTURE_CONTAINER_LABEL" ;;
-  *' auth-migrate -action deployment-info '*) echo "$FIXTURE_SCHEMA 100 3" ;;
-  *' ps --all --quiet auth-service '*) echo "$FIXTURE_AUTH_CONTAINER" ;;
+  *' config --quiet '*) echo "$*" >>"$FIXTURE_EVENTS" ;;
+  *' data-model-migrate connection-limits '*) echo '100 3' ;;
   *' config --format json '*) echo '{}' ;;
-  *' replicas.mjs '*) cat >/dev/null ;;
-  *' stop --timeout 35 auth-service '*) echo stop >>"$FIXTURE_EVENTS" ;;
-  *' up -d --wait --wait-timeout 300 keycloak '*) echo identity >>"$FIXTURE_EVENTS" ;;
+  *' deploy/ec2/replicas.mjs '*) cat >/dev/null; echo budget >>"$FIXTURE_EVENTS"; exit "${BUDGET_EXIT:-0}" ;;
   *' up -d --wait --wait-timeout 300 '*) echo stack >>"$FIXTURE_EVENTS" ;;
 esac
 EOF
-cat >"$fixture/bin/sleep" <<'EOF'
+cat >"$fixture/bin/node" <<'EOF'
 #!/usr/bin/env bash
-printf 'wait %s\n' "$1" >>"$FIXTURE_EVENTS"
+echo "node $* profiles=$COMPOSE_PROFILES" >>"$FIXTURE_EVENTS"
 EOF
-chmod +x "$fixture/bin/"{docker,sleep}
-export PATH="$fixture/bin:$PATH"
-export FRAUD_RDS_MODE=1 FRAUD_RDS_HOST=fixture FRAUD_RDS_PORT=5432 FRAUD_RDS_DATABASE=fraud
-export FIXTURE_EVENTS="$fixture/events" FIXTURE_IMAGE_LABEL=postgres-v1 FIXTURE_SCHEMA=8
-export FIXTURE_AUTH_CONTAINER=old-container FIXTURE_CONTAINER_LABEL='<no value>'
-
-up() {
+chmod +x "$fixture/bin/"{node,docker}
+run() {
   : >"$FIXTURE_EVENTS"
-  bash "$fixture/deploy/ec2/run.sh" up --skip-build "$@" >"$fixture/output" 2>&1
+  bash "$fixture/deploy/ec2/run.sh" "$@" >"$fixture/output" 2>&1
 }
 
-if up; then exit 1; fi
-grep -q 'Re-run up with --auth-v9-cutover' "$fixture/output"
-[[ ! -s $FIXTURE_EVENTS ]]
-
-up --auth-v9-cutover
-diff -u <(printf 'stop\nwait 75\nidentity\nstack\n') "$FIXTURE_EVENTS"
-
-FIXTURE_AUTH_CONTAINER='' up --auth-v9-cutover
-diff -u <(printf 'wait 75\nidentity\nstack\n') "$FIXTURE_EVENTS"
-
-FIXTURE_SCHEMA=9 FIXTURE_CONTAINER_LABEL=postgres-v1 up
-diff -u <(printf 'identity\nstack\n') "$FIXTURE_EVENTS"
-
-if FIXTURE_SCHEMA=9 up; then exit 1; fi
-[[ ! -s $FIXTURE_EVENTS ]]
-
-if FIXTURE_IMAGE_LABEL='<no value>' up --auth-v9-cutover; then exit 1; fi
-grep -q 'Build the current Auth' "$fixture/output"
-[[ ! -s $FIXTURE_EVENTS ]]
-
-echo 'Verified legacy cutover and v9 restart ordering.'
+run up --skip-build
+if grep -q 'scaling/services.yml' "$FIXTURE_EVENTS"; then exit 1; fi
+diff -u <(printf 'budget\nstack\n') <(tail -n 2 "$FIXTURE_EVENTS")
+if run scaling --once; then exit 1; fi
+grep -q FRAUD_SCALING "$fixture/output"
+export FRAUD_SCALING=1
+if BUDGET_EXIT=1 run up --skip-build; then exit 1; fi
+[[ $(tail -n 1 "$FIXTURE_EVENTS") == budget ]]
+run up --skip-build
+grep -q 'scaling/services.yml config --quiet' "$FIXTURE_EVENTS"
+run scaling --policy test.json --apply
+grep -q 'node .*scaling/run.mjs --policy test.json --apply -- .* -p fraud-open-ec2 .*scaling/services.yml profiles=screening-worker' "$FIXTURE_EVENTS"
+if FRAUD_RDS_MODE=1 run scaling --once; then exit 1; fi
+grep -q 'RDS is unsupported' "$fixture/output"
+if flock "$fixture/.local/ec2-open/deploy.lock" bash "$fixture/deploy/ec2/run.sh" scaling --once >"$fixture/output" 2>&1; then exit 1; fi
+grep -q 'Another deployment' "$fixture/output"
+echo 'Verified open workspace deployment, pool gate, scaling, lock and RDS exclusion.'

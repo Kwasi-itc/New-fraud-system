@@ -5,6 +5,7 @@ import (
 	"github.com/Kwasi-itc/New-fraud-system/backend/decision-engine-service/internal/clients/namerecognition"
 	identity "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
 	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
+	"github.com/Kwasi-itc/New-fraud-system/backend/platform-auth/telemetry"
 	"log/slog"
 	"net/http"
 	"time"
@@ -164,6 +165,7 @@ func newRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig, declarat
 	declareStubs := db == nil && declaration == declareDatabaseRoutes
 	engine := gin.New()
 	router := platformauth.NewWorkspaceRouter(engine)
+	telemetry.Register(router, db)
 	router.Use(requestContextMiddleware(logger))
 	router.Use(corsMiddleware(cfg.AllowedOrigins))
 	router.Use(gin.Recovery())

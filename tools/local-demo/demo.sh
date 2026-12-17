@@ -12,11 +12,23 @@ COMPOSE=(docker compose --env-file "$DEMO_DIR/compose.env" -p "$PROJECT"
   -f "$ROOT/docker-compose.yml" -f "$ROOT/docker-compose.gateway.yml"
   -f "$ROOT/docker-compose.anomaly-trainer.yml" -f "$TOOLS/compose.demo.yml")
 
+case "${FRAUD_SCALING:-0}" in
+  0) ;;
+  1)
+    COMPOSE+=(--profile screening-worker --profile anomaly-trainer -f "$ROOT/deploy/scaling/services.yml")
+    if [[ -n ${SCALING_POSTGRES_MAX_CONNECTIONS:-} ]]; then
+      COMPOSE+=(-f "$ROOT/deploy/scaling/postgres-lab.yml")
+    fi
+    ;;
+  *) echo 'FRAUD_SCALING must be 0 or 1.' >&2; exit 2 ;;
+esac
+
 usage() {
   cat <<'EOF'
 Usage: tools/local-demo/demo.sh COMMAND [options]
 
   up                 build and start the demo stack (first run: 10-20 min to build images)
+  scaling [--once]   observe the running demo after FRAUD_SCALING=1 up (see docs/auto-scaling.md)
   seed               create tenants, case profiles, data models, statistics, scenarios, feature sets, inboxes, monitors
                      run seed --help for options to target a running EC2 demo deployment
   history [--days N] backfill N days (default 21) of backdated normal traffic and replay recent days for training
@@ -100,7 +112,17 @@ down() {
 
 cmd="${1:-}"; shift || true
 case "$cmd" in
+  up|rebuild|down)
+    if [[ -f "$ROOT/.local/scaling/$PROJECT/controller.lock" ]]; then
+      echo 'Stop the demo scaling controller first.' >&2; exit 1
+    fi
+    ;;
+esac
+case "$cmd" in
   up) up ;;
+  scaling)
+    [[ ${FRAUD_SCALING:-0} == 1 ]] || { echo 'Set FRAUD_SCALING=1 for up and scaling.' >&2; exit 2; }
+    exec node "$ROOT/deploy/scaling/run.mjs" "$@" -- "${COMPOSE[@]:2}" ;;
   down) down "$@" ;;
   ps) compose ps ;;
   rebuild)

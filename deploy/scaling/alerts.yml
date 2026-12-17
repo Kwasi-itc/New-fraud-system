@@ -1,0 +1,18 @@
+groups:
+  - name: fraud
+    rules:
+      - alert: ScalingMonitorUnavailable
+        expr: up{job="fraud"} == 0 or node_textfile_scrape_error > 0 or absent(fraud_snapshot_timestamp_seconds) or (time() - fraud_snapshot_timestamp_seconds > 90) or fraud_collector_healthy == 0
+        for: 30s
+        annotations:
+          summary: Check the host scaling controller and collector freshness
+      - alert: ScalingBlocked
+        expr: fraud_change_blocked == 1
+        for: 1m
+        annotations:
+          summary: Review the scaling decision and shared capacity
+      - alert: QueueBacklog
+        expr: fraud_oldest_due_seconds > 60
+        for: 2m
+        annotations:
+          summary: A worker queue has overdue jobs

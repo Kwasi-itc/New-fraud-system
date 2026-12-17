@@ -1,0 +1,592 @@
+{
+  "uid": "fraud-scaling",
+  "title": "Fraud services · scaling",
+  "schemaVersion": 39,
+  "tags": [
+    "fraud"
+  ],
+  "timezone": "browser",
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "editable": false,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Collector age",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "time() - fraud_snapshot_timestamp_seconds",
+          "legendFormat": "Last successful sample",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Controller",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_automatic",
+          "legendFormat": "Automatic",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        },
+        {
+          "expr": "fraud_collector_healthy",
+          "legendFormat": "Healthy",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        },
+        {
+          "expr": "fraud_change_blocked",
+          "legendFormat": "Blocked",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "PostgreSQL connections",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_database_sessions",
+          "legendFormat": "Connected",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        },
+        {
+          "expr": "fraud_database_active",
+          "legendFormat": "Active",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        },
+        {
+          "expr": "fraud_pool_budget",
+          "legendFormat": "Application budget",
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        },
+        {
+          "expr": "fraud_pool_configured",
+          "legendFormat": "Configured pools",
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Host resources",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_host_cpu_percent",
+          "legendFormat": "CPU",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        },
+        {
+          "expr": "fraud_host_memory_percent",
+          "legendFormat": "Memory",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Replicas",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_replicas",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Scaling recommendations",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_proposed_delta",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "CPU per service / quota",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_cpu_percent",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Service memory",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_memory_bytes",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "API requests per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_requests_per_second",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "API latency · p95 bucket",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_p95_ms",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "HTTP 5xx",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_errors_percent",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Average pool checkout",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_checkout_ms",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Due jobs · capped at 1,000",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_due",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Oldest due job",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_oldest_due_seconds",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "CPU consumption",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_cpu_cores",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        },
+        {
+          "expr": "fraud_database_cores",
+          "legendFormat": "PostgreSQL",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Checked out connections",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "fraud"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "fraud_pool_acquired",
+          "legendFormat": "{{service}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "fraud"
+          }
+        }
+      ]
+    }
+  ]
+}

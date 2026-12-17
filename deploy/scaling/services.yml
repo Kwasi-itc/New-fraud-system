@@ -1,0 +1,62 @@
+# Optional per-container resource ceilings. Apply to both deployment and controller.
+services:
+  decision-engine-service:
+    cpus: 2
+    mem_limit: 512m
+    environment:
+      GOMAXPROCS: "2"
+      FRAUD_SCALING_METRICS: "1"
+  ingestion-service:
+    cpus: 1
+    mem_limit: 384m
+    environment:
+      GOMAXPROCS: "1"
+      FRAUD_SCALING_METRICS: "1"
+  case-manager-service:
+    cpus: 0.5
+    mem_limit: 256m
+    environment:
+      GOMAXPROCS: "1"
+      FRAUD_SCALING_METRICS: "1"
+  screening-service:
+    cpus: 1
+    mem_limit: 384m
+    environment:
+      GOMAXPROCS: "1"
+      FRAUD_SCALING_METRICS: "1"
+  data-model-service:
+    cpus: 0.5
+    mem_limit: 256m
+    environment:
+      GOMAXPROCS: "1"
+      FRAUD_SCALING_METRICS: "1"
+  decision-engine-worker:
+    cpus: 1
+    mem_limit: 512m
+    environment:
+      GOMAXPROCS: "1"
+  ingestion-worker:
+    cpus: 1
+    mem_limit: 384m
+    environment:
+      GOMAXPROCS: "1"
+  case-manager-worker:
+    cpus: 0.5
+    mem_limit: 256m
+    environment:
+      GOMAXPROCS: "1"
+  screening-worker:
+    cpus: 0.5
+    mem_limit: 384m
+    environment:
+      GOMAXPROCS: "1"
+  screening-case-delivery-worker:
+    cpus: 0.25
+    mem_limit: 192m
+    environment:
+      GOMAXPROCS: "1"
+  data-model-worker:
+    cpus: 0.5
+    mem_limit: 256m
+    environment:
+      GOMAXPROCS: "1"

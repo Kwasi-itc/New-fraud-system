@@ -3,6 +3,7 @@ package httpapi
 import (
 	"github.com/Kwasi-itc/New-fraud-system/backend/data-model-service/internal/display"
 	platformauth "github.com/Kwasi-itc/New-fraud-system/backend/platform-auth"
+	"github.com/Kwasi-itc/New-fraud-system/backend/platform-auth/telemetry"
 	"log/slog"
 	"time"
 
@@ -43,6 +44,7 @@ type RouterConfig struct {
 func NewRouter(logger *slog.Logger, db *pgxpool.Pool, cfg RouterConfig) *gin.Engine {
 	engine := gin.New()
 	router := platformauth.NewWorkspaceRouter(engine)
+	telemetry.Register(router, db)
 	router.Use(requestContextMiddleware(logger))
 	router.Use(corsMiddleware(cfg.AllowedOrigins))
 	router.Use(gin.Recovery())
